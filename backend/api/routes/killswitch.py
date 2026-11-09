@@ -43,14 +43,22 @@ def _portfolio_summary(db: Session, lot_size: int) -> dict:
         .filter(Position.status.in_(["open", "paper"]))
         .all()
     )
+    from backend.api.routes.positions import _is_expired
+
     total_max_loss = 0.0
     total_positions = 0
+    expired_ids: list[int] = []
     for p in positions:
-        if p.max_loss_pts and p.n_lots:
+        # An expired contract has already settled: it still needs closing in
+        # the journal, but it is no longer capital at risk.
+        if _is_expired(p.expiry):
+            expired_ids.append(p.id)
+        elif p.max_loss_pts and p.n_lots:
             total_max_loss += p.max_loss_pts * p.n_lots * lot_size
         total_positions += 1
     return {
         "open_positions": total_positions,
+        "expired_unclosed_ids": expired_ids,
         "total_capital_at_risk_inr": round(total_max_loss, 2),
         "positions": [
             {
@@ -58,10 +66,11 @@ def _portfolio_summary(db: Session, lot_size: int) -> dict:
                 "strategy": p.strategy,
                 "n_lots": p.n_lots,
                 "max_loss_pts": p.max_loss_pts,
-                "capital_at_risk_inr": round(
+                "capital_at_risk_inr": 0.0 if p.id in expired_ids else round(
                     (p.max_loss_pts or 0) * (p.n_lots or 0) * lot_size, 2
                 ),
                 "status": p.status,
+                "expired": p.id in expired_ids,
             }
             for p in positions
         ],

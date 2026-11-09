@@ -61,7 +61,8 @@ def _vol_state(f: dict, iv_chg_1d: Optional[float] = None) -> dict[str, float]:
 
     Signals used:
       rv_excess   — how much RV exceeds IV (primary expanding signal)
-      ts_slope    — negative = backwardation = expansion warning
+      ts_slope    — feature is (near ATM IV − VIX): positive = backwardation
+                    = expansion warning, negative = contango
       adx_14      — directional pressure building
       iv_chg_1d   — sudden IV spike → stressed; falling IV → contracting
       rr_25_z     — extreme put skew → stressed
@@ -69,11 +70,18 @@ def _vol_state(f: dict, iv_chg_1d: Optional[float] = None) -> dict[str, float]:
     """
     iv      = _get(f, 'iv_atm',    0.12)
     rv      = _get(f, 'rv_20',     0.12)
-    ts      = _get(f, 'ts_slope',  0.0)   # positive = contango, negative = backwardation
+    # The feature vector stores ts_slope = near ATM IV − VIX, i.e. POSITIVE means
+    # backwardation (see features.py, and the r1/r5 ts_slope thresholds in
+    # config).  This layer was written with the opposite sign in mind, so it
+    # read every calm, contango market as "backwardated".  Convert once here:
+    # below, `ts` is positive in contango and negative in backwardation.
+    ts      = -_get(f, 'ts_slope', 0.0)
     adx     = _get(f, 'adx_14',   15.0)
     eff     = _get(f, 'eff_ratio', 0.0)
     rr_z    = abs(_get(f, 'rr_25_z', 0.0))
-    iv_chg  = iv_chg_1d or 0.0
+    if iv_chg_1d is None:
+        iv_chg_1d = f.get('iv_chg_1d')
+    iv_chg  = float(iv_chg_1d or 0.0)
 
     # RV premium over IV (normalised); positive = RV > IV = market more volatile than priced
     rv_excess = (rv - iv) / max(iv, 0.01)
@@ -241,6 +249,11 @@ _MIXING_TABLE: dict[str, list[tuple]] = {
 
 _R7_FLOOR = 0.05   # guaranteed minimum probability mass for "ambiguous"
 
+# Regimes whose definition depends on whether vol is cheap or rich.  Without a
+# VRP reading they cannot be asserted — the neutral defaults used for missing
+# inputs would otherwise produce a confident "R2 Cheap Vol" out of nothing.
+_NEEDS_PRICING = frozenset({'R1', 'R2', 'R3', 'R8'})
+
 
 def _mix(
     vol:   dict[str, float],
@@ -278,7 +291,7 @@ def classify_regime(
     Args:
         features   — feature vector dict (keys: iv_atm, rv_20, vrp, etc.)
         regimes_cfg — config object (retained for API compatibility; not used)
-        iv_chg_1d  — % relative IV change vs previous snapshot (optional)
+        iv_chg_1d  — % relative IV change vs the previous session's close (optional)
 
     Returns:
         (label, confidence, distribution)
@@ -313,6 +326,12 @@ def classify_regime(
     # Sort descending for clean logging
     sorted_dist = dict(sorted(dist.items(), key=lambda x: -x[1]))
     top_label, top_conf = next(iter(sorted_dist.items()))
+
+    # No VRP (ATM IV or realized vol unavailable) -> pricing state is unknown.
+    # Stress, breakout and event regimes can still be called; the rest cannot.
+    if features.get('vrp') is None and top_label in _NEEDS_PRICING:
+        log.debug("Regime: R7 (no VRP; %s would have been a default-driven guess)", top_label)
+        return 'R7', 0.0, {'R7': 1.0}
 
     log.debug(
         "Regime: %s  conf=%.2f  "

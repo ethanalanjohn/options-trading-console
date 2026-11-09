@@ -36,11 +36,17 @@ def get_chain(
     settings = get_settings()
     staleness_limit_min = settings.killswitch.data_staleness_min
 
-    q = db.query(SnapModel).filter(SnapModel.symbol == symbol)
-    if expiry:
-        q = q.filter(SnapModel.expiry == expiry)
+    from backend.api.common import primary_snapshot, snapshot_market_age_s
 
-    snap = q.order_by(SnapModel.id.desc()).first()
+    # Prefer the newest *successful* snapshot (for the requested expiry, or
+    # the nearest tracked one).  Only if there has never been one do we fall
+    # back to the newest row of any status so the caller can see the failure.
+    snap = primary_snapshot(db, symbol, expiry)
+    if snap is None:
+        q = db.query(SnapModel).filter(SnapModel.symbol == symbol)
+        if expiry:
+            q = q.filter(SnapModel.expiry == expiry)
+        snap = q.order_by(SnapModel.id.desc()).first()
     if snap is None:
         raise HTTPException(
             status_code=404,
@@ -71,21 +77,27 @@ def get_chain(
         .all()
     )
 
-    # staleness warning
+    # staleness warning — measured in market time, so the closing chain is
+    # not "stale" in the evening but a missed afternoon is.
     stale_warning: Optional[str] = None
     age_s: Optional[float] = None
+    market_age_s = snapshot_market_age_s(snap.ts_ist)
     try:
         snap_dt = dt.datetime.fromisoformat(snap.ts_ist)
         if snap_dt.tzinfo is None:
             snap_dt = IST.localize(snap_dt)
         age_s = (dt.datetime.now(IST) - snap_dt).total_seconds()
-        if age_s > staleness_limit_min * 60:
-            stale_warning = (
-                f"Data is {age_s/60:.1f} minutes old "
-                f"(limit {staleness_limit_min} min) — treat with caution"
-            )
     except Exception:
+        age_s = None
+    if snap.status != "ok":
+        stale_warning = "Latest fetch for this expiry failed — no usable chain"
+    elif market_age_s is None:
         stale_warning = "Could not determine data age"
+    elif market_age_s > staleness_limit_min * 60:
+        stale_warning = (
+            f"Data is {market_age_s/60:.1f} market-minutes behind "
+            f"(limit {staleness_limit_min} min) — treat with caution"
+        )
 
     legs = [
         {
@@ -128,6 +140,7 @@ def get_chain(
         "status": snap.status,
         "latency_ms": snap.latency_ms,
         "data_age_seconds": age_s,
+        "market_age_seconds": market_age_s,
         "stale_warning": stale_warning,
         "n_rows": len(legs),
         "legs": legs,
@@ -140,19 +153,24 @@ def list_chain_expiries(
     db: Session = Depends(get_db),
 ):
     """
-    Return all distinct expiry dates that have at least one 'ok' snapshot today.
-    Each entry includes the expiry date, DTE (calendar days), and the snapshot id.
+    Unexpired expiries that have an 'ok' snapshot from the latest session,
+    nearest first.  Each entry carries the newest snapshot for that expiry.
     """
-    import datetime as _dt
-    today_str = _dt.date.today().isoformat()
+    from backend.api.common import now_ist
+    from backend.feed.calendar import last_market_moment
+
+    now = now_ist()
+    session_day = last_market_moment(now).date().isoformat()
+    today_str = now.date().isoformat()
     rows = (
         db.query(SnapModel)
         .filter(
             SnapModel.symbol == symbol,
             SnapModel.status == "ok",
-            SnapModel.ts_ist >= today_str,
+            SnapModel.ts_ist >= session_day,
+            SnapModel.expiry >= today_str,
         )
-        .order_by(SnapModel.expiry.asc(), SnapModel.id.desc())
+        .order_by(SnapModel.expiry.asc(), SnapModel.ts_ist.desc(), SnapModel.id.desc())
         .all()
     )
     seen: dict[str, SnapModel] = {}

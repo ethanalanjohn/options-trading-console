@@ -13,6 +13,7 @@ pytz>=2024.1
 numpy>=1.26.0
 scipy>=1.13.0
 pandas>=2.2.0
+yfinance>=0.2.40       # daily index OHLC history (NSE's own endpoint is gone)
 
 # Tests
 pytest>=8.2.0

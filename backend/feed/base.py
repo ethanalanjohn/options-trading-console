@@ -30,11 +30,28 @@ class OptionLeg:
     volume: Optional[int]
     iv_broker: Optional[float]  # broker-supplied IV (may be None)
 
+    # A two-sided quote wider than this fraction of its own mid is not trusted
+    # on its own (typical of far wings and of the post-close order book).
+    WIDE_QUOTE_FRAC = 0.15
+
     @property
     def mid(self) -> Optional[float]:
-        if self.bid is not None and self.ask is not None:
-            return (self.bid + self.ask) / 2.0
-        return self.ltp
+        """Best single estimate of the option's current price.
+
+        - no usable two-sided quote            -> last traded price
+        - tight quote                          -> quote mid
+        - wide quote, last trade inside it     -> last traded price
+        - wide quote, last trade outside it    -> quote mid (the trade is stale)
+        """
+        bid, ask, ltp = self.bid, self.ask, self.ltp
+        if bid is None or ask is None or bid <= 0 or ask <= 0 or ask < bid:
+            return ltp
+        qmid = (bid + ask) / 2.0
+        if (ask - bid) <= self.WIDE_QUOTE_FRAC * qmid:
+            return qmid
+        if ltp is not None and bid <= ltp <= ask:
+            return ltp
+        return qmid
 
 
 # ---------------------------------------------------------------------------
@@ -53,6 +70,10 @@ class ChainSnapshot:
     latency_ms: Optional[int]
     legs: list[OptionLeg] = dataclasses.field(default_factory=list)
     error: Optional[str] = None     # populated when status == "failed"
+    # Exchange's own "data as of" time (ISO-8601, IST) when the feed exposes
+    # one.  When set, the snapshot is stamped and de-duplicated by this time
+    # rather than by when we happened to download it.
+    data_ts_ist: Optional[str] = None
 
     # filled in by the scheduler after snapshot is constructed
     dte_cal: Optional[float] = None

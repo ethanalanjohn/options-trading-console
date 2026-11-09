@@ -6,11 +6,14 @@ Or via:      ./run.sh
 
 The scheduler runs in a BackgroundScheduler (sync thread pool) so it
 doesn't fight asyncio.  Every tick calls write_snapshot() which:
-  1. Calls the active feed to get the option chain
-  2. Persists a chain_snapshot row (status='ok' or 'failed')
-  3. Persists chain_row rows only when status='ok'
-  4. Never persists fabricated rows — if the feed fails, only the
-     'failed' snapshot header is written
+  1. Picks the expiry from the exchange's own expiry list (calendar fallback)
+  2. Calls the active feed to get the option chain
+  3. Stamps the snapshot with the exchange's "data as of" time and skips it
+     if we already hold that data — so re-fetching a closed market can never
+     manufacture a fresh-looking snapshot
+  4. Persists a chain_snapshot row (status='ok' or 'failed'); an empty or
+     spot-less chain is always 'failed'
+  5. Persists chain_row rows only when status='ok' — never fabricated rows
 
 Staleness guard: the /recommend endpoint (M5) will refuse to emit a
 recommendation if the most recent snapshot is older than
@@ -21,6 +24,7 @@ import datetime as dt
 import logging
 import os
 import sys
+import time
 from contextlib import asynccontextmanager
 
 import pytz
@@ -42,10 +46,12 @@ from backend.db.models import (
 )
 from backend.feed import build_feed, set_active_feed, get_active_feed
 from backend.feed.calendar import (
-    is_trading_day, is_expiry_tuesday,
-    nearest_expiry, dte_effective,
+    is_trading_day, is_expiry_tuesday, is_nse_open_now,
+    nearest_expiry, resolve_expiry, dte_effective,
+    last_completed_session_date,
 )
 from backend.feed.base import ChainSnapshot
+from backend.feed.ohlc import clean_daily_bars, fetch_daily_ohlc
 from backend.settings import get_settings
 from backend.api.routes import health as health_routes
 from backend.api.routes import chain as chain_routes
@@ -65,6 +71,53 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 IST = pytz.timezone("Asia/Kolkata")
 
+# The exchange keeps publishing for a few minutes after 15:30 (closing print).
+_CLOSE_GRACE = dt.time(15, 45)
+# Never hit the feed for the same contract more often than this.
+_FETCH_MIN_INTERVAL_S = 30.0
+_EXPIRY_LIST_TTL_S = 3600.0
+
+_last_fetch: dict[tuple[str, str], float] = {}
+_expiry_cache: dict[tuple[str, str], tuple[float, list[dt.date]]] = {}
+
+
+# ---------------------------------------------------------------------------
+# Expiry resolution — exchange list first, calendar rules as fallback
+# ---------------------------------------------------------------------------
+
+def _listed_expiries(symbol: str) -> list[dt.date]:
+    """Expiry dates the exchange currently lists (cached for an hour)."""
+    feed = get_active_feed()
+    if feed is None:
+        return []
+    key = (getattr(feed, "name", "?"), symbol)
+    now = time.monotonic()
+    hit = _expiry_cache.get(key)
+    if hit and now - hit[0] < _EXPIRY_LIST_TTL_S:
+        return hit[1]
+    try:
+        listed = sorted(set(feed.expiries(symbol) or []))
+    except Exception as exc:
+        log.warning("expiry list fetch failed: %s", exc)
+        listed = []
+    if listed:
+        _expiry_cache[key] = (now, listed)
+        return listed
+    return hit[1] if hit else []          # an old list beats no list
+
+
+def target_expiry(symbol: str, today: dt.date, expiry_type: str, target_dte: int) -> dt.date:
+    """The expiry we track for `expiry_type` ("weekly" | "monthly")."""
+    listed = [e for e in _listed_expiries(symbol) if e > today]
+    if listed:
+        return resolve_expiry(today, expiry_type, target_dte, listed)
+    log.warning("No exchange expiry list — falling back to calendar rules for %s", expiry_type)
+    return nearest_expiry(today, expiry_type=expiry_type, target_dte=target_dte)
+
+
+def _is_expiry_day(symbol: str, today: dt.date) -> bool:
+    return today in _listed_expiries(symbol) or is_expiry_tuesday(today)
+
 
 # ---------------------------------------------------------------------------
 # Core snapshot writer — called by scheduler on every tick
@@ -75,63 +128,157 @@ def write_snapshot(
     expiry: dt.date | None = None,
     expiry_type: str = "weekly",
     target_dte: int = 5,
-) -> None:
-    """Fetch the current chain and persist it.  Never raises — all errors
-    are caught and recorded as a 'failed' snapshot row."""
-    settings = get_settings()
-    feed = get_active_feed()
-    if feed is None:
-        log.warning("write_snapshot called before feed is initialised")
-        return
+    *,
+    force: bool = False,
+) -> str:
+    """Fetch the current chain and persist it.  Never raises.
 
-    now_ist = dt.datetime.now(IST)
-    sym = symbol or settings.symbols.symbol
+    Returns what happened: "ok", "failed", or "skipped:<reason>".
 
-    if not is_trading_day(now_ist.date()):
-        log.debug("write_snapshot: skipping — %s is not a trading day", now_ist.date())
-        return
+    `force` only bypasses the non-trading-day shortcut (used at startup and
+    for manual refreshes so a missed closing snapshot can still be picked
+    up).  It never bypasses the freshness checks in _stamp_and_persist.
+    """
+    try:
+        settings = get_settings()
+        feed = get_active_feed()
+        if feed is None:
+            log.warning("write_snapshot called before feed is initialised")
+            return "skipped:no_feed"
 
-    # choose expiry
-    if expiry is None:
-        try:
-            expiry = nearest_expiry(now_ist.date(), expiry_type=expiry_type, target_dte=target_dte)
-        except Exception as exc:
-            log.error("Could not determine expiry: %s", exc)
-            return
+        now_ist = dt.datetime.now(IST)
+        sym = symbol or settings.symbols.symbol
 
-    log.info("write_snapshot: %s %s via %s", sym, expiry, feed.name)
+        if not force and not is_trading_day(now_ist.date()):
+            log.debug("write_snapshot: skipping — %s is not a trading day", now_ist.date())
+            return "skipped:non_trading_day"
 
-    # fetch
-    snap: ChainSnapshot = feed.chain(sym, expiry)
+        if expiry is None:
+            try:
+                expiry = target_expiry(sym, now_ist.date(), expiry_type, target_dte)
+            except Exception as exc:
+                log.error("Could not determine expiry: %s", exc)
+                return "skipped:no_expiry"
 
-    # annotate timing fields
-    dte_cal = (expiry - now_ist.date()).days
-    dte_eff = dte_effective(
-        now_ist.date(), expiry, settings.quant.weekend_weight
+        key = (sym, expiry.isoformat())
+        mono = time.monotonic()
+        last = _last_fetch.get(key)
+        if last is not None and mono - last < _FETCH_MIN_INTERVAL_S:
+            return "skipped:throttled"
+        _last_fetch[key] = mono
+
+        log.info("write_snapshot: %s %s via %s", sym, expiry, feed.name)
+        snap: ChainSnapshot = feed.chain(sym, expiry)
+        return _stamp_and_persist(snap, now_ist, settings)
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("write_snapshot failed: %s", exc)
+        return "failed"
+
+
+def _stamp_and_persist(snap: ChainSnapshot, now_ist: dt.datetime, settings) -> str:
+    """Validate, time-stamp and store one fetched snapshot."""
+    in_session = is_nse_open_now(now_ist) or (
+        is_trading_day(now_ist.date()) and dt.time(15, 30) < now_ist.time() <= _CLOSE_GRACE
     )
+
+    # An "ok" snapshot must actually contain a priced chain and a spot.
+    if snap.status == "ok" and (not snap.legs or not snap.spot or snap.spot <= 0):
+        snap.status, snap.legs = "failed", []
+        snap.error = snap.error or "empty chain or missing spot"
+
+    as_of = now_ist
+    if snap.status == "ok" and snap.data_ts_ist:
+        try:
+            as_of = dt.datetime.fromisoformat(snap.data_ts_ist)
+            if as_of.tzinfo is None:
+                as_of = IST.localize(as_of)
+        except ValueError:
+            as_of = None
+        if as_of is None or as_of > now_ist + dt.timedelta(minutes=5):
+            snap.status, snap.legs = "failed", []
+            snap.error = f"unusable exchange timestamp {snap.data_ts_ist!r}"
+            as_of = now_ist
+        else:
+            # Stamp by when the data is from, not when we downloaded it.
+            snap.ts_ist = as_of.isoformat(timespec="seconds")
+            snap.ts_utc = (
+                as_of.astimezone(dt.timezone.utc)
+                .isoformat(timespec="seconds").replace("+00:00", "Z")
+            )
+            if _have_snapshot_at_or_after(snap.symbol, snap.expiry.isoformat(), snap.ts_ist):
+                log.info(
+                    "Snapshot skipped: %s %s — exchange data still as of %s",
+                    snap.symbol, snap.expiry, snap.ts_ist,
+                )
+                return "skipped:no_new_data"
+    elif snap.status == "ok" and not in_session:
+        # Feed has no "as of" time, so outside the session we cannot tell a
+        # live quote from a replay of the close.  Do not store it.
+        log.info("Snapshot skipped: %s %s — market closed", snap.symbol, snap.expiry)
+        return "skipped:market_closed"
+
+    if snap.status != "ok" and not in_session:
+        log.warning(
+            "Feed fetch failed outside market hours (%s %s): %s",
+            snap.symbol, snap.expiry, snap.error,
+        )
+        return "skipped:failed_outside_hours"
+
+    as_of_date = as_of.date()
+    dte_cal = (snap.expiry - as_of_date).days
+    if dte_cal < 0:
+        return "skipped:expired"
     snap.dte_cal = dte_cal
-    snap.dte_eff = dte_eff
+    snap.dte_eff = dte_effective(as_of_date, snap.expiry, settings.quant.weekend_weight)
     snap.weekend_weight = settings.quant.weekend_weight
     snap.r = settings.quant.r
 
-    # persist
     _persist_snapshot(snap)
+    return snap.status
 
 
-def mark_open_positions(snap_id: int, snap_ts_ist: str, snap_dte_cal: float) -> None:
-    """Mark all open/paper positions against the freshly-written snapshot."""
+def _have_snapshot_at_or_after(symbol: str, expiry_iso: str, ts_ist: str) -> bool:
+    with get_session() as db:
+        return (
+            db.query(SnapModel.id)
+            .filter(
+                SnapModel.symbol == symbol,
+                SnapModel.expiry == expiry_iso,
+                SnapModel.status == "ok",
+                SnapModel.ts_ist >= ts_ist,
+            )
+            .first()
+            is not None
+        )
+
+
+def mark_open_positions(snap_id: int) -> int:
+    """Mark open/paper positions *in this snapshot's expiry* against it.
+
+    Returns the number of marks written.  A position is only ever marked
+    against a chain for its own contract month.
+    """
     import json as _json
     settings = get_settings()
     lot_size = settings.risk.lot_size
+    written = 0
 
     with get_session() as db:
+        snap = db.get(SnapModel, snap_id)
+        if snap is None or snap.status != "ok":
+            return 0
+
         positions = (
             db.query(Position)
-            .filter(Position.status.in_(["open", "paper"]))
+            .filter(
+                Position.status.in_(["open", "paper"]),
+                Position.symbol == snap.symbol,
+                Position.expiry == snap.expiry,
+            )
             .all()
         )
         if not positions:
-            return
+            return 0
 
         rows = db.query(ChainRow).filter(ChainRow.snapshot_id == snap_id).all()
 
@@ -139,22 +286,37 @@ def mark_open_positions(snap_id: int, snap_ts_ist: str, snap_dte_cal: float) -> 
             try:
                 if not pos.legs_json:
                     continue
+                if db.get(PositionMark, (pos.id, snap_id)) is not None:
+                    continue
                 legs = _json.loads(pos.legs_json)
+                if not legs:
+                    continue
                 entry_credit = pos.entry_credit or 0.0
                 stop_loss_pts = pos.stop_loss or (entry_credit * settings.exits.loss_multiple_fly)
 
-                entry_snap = db.get(SnapModel, pos.entry_snapshot_id) if pos.entry_snapshot_id else None
-                entry_dte = float(entry_snap.dte_cal or 21.0) if entry_snap else 21.0
+                entry_dte = None
+                if pos.entry_snapshot_id:
+                    entry_snap = db.get(SnapModel, pos.entry_snapshot_id)
+                    if entry_snap is not None and entry_snap.dte_cal:
+                        entry_dte = float(entry_snap.dte_cal)
+                if entry_dte is None:
+                    try:
+                        opened = (pos.entry_date or (pos.opened_ist or "")[:10])
+                        entry_dte = float(
+                            (dt.date.fromisoformat(pos.expiry) - dt.date.fromisoformat(opened)).days
+                        )
+                    except Exception:
+                        entry_dte = 21.0
 
                 result = mark_position(
                     legs=legs,
                     entry_credit=entry_credit,
-                    max_loss=stop_loss_pts,
+                    max_loss=pos.max_loss_pts or stop_loss_pts,
                     n_lots=pos.n_lots or 1,
                     lot_size=lot_size,
                     entry_dte=entry_dte,
-                    current_dte=snap_dte_cal,
-                    snap_ts_ist=snap_ts_ist,
+                    current_dte=float(snap.dte_cal or 0),
+                    snap_ts_ist=str(snap.ts_ist),
                     rows=rows,
                     exits_cfg=settings.exits,
                     strategy_name=pos.strategy or "",
@@ -174,10 +336,10 @@ def mark_open_positions(snap_id: int, snap_ts_ist: str, snap_dte_cal: float) -> 
                     if stop_loss_pts > 0 else 0.0
                 )
 
-                mark = PositionMark(
+                db.add(PositionMark(
                     position_id=pos.id,
                     snapshot_id=snap_id,
-                    ts_ist=snap_ts_ist,
+                    ts_ist=str(snap.ts_ist),
                     mtm=result.mtm_pts,
                     pct_of_target=result.pct_captured,
                     pct_of_stop=pct_of_stop,
@@ -186,8 +348,8 @@ def mark_open_positions(snap_id: int, snap_ts_ist: str, snap_dte_cal: float) -> 
                     net_vega=result.net_vega,
                     net_theta=result.net_theta,
                     alerts_json=alerts_json,
-                )
-                db.add(mark)
+                ))
+                written += 1
                 if result.alerts:
                     log.info(
                         "Position %d alerts: %s",
@@ -196,10 +358,11 @@ def mark_open_positions(snap_id: int, snap_ts_ist: str, snap_dte_cal: float) -> 
                     )
             except Exception as exc:
                 log.error("Error marking position %d: %s", pos.id, exc)
+    return written
 
 
-def _persist_snapshot(snap: ChainSnapshot) -> None:
-    """Write ChainSnapshot + ChainRows to the database."""
+def _persist_snapshot(snap: ChainSnapshot) -> int:
+    """Write ChainSnapshot + ChainRows to the database.  Returns the row id."""
     with get_session() as db:
         row = SnapModel(
             ts_utc=snap.ts_utc,
@@ -219,21 +382,19 @@ def _persist_snapshot(snap: ChainSnapshot) -> None:
         )
         db.add(row)
         db.flush()   # get the auto-increment id
+        # Read the id while the session is still open: after commit the ORM
+        # object is expired and detached, and touching it raises.
+        snap_id: int = row.id
 
         if snap.status == "ok" and snap.legs:
             for leg in snap.legs:
-                mid = (
-                    (leg.bid + leg.ask) / 2.0
-                    if leg.bid is not None and leg.ask is not None
-                    else leg.ltp
-                )
-                cr = ChainRow(
-                    snapshot_id=row.id,
+                db.add(ChainRow(
+                    snapshot_id=snap_id,
                     strike=leg.strike,
                     opt_type=leg.opt_type,
                     bid=leg.bid,
                     ask=leg.ask,
-                    mid=mid,
+                    mid=leg.mid,
                     ltp=leg.ltp,
                     bid_qty=leg.bid_qty,
                     ask_qty=leg.ask_qty,
@@ -241,20 +402,17 @@ def _persist_snapshot(snap: ChainSnapshot) -> None:
                     prev_oi=leg.prev_oi,
                     volume=leg.volume,
                     iv_broker=leg.iv_broker,
-                )
-                db.add(cr)
+                ))
 
-        # Flush so ChainRow inserts are visible to the quant query below
-        # (session has autoflush=False so we must flush manually)
-        if snap.status == "ok" and snap.legs:
+            # Flush so ChainRow inserts are visible to the quant query below
+            # (session has autoflush=False so we must flush manually)
             db.flush()
 
-        # Quant layer: forward, own IV, smile IV, greeks
-        if snap.status == "ok" and snap.legs:
+            # Quant layer: forward, own IV, smile IV, greeks
             settings = get_settings()
             try:
                 compute_quant_for_snapshot(
-                    row.id, db,
+                    snap_id, db,
                     r=settings.quant.r,
                     min_price=settings.quant.min_option_price,
                     max_spread_pct_atm=settings.quant.max_spread_pct_atm,
@@ -263,63 +421,150 @@ def _persist_snapshot(snap: ChainSnapshot) -> None:
                     features_cfg=settings.features,
                 )
             except Exception as exc:
-                log.error("Quant pipeline failed for snapshot %d: %s", row.id, exc)
+                log.error("Quant pipeline failed for snapshot %d: %s", snap_id, exc)
 
     status_str = f"[{snap.status.upper()}]"
     n_legs = len(snap.legs) if snap.status == "ok" else 0
     log.info(
-        "Snapshot %s %s %s %s %d legs latency=%sms",
+        "Snapshot %s %s %s %s %d legs latency=%sms%s",
         status_str, snap.symbol, snap.expiry, snap.source,
         n_legs, snap.latency_ms,
+        f" error={snap.error}" if snap.status != "ok" and snap.error else "",
     )
 
     # M6: mark open positions after each successful snapshot
     if snap.status == "ok":
         try:
-            mark_open_positions(
-                snap_id=row.id,
-                snap_ts_ist=str(snap.ts_ist),
-                snap_dte_cal=float(snap.dte_cal or 0),
-            )
+            n = mark_open_positions(snap_id)
+            if n:
+                log.info("Marked %d open position(s) against snapshot %d", n, snap_id)
         except Exception as exc:
             log.error("mark_open_positions failed: %s", exc)
+
+    return snap_id
+
+
+def snapshot_position_expiries(symbol: str | None = None, *, force: bool = False) -> list[str]:
+    """Snapshot the contract month of every open position.
+
+    The two tracked targets (weekly, monthly) roll forward over time; without
+    this an open position would silently lose its chain and stop being marked.
+    """
+    sym = symbol or get_settings().symbols.symbol
+    today = dt.datetime.now(IST).date()
+    with get_session() as db:
+        raw = {
+            e for (e,) in db.query(Position.expiry)
+            .filter(Position.status.in_(["open", "paper"]), Position.symbol == sym)
+            .distinct()
+        }
+    outcomes = []
+    for e in sorted(x for x in raw if x):
+        try:
+            exp = dt.date.fromisoformat(e)
+        except ValueError:
+            continue
+        if exp >= today:
+            outcomes.append(f"{e}:{write_snapshot(symbol=sym, expiry=exp, force=force)}")
+    return outcomes
+
+
+def refresh_all_chains(*, force: bool = False) -> list[dict]:
+    """Weekly target, monthly target and every open position's expiry."""
+    sym = get_settings().symbols.symbol
+    results = []
+    for expiry_type, target_dte in (("weekly", 5), ("monthly", 21)):
+        outcome = write_snapshot(symbol=sym, expiry_type=expiry_type, target_dte=target_dte, force=force)
+        results.append({"expiry_type": expiry_type, "status": outcome})
+    for item in snapshot_position_expiries(sym, force=force):
+        results.append({"expiry_type": "position", "status": item})
+    return results
+
+
+# ---------------------------------------------------------------------------
+# Daily OHLC
+# ---------------------------------------------------------------------------
+
+def refresh_daily_ohlc(symbol: str | None = None, days: int = 400) -> dict:
+    """Fetch, validate and upsert daily bars.  Never raises.
+
+    Existing rows are corrected when the source disagrees (a bar captured
+    mid-session is replaced by the final one).
+    """
+    import pandas as pd
+
+    sym = symbol or get_settings().symbols.symbol
+    feed = get_active_feed()
+    now_ist = dt.datetime.now(IST)
+    out = {"inserted": 0, "updated": 0, "last_date": None, "stale": None}
+
+    df = pd.DataFrame()
+    if feed is not None:
+        try:
+            df = clean_daily_bars(feed.ohlc_daily(sym, days=days), now_ist)
+        except Exception as exc:
+            log.warning("OHLC refresh: feed.ohlc_daily failed: %s", exc)
+    if df.empty:
+        df = fetch_daily_ohlc(sym, days=days)
+
+    # Today's bar straight from the exchange if history does not have it yet.
+    today_iso = now_ist.date().isoformat()
+    today_fn = getattr(feed, "today_ohlc", None)
+    if callable(today_fn) and (df.empty or df["date"].iloc[-1] < today_iso):
+        try:
+            bar = today_fn(sym)
+            if bar:
+                df = clean_daily_bars(pd.concat([df, pd.DataFrame([bar])], ignore_index=True), now_ist)
+        except Exception as exc:
+            log.warning("OHLC refresh: today_ohlc failed: %s", exc)
+
+    if df.empty:
+        log.error("OHLC refresh: no data from any source for %s", sym)
+    else:
+        with get_session() as db:
+            for rec in df.to_dict("records"):
+                existing = db.get(DailyOHLC, (sym, rec["date"]))
+                if existing is None:
+                    db.add(DailyOHLC(symbol=sym, date=rec["date"], open=rec["open"],
+                                     high=rec["high"], low=rec["low"], close=rec["close"]))
+                    out["inserted"] += 1
+                elif any(abs((getattr(existing, k) or 0.0) - rec[k]) > 0.011
+                         for k in ("open", "high", "low", "close")):
+                    existing.open, existing.high = rec["open"], rec["high"]
+                    existing.low, existing.close = rec["low"], rec["close"]
+                    out["updated"] += 1
+
+    with get_session() as db:
+        last = (
+            db.query(DailyOHLC.date).filter(DailyOHLC.symbol == sym)
+            .order_by(DailyOHLC.date.desc()).first()
+        )
+    out["last_date"] = last[0] if last else None
+    expected = last_completed_session_date(now_ist).isoformat()
+    out["stale"] = out["last_date"] is None or out["last_date"] < expected
+    log.log(
+        logging.ERROR if out["stale"] else logging.INFO,
+        "OHLC refresh %s: +%d new, %d corrected, last bar %s (expected ≥ %s)",
+        sym, out["inserted"], out["updated"], out["last_date"], expected,
+    )
+    return out
 
 
 # ---------------------------------------------------------------------------
 # Scheduler setup
 # ---------------------------------------------------------------------------
 
-def _ensure_monthly_snapshot(settings) -> None:
-    """On startup, write a monthly-expiry snapshot if none exists for today.
-
-    This populates the DB so the frontend can compare DTEs immediately,
-    without waiting for the next scheduled tick.
-    """
-    sym = settings.symbols.symbol
-    today = dt.datetime.now(IST).date()
+def _startup_refresh() -> None:
+    """Runs once after startup, off the event loop: bring price history up to
+    date first (features depend on it), then pick up any chain data we lack."""
     try:
-        monthly_expiry = nearest_expiry(today, expiry_type="monthly", target_dte=21)
+        refresh_daily_ohlc()
     except Exception as exc:
-        log.warning("_ensure_monthly_snapshot: could not compute monthly expiry: %s", exc)
-        return
-
-    with get_session() as db:
-        existing = (
-            db.query(SnapModel)
-            .filter(
-                SnapModel.symbol == sym,
-                SnapModel.expiry == monthly_expiry.isoformat(),
-                SnapModel.ts_ist >= today.isoformat(),
-                SnapModel.status == "ok",
-            )
-            .first()
-        )
-        if existing:
-            log.debug("_ensure_monthly_snapshot: monthly snap already present for %s", monthly_expiry)
-            return
-
-    log.info("_ensure_monthly_snapshot: fetching monthly chain for %s", monthly_expiry)
-    write_snapshot(symbol=sym, expiry=monthly_expiry, expiry_type="monthly", target_dte=21)
+        log.error("startup OHLC refresh failed: %s", exc)
+    try:
+        log.info("startup chain refresh: %s", refresh_all_chains(force=True))
+    except Exception as exc:
+        log.error("startup chain refresh failed: %s", exc)
 
 
 def _build_scheduler(settings) -> BackgroundScheduler:
@@ -348,21 +593,31 @@ def _build_scheduler(settings) -> BackgroundScheduler:
             coalesce=True,
             max_instances=1,
         )
+        scheduler.add_job(
+            snapshot_position_expiries,
+            CronTrigger(hour=h, minute=m, second=20, timezone=tz, day_of_week="mon-fri"),
+            kwargs={"symbol": sym},
+            id=f"snap_positions_{h:02d}{m:02d}",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
 
-    # Expiry-Tuesday extra: every 10 min from 13:00 to 14:50
+    # Expiry-day extra: every 10 min from 13:00 to 14:50
     start_h, start_m = (int(x) for x in settings.schedule.expiry_extra_start.split(":"))
     end_h, end_m = (int(x) for x in settings.schedule.expiry_extra_end.split(":"))
     interval = settings.schedule.expiry_extra_interval_min
 
-    # Generate the extra times on expiry Tuesdays (weekday=1)
+    # Registered for every weekday (a holiday moves expiry off Tuesday);
+    # _expiry_day_snapshot checks at run time whether today is an expiry.
     t = dt.time(start_h, start_m)
     end_t = dt.time(end_h, end_m)
     extra_idx = 0
     while t <= end_t:
         h, m = t.hour, t.minute
         scheduler.add_job(
-            _expiry_tuesday_snapshot,
-            CronTrigger(hour=h, minute=m, timezone=tz, day_of_week="tue"),
+            _expiry_day_snapshot,
+            CronTrigger(hour=h, minute=m, timezone=tz, day_of_week="mon-fri"),
             kwargs={"symbol": sym},
             id=f"expiry_extra_{extra_idx}",
             replace_existing=True,
@@ -398,57 +653,25 @@ def _build_scheduler(settings) -> BackgroundScheduler:
     return scheduler
 
 
-def _expiry_tuesday_snapshot(symbol: str) -> None:
-    """Extra snapshot on expiry Tuesdays — only fires if today is actually one."""
-    now_ist = dt.datetime.now(IST)
-    if is_expiry_tuesday(now_ist.date()):
+def _expiry_day_snapshot(symbol: str) -> None:
+    """Extra snapshots on expiry day — only fires if today is actually one."""
+    today = dt.datetime.now(IST).date()
+    if _is_expiry_day(symbol, today):
         write_snapshot(symbol=symbol)
-    # else: CronTrigger fires on all Tuesdays; we guard here at runtime
+        snapshot_position_expiries(symbol)
+
+
+# Backwards-compatible name
+_expiry_tuesday_snapshot = _expiry_day_snapshot
 
 
 def _eod_job() -> None:
-    """Daily EOD: fetch recent OHLC and upsert into daily_ohlc table."""
-    settings = get_settings()
-    feed = get_active_feed()
-    if feed is None:
-        log.warning("_eod_job: no active feed")
-        return
-
-    sym = settings.symbols.symbol
-    log.info("EOD job: fetching OHLC for %s", sym)
-
+    """Daily EOD: capture the closing chain, then update daily OHLC."""
     try:
-        df = feed.ohlc_daily(sym, days=300)
+        refresh_all_chains()
     except Exception as exc:
-        log.error("EOD OHLC fetch failed: %s", exc)
-        return
-
-    if df is None or df.empty:
-        log.warning("EOD OHLC fetch returned no data")
-        return
-
-    upserted = 0
-    with get_session() as db:
-        for _, row in df.iterrows():
-            date_str = str(row.get("date", ""))[:10]
-            if not date_str or date_str < "2015-01-01":
-                continue
-            existing = db.get(DailyOHLC, (sym, date_str))
-            if existing is None:
-                db.add(DailyOHLC(
-                    symbol=sym, date=date_str,
-                    open=row.get("open"), high=row.get("high"),
-                    low=row.get("low"),   close=row.get("close"),
-                ))
-                upserted += 1
-            else:
-                # Update if data changed (handles late corrections)
-                existing.open  = row.get("open")
-                existing.high  = row.get("high")
-                existing.low   = row.get("low")
-                existing.close = row.get("close")
-
-    log.info("EOD OHLC upsert complete: %d new rows for %s", upserted, sym)
+        log.error("EOD chain refresh failed: %s", exc)
+    refresh_daily_ohlc()
 
 
 def _weekly_refit() -> None:
@@ -490,8 +713,9 @@ async def lifespan(app: FastAPI):
         len(_scheduler.get_jobs()),
     )
 
-    # Immediately write monthly snapshot if not present for today
-    _ensure_monthly_snapshot(settings)
+    # Catch up on price history and chains in the scheduler's thread pool so
+    # a slow or unreachable feed cannot hold up the API coming online.
+    _scheduler.add_job(_startup_refresh, id="startup_refresh", replace_existing=True)
 
     yield
 
@@ -541,62 +765,24 @@ if os.path.isdir(_FRONTEND_DIR):
 
 @app.post("/api/refresh", tags=["health"])
 def manual_refresh():
-    """Trigger an immediate snapshot (rate-limited to 1 per 30 s by the feed's own limiter)."""
-    settings = get_settings()
-    sym = settings.symbols.symbol
-    try:
-        now_ist = dt.datetime.now(IST)
-        expiry = nearest_expiry(now_ist.date(), expiry_type="weekly", target_dte=5)
-        write_snapshot(symbol=sym, expiry=expiry)
-        return {"status": "ok", "message": f"Snapshot triggered for {sym} {expiry}"}
-    except Exception as exc:
-        return {"status": "error", "message": str(exc)}
+    """Fetch the tracked chains now.  Each contract is fetched at most once
+    per 30 s, and nothing is stored unless the exchange has newer data."""
+    results = refresh_all_chains(force=True)
+    return {"status": "ok", "results": results}
 
 
 @app.post("/api/admin/seed", tags=["health"])
 def admin_seed():
     """
-    One-shot setup: fetch 300d OHLC then re-run the quant pipeline on all
-    existing snapshots that have no feature_snapshot yet.
+    One-shot setup: load ~5 years of daily OHLC, then run the quant pipeline
+    on recent snapshots that have no feature_snapshot yet.
     """
     settings = get_settings()
     sym = settings.symbols.symbol
 
-    # 1. OHLC via yfinance (reliable, no cookie dance)
-    ohlc_inserted = 0
-    try:
-        import yfinance as yf
-        ticker = yf.Ticker("^NSEI")
-        df = ticker.history(period="5y", interval="1d")
-        if not df.empty:
-            with get_session() as db:
-                for idx_ts, row in df.iterrows():
-                    date_str = idx_ts.strftime("%Y-%m-%d")
-                    if date_str < "2015-01-01":
-                        continue
-                    existing = db.get(DailyOHLC, (sym, date_str))
-                    if existing is None:
-                        db.add(DailyOHLC(
-                            symbol=sym, date=date_str,
-                            open=float(row.get("Open", 0) or 0),
-                            high=float(row.get("High", 0) or 0),
-                            low=float(row.get("Low",  0) or 0),
-                            close=float(row.get("Close",0) or 0),
-                        ))
-                        ohlc_inserted += 1
-                log.info("Seed: inserted %d OHLC rows via yfinance", ohlc_inserted)
-        else:
-            log.warning("yfinance returned empty dataframe, trying NSE scrape")
-            _eod_job()
-    except ImportError:
-        log.warning("yfinance not installed, falling back to NSE scrape")
-        _eod_job()
-    except Exception as exc:
-        log.error("Seed OHLC error: %s", exc)
-        try:
-            _eod_job()
-        except Exception:
-            pass
+    # 1. Daily OHLC (validated; existing rows are corrected, not skipped)
+    ohlc = refresh_daily_ohlc(sym, days=1300)
+    ohlc_inserted = ohlc["inserted"]
 
     # 2. Re-run quant pipeline on all snapshots missing features
     from backend.db.models import FeatureSnapshot as FeatSnap
@@ -642,6 +828,9 @@ def admin_seed():
     return {
         "status": "ok",
         "ohlc_inserted": ohlc_inserted,
+        "ohlc_corrected": ohlc["updated"],
+        "ohlc_last_date": ohlc["last_date"],
+        "ohlc_stale": ohlc["stale"],
         "ohlc_total": ohlc_total,
         "pipeline_ran_on": pipeline_ran,
         "feature_snapshots_total": feat_total,
@@ -651,19 +840,12 @@ def admin_seed():
 @app.post("/api/admin/refresh-chains", tags=["health"])
 def admin_refresh_chains():
     """
-    Immediately fetch chain snapshots for all relevant expiries:
+    Fetch chain snapshots for all tracked expiries now:
       - nearest weekly  (target ~5 trading days)
       - nearest monthly (target ~21 trading days)
+      - the expiry of every open position
 
-    Use this to populate multi-DTE data without waiting for the scheduler.
+    Safe to call repeatedly: fetches are throttled and a snapshot is only
+    stored when the exchange has data newer than what is already held.
     """
-    settings = get_settings()
-    sym = settings.symbols.symbol
-    results = []
-    for expiry_type, target_dte in [("weekly", 5), ("monthly", 21)]:
-        try:
-            write_snapshot(symbol=sym, expiry_type=expiry_type, target_dte=target_dte)
-            results.append({"expiry_type": expiry_type, "status": "ok"})
-        except Exception as exc:
-            results.append({"expiry_type": expiry_type, "status": "error", "detail": str(exc)})
-    return {"status": "ok", "results": results}
+    return {"status": "ok", "results": refresh_all_chains(force=True)}

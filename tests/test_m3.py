@@ -359,9 +359,12 @@ class TestRegimeClassifier:
 
     def test_r1_classified_sweet_spot(self):
         rc = _default_regimes()
-        label, conf = classify_regime(self._r1_features(), rc)
+        label, conf, dist = classify_regime(self._r1_features(), rc)
         assert label == "R1"
-        assert conf > 0.60
+        # Soft classifier: confidence is the winner's probability mass.
+        assert conf == pytest.approx(max(dist.values()))
+        assert sum(dist.values()) == pytest.approx(1.0)
+        assert conf > 0.50
 
     def test_r2_cheap_vol(self):
         f = {
@@ -372,7 +375,7 @@ class TestRegimeClassifier:
             "event_flag":    0.0,
         }
         rc = _default_regimes()
-        label, conf = classify_regime(f, rc)
+        label, conf, _dist = classify_regime(f, rc)
         assert label == "R2"
 
     def test_r5_vol_spike(self):
@@ -384,13 +387,13 @@ class TestRegimeClassifier:
             "iv_percentile": 85.0,
         }
         rc = _default_regimes()
-        label, conf = classify_regime(f, rc)
+        label, conf, _dist = classify_regime(f, rc)
         assert label == "R5"
 
     def test_r6_event_window(self):
         f = {"event_flag": 0.8, "iv_percentile": 50.0, "vrp": 0.01}
         rc = _default_regimes()
-        label, _ = classify_regime(f, rc)
+        label, _, _dist = classify_regime(f, rc)
         assert label == "R6"
 
     def test_r4_strong_trend(self):
@@ -404,7 +407,7 @@ class TestRegimeClassifier:
             "ts_slope":    -0.01,
         }
         rc = _default_regimes()
-        label, _ = classify_regime(f, rc)
+        label, _, _dist = classify_regime(f, rc)
         assert label == "R4"
 
     def test_r3_mild_trend(self):
@@ -418,25 +421,44 @@ class TestRegimeClassifier:
             "ts_slope":    0.01,
         }
         rc = _default_regimes()
-        label, _ = classify_regime(f, rc)
+        label, _, _dist = classify_regime(f, rc)
         # R3 requires adx 20-30 and eff_ratio >= 0.5
         assert label in ("R3", "R7")
 
     def test_r7_ambiguous_when_no_match(self):
         """Empty / all-None feature dict → R7 Ambiguous."""
         rc = _default_regimes()
-        label, conf = classify_regime({}, rc)
+        label, conf, _dist = classify_regime({}, rc)
         assert label == "R7"
         assert conf == 0.0
 
-    def test_confidence_proportional_to_criteria_met(self):
-        """All 5 R1 criteria met → confidence = 1.0."""
-        f = self._r1_features()
+    def test_confidence_rises_with_stronger_evidence(self):
+        """A clearer R1 picture (richer VRP, higher IV rank) → more confidence."""
         rc = _default_regimes()
-        label, conf = classify_regime(f, rc)
-        assert label == "R1"
-        # 5 of 5 R1 rules → confidence close to 1.0
-        assert conf > 0.90
+        base = self._r1_features()
+        strong = dict(base, vrp=0.045, iv_percentile=85.0, iv_rank=85.0,
+                      range_score=0.9, eff_ratio=0.1, adx_14=10.0)
+        label_b, conf_b, _ = classify_regime(base, rc)
+        label_s, conf_s, _ = classify_regime(strong, rc)
+        assert label_b == label_s == "R1"
+        assert conf_s > conf_b
+
+    def test_ts_slope_sign_matches_feature_convention(self):
+        """ts_slope = near IV − VIX: positive is backwardation and must push
+        toward EXPANDING/STRESSED; negative (contango) must not."""
+        from backend.quant.regime import _vol_state
+        base = {"iv_atm": 0.15, "rv_20": 0.12, "adx_14": 15.0, "eff_ratio": 0.3}
+        back = _vol_state(dict(base, ts_slope=0.06))
+        cont = _vol_state(dict(base, ts_slope=-0.03))
+        assert back["EXPANDING"] + back["STRESSED"] > cont["EXPANDING"] + cont["STRESSED"]
+        assert cont["CONTRACTING"] > back["CONTRACTING"]
+
+    def test_no_vrp_never_yields_a_pricing_regime(self):
+        """Trend-only inputs (ATM IV unsolved) must not be labelled cheap/rich."""
+        rc = _default_regimes()
+        f = {"adx_14": 14.0, "eff_ratio": 0.2, "range_score": 0.8, "ema_align": 0}
+        label, conf, dist = classify_regime(f, rc)
+        assert label == "R7" and conf == 0.0 and dist == {"R7": 1.0}
 
     def test_partial_features_still_classify(self):
         """Even with some features None, regime can be classified from the rest."""
@@ -447,7 +469,7 @@ class TestRegimeClassifier:
             # adx_14 and ts_slope are missing (None)
         }
         rc = _default_regimes()
-        label, conf = classify_regime(f, rc)
+        label, conf, _dist = classify_regime(f, rc)
         # 3/5 R1 criteria are evaluable and all pass
         assert label in ("R1", "R7")
 
@@ -460,7 +482,7 @@ class TestRegimeClassifier:
         }
         rc = _default_regimes()
         # Without iv_chg_1d (only 2 of 3 R5 rules evaluable, both pass → conf=1.0 of 2=100%)
-        label, conf = classify_regime(f, rc, iv_chg_1d=20.0)
+        label, conf, _dist = classify_regime(f, rc, iv_chg_1d=20.0)
         assert label == "R5"
 
 

@@ -115,6 +115,8 @@ def compute_quant_for_snapshot(
         s_iv = smile_iv_at.get(row.strike)
         row.iv_smile = s_iv
 
+        # Clear first so a re-run can never leave greeks from an older IV behind.
+        row.delta = row.gamma = row.vega = row.theta = None
         iv_for_greeks = own_iv or s_iv
         if iv_for_greeks is not None and iv_for_greeks > 0:
             try:
@@ -147,41 +149,84 @@ def compute_quant_for_snapshot(
     )
 
 
-def _load_ohlc_df(session, symbol: str) -> pd.DataFrame:
-    """Load daily OHLC from DB, sorted ascending."""
-    ohlc_rows = (
-        session.query(DailyOHLC)
-        .filter(DailyOHLC.symbol == symbol)
-        .order_by(DailyOHLC.date.asc())
-        .all()
-    )
-    if not ohlc_rows:
-        return pd.DataFrame(columns=["open", "high", "low", "close"])
-    return pd.DataFrame([
-        {"open": r.open, "high": r.high, "low": r.low, "close": r.close}
-        for r in ohlc_rows
-    ])
+# Snapshots with at most this many calendar days to expiry are the "near"
+# (weekly) series; the rest are the "far" (monthly) series.  ATM IV is only
+# ever ranked against history from the same series.
+TENOR_SPLIT_DAYS = 12
+_SESSION_CLOSE_HHMM = "15:30"
+_LAST_INTRADAY_HHMM = "15:45"
 
 
-def _load_past_features_df(session, symbol: str, limit: int = 300) -> pd.DataFrame:
-    """Load recent feature snapshots for IV rank / VRP z-score computation."""
-    rows = (
-        session.query(FeatSnap)
+def _load_ohlc_df(session, symbol: str, as_of_ts: Optional[str] = None) -> pd.DataFrame:
+    """Daily OHLC known at `as_of_ts` (ISO IST), sorted ascending.
+
+    A day's bar only exists once that session has closed, so a snapshot taken
+    at 10:05 sees bars up to the previous session, and one taken at/after
+    15:30 also sees its own day.  Weekend rows (Muhurat sessions) are ignored.
+    """
+    q = session.query(DailyOHLC).filter(DailyOHLC.symbol == symbol)
+    if as_of_ts:
+        day, hhmm = str(as_of_ts)[:10], str(as_of_ts)[11:16]
+        if hhmm >= _SESSION_CLOSE_HHMM:
+            q = q.filter(DailyOHLC.date <= day)
+        else:
+            q = q.filter(DailyOHLC.date < day)
+    ohlc_rows = q.order_by(DailyOHLC.date.asc()).all()
+    recs = []
+    for r in ohlc_rows:
+        try:
+            if dt.date.fromisoformat(r.date).weekday() >= 5:
+                continue
+        except (TypeError, ValueError):
+            continue
+        recs.append({"date": r.date, "open": r.open, "high": r.high, "low": r.low, "close": r.close})
+    if not recs:
+        return pd.DataFrame(columns=["date", "open", "high", "low", "close"])
+    return pd.DataFrame(recs)
+
+
+def _load_past_features_df(session, snap: SnapModel, lookback_days: int = 600) -> pd.DataFrame:
+    """One row per *prior trading day* for IV rank / VRP z / skew z.
+
+    For each earlier date the last in-session feature row of the same tenor
+    series (near vs far) is used, most recent date last.  Intraday repeats
+    are deliberately collapsed: a 252-observation rank must span 252 days,
+    not the last few hours.
+    """
+    day = str(snap.ts_ist)[:10]
+    try:
+        cutoff = (dt.date.fromisoformat(day) - dt.timedelta(days=lookback_days)).isoformat()
+    except ValueError:
+        return pd.DataFrame()
+    near = float(snap.dte_cal or 0) <= TENOR_SPLIT_DAYS
+
+    q = (
+        session.query(SnapModel.ts_ist, FeatSnap.iv_atm, FeatSnap.vrp, FeatSnap.rr_25)
         .join(SnapModel, FeatSnap.snapshot_id == SnapModel.id)
-        .filter(SnapModel.symbol == symbol)
-        .order_by(SnapModel.ts_ist.asc())
-        .limit(limit)
-        .all()
+        .filter(
+            SnapModel.symbol == snap.symbol,
+            SnapModel.status == "ok",
+            SnapModel.ts_ist >= cutoff,
+            SnapModel.ts_ist < day,
+            FeatSnap.iv_atm.isnot(None),
+        )
     )
-    if not rows:
+    q = q.filter(SnapModel.dte_cal <= TENOR_SPLIT_DAYS) if near else q.filter(SnapModel.dte_cal > TENOR_SPLIT_DAYS)
+
+    by_day: dict[str, tuple] = {}
+    for ts, iv_atm, vrp, rr_25 in q.order_by(SnapModel.ts_ist.asc()).all():
+        d, hhmm = ts[:10], ts[11:16]
+        prev = by_day.get(d)
+        in_session = hhmm <= _LAST_INTRADAY_HHMM
+        # keep the latest in-session row; fall back to a later one only if the
+        # day has no in-session row at all
+        if prev is None or in_session or not prev[0]:
+            by_day[d] = (in_session, iv_atm, vrp, rr_25)
+    if not by_day:
         return pd.DataFrame()
     return pd.DataFrame([
-        {
-            "iv_atm": r.iv_atm,
-            "vrp":    r.vrp,
-            "rr_25":  r.rr_25,
-        }
-        for r in rows
+        {"date": d, "iv_atm": v[1], "vrp": v[2], "rr_25": v[3]}
+        for d, v in sorted(by_day.items())
     ])
 
 
@@ -200,8 +245,8 @@ def _compute_and_persist_features(
     if existing is not None:
         return
 
-    ohlc_df = _load_ohlc_df(session, snap.symbol)
-    past_df = _load_past_features_df(session, snap.symbol)
+    ohlc_df = _load_ohlc_df(session, snap.symbol, snap.ts_ist)
+    past_df = _load_past_features_df(session, snap)
     events = session.query(EventCalendar).all()
 
     feat_kwargs = {}
@@ -220,12 +265,17 @@ def _compute_and_persist_features(
         log.error("Feature computation failed for snap=%d: %s", snapshot_id, exc)
         return
 
-    # iv_chg_1d: relative % change vs most recent previous snapshot's iv_atm
+    # iv_chg_1d: % change vs the previous session's closing ATM IV (same tenor
+    # series).  Left unset if that close is more than 5 days back.
     iv_chg_1d = None
     if feats.get("iv_atm") is not None and not past_df.empty:
-        prev_iv = past_df["iv_atm"].dropna().values
-        if len(prev_iv) > 0 and prev_iv[-1] > 1e-10:
-            iv_chg_1d = (feats["iv_atm"] / prev_iv[-1] - 1.0) * 100.0
+        last = past_df.iloc[-1]
+        try:
+            gap = (dt.date.fromisoformat(str(snap.ts_ist)[:10]) - dt.date.fromisoformat(last["date"])).days
+        except ValueError:
+            gap = 99
+        if gap <= 5 and last["iv_atm"] is not None and last["iv_atm"] > 1e-10:
+            iv_chg_1d = (feats["iv_atm"] / last["iv_atm"] - 1.0) * 100.0
 
     if regimes_cfg is not None:
         regime, confidence, _dist = classify_regime(feats, regimes_cfg, iv_chg_1d=iv_chg_1d)

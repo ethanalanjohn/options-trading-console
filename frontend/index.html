@@ -740,7 +740,16 @@ async function loadHealth(){
     const dot = el('dot');
     const stale = h.feed.data_stale;
     dot.className = 'dot '+(stale?'stale':'ok');
-    el('stale-badge').style.display = stale?'inline-block':'none';
+    const blockedWhy = h.recommendations_blocked_reason;
+    const histStale = h.price_history && h.price_history.stale;
+    const sb = el('stale-badge');
+    sb.style.display = (stale || histStale) ? 'inline-block' : 'none';
+    sb.textContent = stale ? 'DATA STALE'
+                   : `PRICE HISTORY ${h.price_history.sessions_behind ?? '?'}d BEHIND`;
+    sb.title = blockedWhy || (histStale ? `Daily bars end ${h.price_history.last_date}; realized vol may lag` : '');
+    if(!stale && h.feed.market_open === false){
+      dot.title = 'Market closed — showing the last session\'s closing data';
+    }
     el('paper-badge').style.display = h.paper_mode?'inline-block':'none';
     el('ks-badge').style.display = h.killswitch?.active?'inline-flex':'none';
     el('srv-time').textContent = h.server_time_ist?.slice(0,19).replace('T',' ')+' IST' || '';
@@ -804,62 +813,11 @@ async function loadAllExpiries(){
       }
     }
 
-    // Fill in any missing expiries with BS estimates
-    const spot = chainSnap?.spot;
-    const vix  = chainSnap?.india_vix;
-    if(spot && vix){
-      const today = new Date();
-
-      // Weekly: nearest Tuesday from today
-      const weeklyExp = _estimateWeeklyExpiry(today);
-      const weeklyKey = weeklyExp.toISOString().slice(0,10);
-      const weeklyDTE = Math.round((weeklyExp - today) / 86400000) + 1;
-      if(!allChainSnaps[weeklyKey] && weeklyDTE > 0){
-        const bsT = buildTicketFromBS(spot, vix, weeklyDTE, weeklyKey);
-        allChainSnaps[weeklyKey] = {
-          expiry: weeklyKey, spot, india_vix: vix,
-          dte_cal: weeklyDTE, legs: [], _bs_ticket: bsT,
-          ts_ist: chainSnap.ts_ist, source: 'bs_estimate',
-        };
-        fetch('/api/admin/refresh-chains', {method:'POST'}).catch(()=>{});
-      }
-
-      // Monthly: last Tuesday of next calendar month
-      const monthlyExp = _estimateMonthlyExpiry(today);
-      const monthlyKey = monthlyExp.toISOString().slice(0,10);
-      const monthlyDTE = Math.round((monthlyExp - today) / 86400000) + 1;
-      if(!allChainSnaps[monthlyKey] && monthlyDTE > 0){
-        const bsT = buildTicketFromBS(spot, vix, monthlyDTE, monthlyKey);
-        allChainSnaps[monthlyKey] = {
-          expiry: monthlyKey, spot, india_vix: vix,
-          dte_cal: monthlyDTE, legs: [], _bs_ticket: bsT,
-          ts_ist: chainSnap.ts_ist, source: 'bs_estimate',
-        };
-        fetch('/api/admin/refresh-chains', {method:'POST'}).catch(()=>{});
-      }
-    }
+    // Only expiries the exchange actually lists (and the server has captured)
+    // are shown.  The page used to guess "next Tuesday" / "last Tuesday" and
+    // price those guesses with Black-Scholes, which invented contracts on
+    // holiday weeks and hammered the refresh endpoint every 5 minutes.
   }catch(e){ console.warn('loadAllExpiries failed:',e); }
-}
-
-function _estimateWeeklyExpiry(fromDate){
-  // Nearest Tuesday from today (NIFTY weekly since Sep 2025)
-  const d = new Date(fromDate);
-  d.setHours(0,0,0,0);
-  const dow = d.getDay(); // 0=Sun, 2=Tue
-  const daysToTue = dow <= 2 ? 2 - dow : 9 - dow; // next Tuesday
-  d.setDate(d.getDate() + (daysToTue === 0 ? 7 : daysToTue));
-  return d;
-}
-
-function _estimateMonthlyExpiry(fromDate){
-  // Last Tuesday of next month (NIFTY monthly expiry rule post-Sep 2025)
-  const d = new Date(fromDate);
-  d.setDate(1);
-  d.setMonth(d.getMonth()+1); // first day of next month
-  const year = d.getFullYear(), month = d.getMonth();
-  const lastDay = new Date(year, month+1, 0);
-  while(lastDay.getDay() !== 2) lastDay.setDate(lastDay.getDate()-1);
-  return lastDay;
 }
 
 function renderDashboardSnap(){
@@ -1303,7 +1261,12 @@ function renderStrategySelector(){
   const flyCmp=components?.iron_fly||{}, cCmp=components?.iron_condor||{};
   const m=metrics||{};
 
-  el_s.innerHTML=`
+  // Scores only rank fly vs condor; surface anything that undermines them.
+  const warns=[];
+  if(stratScore.inputs_ok===false) warns.push(`Inputs not trustworthy: ${stratScore.inputs_warning||'data stale'} — do not act on these scores.`);
+  if(['R5','R6','R4'].includes(stratScore.regime)) warns.push(`Regime ${stratScore.regime} is adverse for selling volatility — the score ranks structures, it does not say "sell now".`);
+  const warnHtml=warns.map(w=>`<div style="margin-bottom:8px;padding:6px 10px;border:1px solid var(--yellow);border-radius:6px;color:var(--yellow);font-size:11px">⚠ ${w}</div>`).join('');
+  el_s.innerHTML=warnHtml+`
     <div style="display:grid;grid-template-columns:1fr auto;gap:20px;align-items:start">
       <div>
         ${scoreBar('iron_fly',   'Iron Fly',       recIsfly,  false)}
@@ -1598,7 +1561,7 @@ function renderPayoff(){
 
 let _closingPosId = null;
 
-function _todayISO(){ return new Date().toISOString().slice(0,10); }
+function _todayISO(){ return new Date(Date.now()+5.5*3600*1000).toISOString().slice(0,10); } // IST date
 
 function clearLogForm(){
   ['pos-strategy','pos-credit','pos-maxloss','pos-lots','pos-notes'].forEach(id=>{
@@ -1658,7 +1621,7 @@ async function quickLogTrade(source, expiry){
   } else {
     t = buildTicketFromChain();
   }
-  if(!t || !t.expiry || !t.credit || t.credit <= 0){
+  if(!t || !t.expiry || !t.credit || t.credit <= 0 || t.wingUp==null || t.wingDn==null){
     alert('No live ticket — click ↻ Refresh All first.');
     return;
   }
@@ -1697,8 +1660,15 @@ async function quickLogTrade(source, expiry){
         entry_credit:  Math.round(t.credit * 10) / 10,
         max_loss_pts:  Math.round(t.maxLoss),
         entry_spot:    t.spot,
+        entry_iv:      (chainSnap && chainSnap.india_vix) || null,
         entry_date:    _todayISO(),
         notes:         notesStr,
+        legs: [
+          {strike:t.atm,    opt_type:'CE', direction:'sell', entry_price:t.sellCe},
+          {strike:t.atm,    opt_type:'PE', direction:'sell', entry_price:t.sellPe},
+          {strike:t.wingUp, opt_type:'CE', direction:'buy',  entry_price:t.buyCe},
+          {strike:t.wingDn, opt_type:'PE', direction:'buy',  entry_price:t.buyPe},
+        ].filter(l=>l.strike!=null && isFinite(l.entry_price)),
       }),
     });
     const capRisk = Math.round(d.capital_at_risk_inr||0).toLocaleString('en-IN');
@@ -1772,7 +1742,7 @@ async function loadPositions(){
         <td style="color:var(--red)">₹${capRisk}</td>
         <td style="color:var(--green);font-size:11px">${p.profit_target!=null?'≤'+fmt(p.profit_target,0)+' pts':'—'}</td>
         <td style="color:var(--red);font-size:11px">${p.stop_loss!=null?'>'+fmt(p.stop_loss,0)+' pts loss':'—'}</td>
-        <td><span style="color:var(--${statusColor});font-weight:600">${p.status||'—'}</span></td>
+        <td><span style="color:var(--${statusColor});font-weight:600">${p.status||'—'}</span>${p.expired?' <span style="color:var(--orange);font-weight:700;font-size:10px" title="This contract has expired — close it to book the result">EXPIRED</span>':''}</td>
         <td style="color:var(--muted);font-size:11px;max-width:100px;overflow:hidden;text-overflow:ellipsis">${p.notes||''}</td>
         <td style="white-space:nowrap">
           <button class="btn" style="padding:2px 7px;font-size:11px;margin-right:4px;background:var(--accent)" onclick="toggleLivePanel(${p.id},${p.entry_credit||0},${p.max_loss_pts||0},${p.n_lots||1})" id="live-btn-${p.id}">Live ▼</button>
@@ -2023,26 +1993,50 @@ async function fixEntryCr(posId){
 function showCloseModal(posId, entryCr, maxLoss, lots){
   _closingPosId=posId;
   el('close-pos-id').textContent=`#${posId}`;
-  el('close-debit').value='0';
+  // The exit debit used to default to 0 with reason "expiry", so one click
+  // booked the entire credit as profit.  Start blank and fill it from the
+  // position's current (or settlement) value instead.
+  el('close-debit').value='';
   el('close-spot').value='';
   el('close-date').value=_todayISO();
-  el('close-reason').value='expiry';
-  el('close-status').innerHTML='';
+  el('close-reason').value='manual';
+  el('close-status').innerHTML='<span style="color:var(--muted)">Fetching current value…</span>';
   _updateClosePnl(entryCr, maxLoss, lots);
   el('close-debit').oninput=()=>_updateClosePnl(entryCr,maxLoss,lots);
   const m=el('close-modal'); m.style.display='flex';
+  api(`/api/positions/${posId}/live`).then(d=>{
+    if(_closingPosId!==posId) return;
+    if(el('close-debit').value==='' && d.current_value!=null) el('close-debit').value=Number(d.current_value).toFixed(1);
+    if(el('close-spot').value==='' && d.current_spot) el('close-spot').value=d.current_spot;
+    if(d.expired){
+      el('close-reason').value='expiry';
+      el('close-date').value=d.expiry;
+    }
+    const src = d.expired
+      ? (d.settlement_spot!=null ? `settlement on ${d.expiry} at ${fmt(d.settlement_spot,2)}` : 'expired — settlement close not available, check the debit')
+      : `current value (${d.mark_source})`;
+    el('close-status').innerHTML=`<span style="color:var(--muted)">Exit debit pre-filled from ${src}. Replace it with your actual fill.</span>`;
+    _updateClosePnl(entryCr, maxLoss, lots);
+  }).catch(()=>{
+    el('close-status').innerHTML='<span style="color:var(--yellow)">Could not fetch the current value — enter the exit debit you paid.</span>';
+  });
 }
 function hideCloseModal(){ el('close-modal').style.display='none'; _closingPosId=null; }
 function _updateClosePnl(cr,ml,lots){
   const debit=parseFloat(el('close-debit').value)||0;
-  const gross=(cr-debit)*lots*65;
-  const ls=lots*65;
+  const gross=(cr-debit)*lots*(_LOT_SIZE||65);
+  const ls=lots*(_LOT_SIZE||65);
   el('close-pnl-preview').innerHTML=`Gross P&L: <b style="color:var(--${gross>=0?'green':'red'})">${gross>=0?'+':''}₹${Math.abs(gross).toLocaleString('en-IN',{maximumFractionDigits:0})}</b> &nbsp;(${(cr-debit).toFixed(1)} pts × ${ls} qty)`;
 }
 async function submitClose(){
   if(!_closingPosId) return;
   const btn=el('close-submit-btn'), status=el('close-status');
-  const debit=parseFloat(el('close-debit').value)||0;
+  const debitRaw=el('close-debit').value.trim();
+  const debit=parseFloat(debitRaw);
+  if(debitRaw==='' || !isFinite(debit) || debit<0){
+    status.innerHTML='<span style="color:var(--red)">Enter the exit debit in points (0 only if every leg expired worthless).</span>';
+    return;
+  }
   const spot=parseFloat(el('close-spot').value)||null;
   const reason=el('close-reason').value;
   const dateVal=el('close-date').value;
@@ -2052,7 +2046,7 @@ async function submitClose(){
     const pos=await api(`/api/positions/${_closingPosId}`);
     const cr=pos.entry_credit||0;
     const lots=pos.n_lots||1;
-    const ls=65;
+    const ls=_LOT_SIZE||65;
     const grossPts=cr-debit;
     const grossInr=grossPts*lots*ls;
     await api(`/api/positions/${_closingPosId}`,{

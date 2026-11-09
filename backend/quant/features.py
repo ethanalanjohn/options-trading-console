@@ -240,7 +240,9 @@ def compute_features(
         past_iv = past_feat_df["iv_atm"].dropna().values
         if len(past_iv) >= 10:
             window_iv = past_iv[-iv_rank_window:]
-            lo, hi = window_iv.min(), window_iv.max()
+            # The range includes today's value, so rank is always within 0–100
+            # (a new high is 100, not 120).
+            lo, hi = min(window_iv.min(), iv_atm), max(window_iv.max(), iv_atm)
             f["iv_rank"] = float((iv_atm - lo) / (hi - lo) * 100) if hi > lo else 50.0
             f["iv_percentile"] = float(np.mean(window_iv < iv_atm) * 100)
         else:
@@ -330,8 +332,10 @@ def compute_features(
 
     # ── expected move ──────────────────────────────────────────────────────────
 
+    # VIX is annualised over calendar time, so calendar days go over 365
+    # (dividing calendar days by 252 overstated the move by ~20%).
     if spot > 0 and iv_vix is not None and dte_cal > 0:
-        f["em"] = float(spot * iv_vix * np.sqrt(dte_cal / 252.0))
+        f["em"] = float(spot * iv_vix * np.sqrt(dte_cal / 365.0))
     else:
         f["em"] = None
 

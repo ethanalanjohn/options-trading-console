@@ -376,6 +376,8 @@ class TestSchedulerGuard:
             ts_ist="2026-07-27T15:30:00+05:30",
             spot=24150.0, india_vix=13.5,
             source="mock", status="ok", latency_ms=50,
+            # exchange "as of" time: the snapshot is stamped and dated by this
+            data_ts_ist="2026-07-27T15:30:00+05:30",
             legs=[
                 OptionLeg(24150.0, "CE", 300.0, 305.0, 302.0, 100, 100,
                           500000, 490000, 250000, 14.2),
@@ -418,7 +420,9 @@ class TestSchedulerGuard:
         monkeypatch.setattr("backend.main.nearest_expiry",
                             lambda *a, **kw: dt.date(2026, 7, 29))
 
-        main_mod.write_snapshot(symbol="NIFTY", expiry=dt.date(2026, 7, 29))
+        main_mod._last_fetch.clear()
+        outcome = main_mod.write_snapshot(symbol="NIFTY", expiry=dt.date(2026, 7, 29))
+        assert outcome == "ok"
 
         with Session() as session:
             from backend.db.models import ChainSnapshot as SnapM, ChainRow

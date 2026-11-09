@@ -4,8 +4,8 @@ feed/nse_scrape.py — NSE public JSON endpoint (last-resort fallback).
 NSE blocks automated access: requires a browser-like User-Agent and a valid
 session cookie obtained by first loading the human-facing pages.  This feed
 should only be used when neither Dhan nor Upstox credentials are configured.
-It has no bid/ask depth, breaks frequently, and gives stale LTP rather than
-real quotes — that is why it is listed last in the failover chain.
+It only exposes the top of the book, breaks frequently, and is delayed by a
+minute or two — that is why it is listed last in the failover chain.
 
 If live data is unavailable, this feed returns status='failed' and never
 returns fabricated rows.
@@ -44,9 +44,13 @@ class NSEScrape:
     # Re-warm the session every 20 minutes; NSE cookies expire ~15–30 min.
     _SESSION_TTL = 20 * 60
 
+    # spot() and india_vix() are polled by the dashboard; share one download.
+    _INDEX_TTL = 15.0
+
     def __init__(self) -> None:
         self._session: Optional[requests.Session] = None
         self._session_born: float = 0.0
+        self._idx_cache: Optional[tuple[float, dict[str, float]]] = None
 
     @property
     def name(self) -> str:
@@ -103,19 +107,35 @@ class NSEScrape:
             log.warning("NSE expiry list failed: %s", exc)
             return []
 
-    def spot(self, symbol: str = "NIFTY") -> float:
+    def _index_quotes(self) -> dict[str, float]:
+        now = time.monotonic()
+        if self._idx_cache and now - self._idx_cache[0] < self._INDEX_TTL:
+            return self._idx_cache[1]
         j = self._fetch_json(f"{_NSE}/api/allIndices")
+        quotes: dict[str, float] = {}
         for d in j.get("data", []):
-            if d.get("index") == "NIFTY 50":
-                return float(d["last"])
-        raise RuntimeError("NIFTY 50 not found in allIndices")
+            if d.get("index") in ("NIFTY 50", "INDIA VIX"):
+                v = _pos_float(d.get("last"))
+                if v is not None:
+                    quotes[d["index"]] = v
+        self._idx_cache = (now, quotes)
+        return quotes
+
+    def spot(self, symbol: str = "NIFTY") -> float:
+        q = self._index_quotes()
+        if "NIFTY 50" not in q:
+            raise RuntimeError("NIFTY 50 not found in allIndices")
+        return q["NIFTY 50"]
 
     def india_vix(self) -> float:
-        j = self._fetch_json(f"{_NSE}/api/allIndices")
-        for d in j.get("data", []):
-            if d.get("index") == "INDIA VIX":
-                return float(d["last"])
-        raise RuntimeError("INDIA VIX not found in allIndices")
+        q = self._index_quotes()
+        if "INDIA VIX" not in q:
+            raise RuntimeError("INDIA VIX not found in allIndices")
+        return q["INDIA VIX"]
+
+    # A real NIFTY chain has well over a hundred priced legs; anything below
+    # this is an empty/placeholder response (e.g. an expiry that is not listed).
+    _MIN_PRICED_LEGS = 20
 
     def chain(self, symbol: str, expiry: dt.date) -> ChainSnapshot:
         ts_utc = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -127,24 +147,27 @@ class NSEScrape:
             f"{_NSE}/api/option-chain-v3?type=Indices&symbol={symbol}"
             f"&expiry={quote(expiry_str)}"
         )
+        spot: Optional[float] = None
+        vix: Optional[float] = None
         try:
-            # Fetch spot + VIX separately so chain pull can still work if they fail
-            spot: Optional[float] = None
-            vix: Optional[float] = None
+            # VIX only comes from allIndices; spot from there is the fallback.
+            idx_spot: Optional[float] = None
             try:
                 j_idx = self._fetch_json(f"{_NSE}/api/allIndices")
                 for d in j_idx.get("data", []):
                     if d.get("index") == "NIFTY 50":
-                        spot = float(d["last"])
+                        idx_spot = _opt_float(d.get("last"))
                     elif d.get("index") == "INDIA VIX":
-                        vix = float(d["last"])
+                        vix = _opt_float(d.get("last"))
             except Exception as exc:
                 log.warning("NSE allIndices fetch failed: %s", exc)
 
             j = self._fetch_json(url)
             rec = j.get("records", j)
-            if spot is None:
-                spot = _opt_float(rec.get("underlyingValue"))
+            # Prefer the underlying value published *with* the chain: it is
+            # from the same instant as the option prices.
+            spot = _pos_float(rec.get("underlyingValue")) or idx_spot
+            data_ts = _parse_exchange_ts(rec.get("timestamp"))
             rows = rec.get("data", [])
 
             legs: list[OptionLeg] = []
@@ -156,21 +179,36 @@ class NSEScrape:
                     d = row.get(key) or {}
                     if not d:
                         continue
-                    # NSE gives no bid/ask; use lastPrice for both
-                    ltp = _opt_float(d.get("lastPrice"))
+                    ltp = _pos_float(d.get("lastPrice"))
+                    bid = _pos_float(d.get("buyPrice1"))
+                    ask = _pos_float(d.get("sellPrice1"))
+                    if bid is None or ask is None or ask < bid:
+                        bid = ask = None        # one-sided or crossed: unusable
+                    oi = _opt_int(d.get("openInterest"))
+                    oi_chg = _opt_int(d.get("changeinOpenInterest"))
                     legs.append(OptionLeg(
                         strike=strike,
                         opt_type=side,
-                        bid=None,          # NSE scrape has no depth
-                        ask=None,
+                        bid=bid,
+                        ask=ask,
                         ltp=ltp,
-                        bid_qty=None,
-                        ask_qty=None,
-                        oi=_opt_int(d.get("openInterest")),
-                        prev_oi=_opt_int(d.get("pchangeinOpenInterest")),
+                        bid_qty=_opt_int(d.get("buyQuantity1")) if bid is not None else None,
+                        ask_qty=_opt_int(d.get("sellQuantity1")) if ask is not None else None,
+                        oi=oi,
+                        prev_oi=(oi - oi_chg) if oi is not None and oi_chg is not None else None,
                         volume=_opt_int(d.get("totalTradedVolume")),
-                        iv_broker=_opt_float(d.get("impliedVolatility")),
+                        iv_broker=_pos_float(d.get("impliedVolatility")),
                     ))
+
+            # Never report an empty or unpriced chain as a successful snapshot.
+            n_priced = sum(1 for leg in legs if leg.mid is not None)
+            if n_priced < self._MIN_PRICED_LEGS:
+                raise RuntimeError(
+                    f"exchange returned {len(legs)} legs ({n_priced} priced) for "
+                    f"{expiry.isoformat()} — expiry not listed or chain empty"
+                )
+            if spot is None:
+                raise RuntimeError("no underlying value in chain or allIndices")
 
             latency_ms = int((time.monotonic() - t0) * 1000)
             return ChainSnapshot(
@@ -178,7 +216,7 @@ class NSEScrape:
                 ts_utc=ts_utc, ts_ist=ts_ist,
                 spot=spot, india_vix=vix,
                 source=self.name, status="ok", latency_ms=latency_ms,
-                legs=legs,
+                legs=legs, data_ts_ist=data_ts,
             )
         except Exception as exc:
             latency_ms = int((time.monotonic() - t0) * 1000)
@@ -194,38 +232,40 @@ class NSEScrape:
         return MarginResult(required=0.0, source="not_implemented")
 
     def ohlc_daily(self, symbol: str, days: int):
-        import pandas as pd
+        """Daily OHLC.  NSE's own indicesHistory endpoint stopped returning
+        JSON, so history comes from the shared Yahoo-backed source instead."""
+        from .ohlc import fetch_daily_ohlc
+        return fetch_daily_ohlc(symbol, days=days)
+
+    def today_ohlc(self, symbol: str = "NIFTY") -> Optional[dict]:
+        """Today's completed session bar straight from the exchange, or None.
+
+        Only returned once allIndices itself is stamped at/after the 15:30
+        close of the current date, so a partial intraday bar can never be
+        mistaken for a finished one.
+        """
         try:
-            to = dt.date.today()
-            fr = to - dt.timedelta(days=int(days * 1.8) + 10)
-            url = (
-                _NSE + "/api/historical/indicesHistory?indexType="
-                + quote("NIFTY 50")
-                + f"&from={fr.strftime('%d-%m-%Y')}&to={to.strftime('%d-%m-%Y')}"
-            )
-            try:
-                self._get_session().get(
-                    _NSE + "/reports-indices-historical-index-data", timeout=10
-                )
-            except Exception:
-                pass
-            j = self._fetch_json(url)
-            recs = j.get("data", {}).get("indexCloseOnlineRecords", [])
-            rows = sorted(recs, key=lambda x: x.get("EOD_TIMESTAMP", ""))
-            data = [
-                {
-                    "date": r.get("EOD_TIMESTAMP", "")[:10],
-                    "open": _opt_float(r.get("EOD_OPEN_INDEX_VAL")),
-                    "high": _opt_float(r.get("EOD_HIGH_INDEX_VAL")),
-                    "low":  _opt_float(r.get("EOD_LOW_INDEX_VAL")),
-                    "close": _opt_float(r.get("EOD_CLOSE_INDEX_VAL")),
-                }
-                for r in rows
-            ]
-            return pd.DataFrame(data)
+            j = self._fetch_json(f"{_NSE}/api/allIndices")
+            stamp = _parse_exchange_ts(j.get("timestamp"))
+            if stamp is None:
+                return None
+            ts = dt.datetime.fromisoformat(stamp)
+            today = dt.datetime.fromisoformat(_now_ist()).date()
+            if ts.date() != today or ts.time() < dt.time(15, 30):
+                return None
+            for d in j.get("data", []):
+                if d.get("index") == "NIFTY 50":
+                    bar = {
+                        "date": today.isoformat(),
+                        "open": _pos_float(d.get("open")),
+                        "high": _pos_float(d.get("high")),
+                        "low": _pos_float(d.get("low")),
+                        "close": _pos_float(d.get("last")),
+                    }
+                    return bar if all(bar[k] for k in ("open", "high", "low", "close")) else None
         except Exception as exc:
-            log.warning("NSE OHLC fetch failed: %s", exc)
-            return pd.DataFrame(columns=["date", "open", "high", "low", "close"])
+            log.warning("NSE today_ohlc failed: %s", exc)
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -242,8 +282,28 @@ def _opt_float(v) -> Optional[float]:
         return None
 
 
+def _pos_float(v) -> Optional[float]:
+    """Float that must be strictly positive (NSE sends 0 for 'no value')."""
+    f = _opt_float(v)
+    return f if f is not None and f > 0 and f == f else None
+
+
 def _opt_int(v) -> Optional[int]:
     try:
-        return int(v) if v not in (None, "", "null") else None
+        return int(float(v)) if v not in (None, "", "null") else None
     except (TypeError, ValueError):
         return None
+
+
+def _parse_exchange_ts(v) -> Optional[str]:
+    """NSE stamps like '09-Nov-2026 15:40:00' or '09-Nov-2026 15:30' -> ISO IST."""
+    if not v or not isinstance(v, str):
+        return None
+    import pytz
+    ist = pytz.timezone("Asia/Kolkata")
+    for fmt in ("%d-%b-%Y %H:%M:%S", "%d-%b-%Y %H:%M"):
+        try:
+            return ist.localize(dt.datetime.strptime(v.strip(), fmt)).isoformat(timespec="seconds")
+        except ValueError:
+            continue
+    return None

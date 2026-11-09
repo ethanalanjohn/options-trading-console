@@ -29,20 +29,16 @@ IST = pytz.timezone("Asia/Kolkata")
 
 
 def _data_age_minutes(ts_ist_str: str) -> float:
-    """Return how many minutes ago a snapshot was taken."""
-    try:
-        ts = dt.datetime.fromisoformat(str(ts_ist_str))
-        if ts.tzinfo is None:
-            ts = IST.localize(ts)
-        now = dt.datetime.now(IST)
-        return max(0.0, (now - ts).total_seconds() / 60.0)
-    except Exception:
-        return float("inf")
+    """Minutes of market time a snapshot is behind (inf if unparseable)."""
+    from backend.api.common import snapshot_market_age_s
+    age = snapshot_market_age_s(ts_ist_str)
+    return float("inf") if age is None else age / 60.0
 
 
 @router.get("/recommend")
 def get_recommendation(
     symbol: str = Query("NIFTY"),
+    expiry: str | None = Query(None, description="ISO date; default = nearest tracked expiry"),
     db: Session = Depends(get_db),
 ):
     """
@@ -51,12 +47,9 @@ def get_recommendation(
     The response always includes a disclaimer.  Credits are estimates only.
     This endpoint never places orders.
     """
-    snap = (
-        db.query(SnapModel)
-        .filter(SnapModel.symbol == symbol, SnapModel.status == "ok")
-        .order_by(SnapModel.ts_ist.desc())
-        .first()
-    )
+    from backend.api.common import primary_snapshot, features_for, data_status
+
+    snap = primary_snapshot(db, symbol, expiry)
     if snap is None:
         return {
             "status":  "no_data",
@@ -64,23 +57,33 @@ def get_recommendation(
                        "Run a manual refresh or wait for the scheduler.",
         }
 
+    cfg = get_settings()
+    data_age = _data_age_minutes(snap.ts_ist)
+
+    # Realized vol, trend and ADX all come from daily bars; refuse to rank
+    # short-vol trades on a VRP computed from out-of-date history.
+    ds = data_status(db, symbol, cfg.killswitch.data_staleness_min)
+    if ds["ohlc_blocking"]:
+        return {
+            "status":       "stale_inputs",
+            "message":      f"No recommendation: {ds['blocked_reason']}. "
+                            "Run Seed Data / wait for the end-of-day job.",
+            "snapshot_id":  snap.id,
+            "snap_ts":      snap.ts_ist,
+            "expiry":       snap.expiry,
+            "data_age_min": round(data_age, 1),
+            "top":          None,
+            "ranked":       [],
+        }
+
     rows = (
         db.query(ChainRow)
         .filter(ChainRow.snapshot_id == snap.id)
         .all()
     )
-    features = (
-        db.query(FeatureSnapshot)
-        .join(SnapModel, FeatureSnapshot.snapshot_id == SnapModel.id)
-        .filter(SnapModel.symbol == symbol)
-        .order_by(SnapModel.ts_ist.desc())
-        .first()
-    )
-    ks = db.query(KillswitchState).first()
+    features = features_for(db, snap)
+    ks = db.query(KillswitchState).order_by(KillswitchState.id.desc()).first()
     killswitch_active = bool(ks and ks.active)
-
-    cfg       = get_settings()
-    data_age  = _data_age_minutes(snap.ts_ist)
 
     rec = build_recommendation(
         snap, rows, features, cfg,
@@ -94,6 +97,7 @@ def get_recommendation(
         "disclaimer":        rec.disclaimer,
         "snapshot_id":       rec.snapshot_id,
         "snap_ts":           rec.snap_ts,
+        "expiry":            snap.expiry,
         "data_age_min":      round(data_age, 1),
         "spot":              rec.spot,
         "vrp":               rec.vrp,

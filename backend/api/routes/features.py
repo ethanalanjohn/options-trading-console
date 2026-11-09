@@ -20,16 +20,13 @@ router = APIRouter()
 @router.get("/features")
 def latest_features(
     symbol: str = Query("NIFTY"),
+    expiry: Optional[str] = Query(None, description="ISO date; default = nearest tracked expiry"),
     db: Session = Depends(get_db),
 ):
-    """Return the most recent feature snapshot for the symbol."""
-    row = (
-        db.query(FeatSnap)
-        .join(SnapModel, FeatSnap.snapshot_id == SnapModel.id)
-        .filter(SnapModel.symbol == symbol)
-        .order_by(SnapModel.ts_ist.desc())
-        .first()
-    )
+    """Return the feature snapshot for the primary (or requested) expiry."""
+    from backend.api.common import primary_snapshot, features_for
+    psnap = primary_snapshot(db, symbol, expiry)
+    row = features_for(db, psnap)
     if row is None:
         return {"status": "no_data", "message": "No feature snapshots yet."}
 
@@ -78,6 +75,7 @@ def latest_features(
 @router.get("/features/regime")
 def regime_distribution(
     symbol: str = Query("NIFTY"),
+    expiry: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ):
     """
@@ -90,13 +88,9 @@ def regime_distribution(
     from backend.quant.regime import classify_regime, _vol_state, _pricing_state, _trend_state
     from backend.settings import get_settings
 
-    row = (
-        db.query(FeatSnap)
-        .join(SnapModel, FeatSnap.snapshot_id == SnapModel.id)
-        .filter(SnapModel.symbol == symbol)
-        .order_by(SnapModel.ts_ist.desc())
-        .first()
-    )
+    from backend.api.common import primary_snapshot, features_for
+    psnap = primary_snapshot(db, symbol, expiry)
+    row = features_for(db, psnap)
     if row is None:
         return {"error": "No feature snapshot found"}
 
@@ -111,11 +105,28 @@ def regime_distribution(
         "event_flag":   row.event_flag,
     }
 
+    # Rebuild iv_chg_1d exactly as the pipeline does so this view agrees with
+    # the stored regime label instead of silently dropping the input.
+    iv_chg_1d = None
+    fsnap = db.get(SnapModel, row.snapshot_id)
+    if row.iv_atm is not None and fsnap is not None:
+        from backend.quant.pipeline import _load_past_features_df
+        past = _load_past_features_df(db, fsnap)
+        if not past.empty:
+            last = past.iloc[-1]
+            try:
+                gap = (dt.date.fromisoformat(str(fsnap.ts_ist)[:10])
+                       - dt.date.fromisoformat(last["date"])).days
+            except ValueError:
+                gap = 99
+            if gap <= 5 and last["iv_atm"] and last["iv_atm"] > 1e-10:
+                iv_chg_1d = (row.iv_atm / last["iv_atm"] - 1.0) * 100.0
+
     cfg = get_settings()
-    label, conf, dist = classify_regime(feats, cfg.regimes)
+    label, conf, dist = classify_regime(feats, cfg.regimes, iv_chg_1d=iv_chg_1d)
 
     # Also expose the three intermediate layers for transparency
-    vol   = _vol_state(feats)
+    vol   = _vol_state(feats, iv_chg_1d)
     price = _pricing_state(feats)
     trend = _trend_state(feats)
 
@@ -128,6 +139,7 @@ def regime_distribution(
         "pricing_state":   {k: round(v, 4) for k, v in price.items()},
         "trend_state":     {k: round(v, 4) for k, v in trend.items()},
         "inputs": {
+            "iv_chg_1d_pct": round(iv_chg_1d, 2) if iv_chg_1d is not None else None,
             "iv_atm_pct":    round((row.iv_atm or 0) * 100, 2),
             "rv_20_pct":     round((row.rv_20 or 0) * 100, 2),
             "vrp_vol_pts":   round((row.vrp or 0) * 100, 2),
@@ -142,6 +154,7 @@ def regime_distribution(
 @router.get("/strategy/score")
 def strategy_score(
     symbol: str = Query("NIFTY"),
+    expiry: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ):
     """
@@ -152,17 +165,15 @@ def strategy_score(
     from backend.quant.strategies import build_iron_fly, build_iron_condor
     from backend.db.models import ChainRow
 
-    row = (
-        db.query(FeatSnap)
-        .join(SnapModel, FeatSnap.snapshot_id == SnapModel.id)
-        .filter(SnapModel.symbol == symbol)
-        .order_by(SnapModel.ts_ist.desc())
-        .first()
-    )
+    from backend.api.common import primary_snapshot, features_for
+    psnap = primary_snapshot(db, symbol, expiry)
+    row = features_for(db, psnap)
     if row is None:
         return {"error": "No feature snapshot found"}
 
-    snap = db.get(SnapModel, row.snapshot_id)
+    # Tickets are always priced off the newest chain, even if its features
+    # had to be borrowed from an earlier snapshot of the same expiry.
+    snap = psnap
     feats = {
         "vrp":       row.vrp,
         "adx_14":    row.adx_14,
@@ -202,7 +213,18 @@ def strategy_score(
     fly    = build_iron_fly(snap, chain_rows)
     condor = build_iron_condor(snap, chain_rows)
 
+    from backend.api.common import data_status
+    from backend.settings import get_settings
+    ds = data_status(db, symbol, get_settings().killswitch.data_staleness_min)
+
     return {
+        # Scores rank fly vs condor only; they do not ask whether selling
+        # vol is appropriate at all — that is what `regime` is for.
+        "inputs_ok":      not ds["blocked"],
+        "inputs_warning": ds["blocked_reason"],
+        "regime":         row.regime,
+        "regime_confidence": row.regime_confidence,
+        "features_snapshot_id": row.snapshot_id,
         "snapshot_id":   snap.id,
         "ts_ist":        snap.ts_ist,
         "spot":          snap.spot,

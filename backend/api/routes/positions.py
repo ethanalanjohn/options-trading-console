@@ -69,9 +69,10 @@ class ManualPositionRequest(BaseModel):
     max_loss_pts:  float                    # per-lot capped max loss in pts
     entry_spot:    float = 0.0
     entry_date:    Optional[str] = None     # ISO date; defaults to today
+    entry_iv:      Optional[float] = None   # India VIX (%) at entry
     symbol:        str  = "NIFTY"
     notes:         Optional[str] = None
-    legs: list[LegIn] = []                  # optional leg detail
+    legs: list[LegIn] = []                  # leg detail — needed for marking
 
 
 class PatchPositionRequest(BaseModel):
@@ -89,8 +90,42 @@ class PatchPositionRequest(BaseModel):
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
+def _today_ist() -> dt.date:
+    return dt.datetime.now(IST).date()
+
+
+def _is_expired(expiry: Optional[str], now: Optional[dt.datetime] = None) -> bool:
+    """True once the contract's last session has closed (15:30 IST on expiry)."""
+    try:
+        exp = dt.date.fromisoformat(str(expiry))
+    except (TypeError, ValueError):
+        return False
+    now = now or dt.datetime.now(IST)
+    return exp < now.date() or (exp == now.date() and now.time() > dt.time(15, 30))
+
+
+def _legs_of(pos: Position) -> list[dict]:
+    try:
+        legs = json.loads(pos.legs_json) if pos.legs_json else []
+        return legs if isinstance(legs, list) else []
+    except (TypeError, ValueError):
+        return []
+
+
+def _intrinsic_value(legs: list[dict], spot: float) -> float:
+    """Cost to close a structure at expiry (pts): short intrinsic − long intrinsic."""
+    total = 0.0
+    for leg in legs:
+        k = float(leg["strike"])
+        intr = max(spot - k, 0.0) if str(leg["opt_type"]).upper() == "CE" else max(k - spot, 0.0)
+        total += intr if str(leg.get("direction", "")).lower() == "sell" else -intr
+    return total
+
+
 def _position_to_dict(pos: Position) -> dict:
     return {
+        "expired":       pos.status != "closed" and _is_expired(pos.expiry),
+        "has_legs":      bool(_legs_of(pos)),
         "id":            pos.id,
         "strategy":      pos.strategy,
         "strategy_name": pos.strategy,
@@ -237,11 +272,27 @@ def open_position_manual(
     stop_loss_pts     = req.entry_credit * lm
     time_stop         = f"{exits.time_stop_hour:02d}:{exits.time_stop_minute:02d}"
 
+    try:
+        expiry_d = dt.date.fromisoformat(req.expiry_date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="expiry_date must be an ISO date (YYYY-MM-DD)")
+    for leg in req.legs:
+        if leg.opt_type.upper() not in ("CE", "PE") or leg.direction.lower() not in ("buy", "sell"):
+            raise HTTPException(status_code=400, detail="each leg needs opt_type CE|PE and direction buy|sell")
+
     now_ist    = dt.datetime.now(IST).isoformat()
-    entry_date = req.entry_date or dt.date.today().isoformat()
+    entry_date = req.entry_date or _today_ist().isoformat()
+    try:
+        if dt.date.fromisoformat(entry_date) > expiry_d:
+            raise HTTPException(status_code=400, detail="entry_date is after expiry_date")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="entry_date must be an ISO date (YYYY-MM-DD)")
     status     = "paper" if cfg.ui.paper_mode else "open"
 
-    legs_json = json.dumps([leg.model_dump() for leg in req.legs]) if req.legs else None
+    legs_json = json.dumps([
+        {**leg.model_dump(), "opt_type": leg.opt_type.upper(), "direction": leg.direction.lower()}
+        for leg in req.legs
+    ]) if req.legs else None
 
     pos = Position(
         strategy=req.strategy_name,
@@ -255,6 +306,7 @@ def open_position_manual(
         entry_credit=req.entry_credit,
         max_loss_pts=req.max_loss_pts,
         entry_spot=req.entry_spot or None,
+        entry_iv=req.entry_iv,
         profit_target=profit_target_pts,
         stop_loss=stop_loss_pts,
         time_stop=time_stop,
@@ -648,19 +700,23 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
     cfg      = get_settings()
     lot_size = cfg.risk.lot_size
 
+    now_ist  = dt.datetime.now(IST)
+    expired  = _is_expired(pos.expiry, now_ist)
+    sym      = pos.symbol or "NIFTY"
+
     # ── chain snapshot for this expiry (freshest prices) ─────────────────────
     latest_snap = (
         db.query(SnapModel)
-        .filter(SnapModel.symbol == (pos.symbol or "NIFTY"),
+        .filter(SnapModel.symbol == sym,
                 SnapModel.expiry == pos.expiry,
                 SnapModel.status == "ok")
-        .order_by(SnapModel.id.desc())
+        .order_by(SnapModel.ts_ist.desc(), SnapModel.id.desc())
         .first()
     )
     any_snap = latest_snap or (
         db.query(SnapModel)
-        .filter(SnapModel.symbol == (pos.symbol or "NIFTY"), SnapModel.status == "ok")
-        .order_by(SnapModel.id.desc())
+        .filter(SnapModel.symbol == sym, SnapModel.status == "ok")
+        .order_by(SnapModel.ts_ist.desc(), SnapModel.id.desc())
         .first()
     )
 
@@ -668,24 +724,35 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
     current_vix  = float(any_snap.india_vix or 16.7) if any_snap else 16.7  # VIX as %
     data_ts      = any_snap.ts_ist if any_snap else None
 
-    # Compute DTE from today's date so it's always current (never stale)
+    # DTE from today's IST date so it's always current (never stale)
     try:
         expiry_d   = dt.date.fromisoformat(pos.expiry)
-        current_dte = max(0.0, (expiry_d - dt.date.today()).days)
+        current_dte = float(max(0, (expiry_d - now_ist.date()).days))
     except Exception:
-        current_dte = float(latest_snap.dte_cal or 0) if latest_snap else 0
+        expiry_d   = None
+        current_dte = float(latest_snap.dte_cal or 0) if latest_snap else 0.0
 
-    # ── override spot/vix with a fresh feed call (bypasses stale DB snaps) ────
-    # NSE allIndices is light and fast; chain fetch may fail while this succeeds.
-    try:
-        from backend.feed import get_active_feed
-        _feed = get_active_feed()
-        if _feed is not None:
-            current_spot = float(_feed.spot(pos.symbol or "NIFTY"))
-            current_vix  = float(_feed.india_vix())
-            data_ts = dt.datetime.now(IST).isoformat(timespec="seconds")
-    except Exception:
-        pass  # keep DB values — don't let a feed failure break the response
+    # ── an expired position is valued at its settlement, not at today's spot ──
+    settlement_spot: Optional[float] = None
+    if expired:
+        from backend.db.models import DailyOHLC
+        bar = db.get(DailyOHLC, (sym, pos.expiry))
+        if bar is not None and bar.close:
+            settlement_spot = float(bar.close)
+            current_spot = settlement_spot
+            data_ts = f"{pos.expiry}T15:30:00+05:30"
+    else:
+        # ── override spot/vix with a fresh feed call (bypasses stale DB snaps) ─
+        # NSE allIndices is light and fast; chain fetch may fail while this succeeds.
+        try:
+            from backend.feed import get_active_feed
+            _feed = get_active_feed()
+            if _feed is not None:
+                current_spot = float(_feed.spot(sym))
+                current_vix  = float(_feed.india_vix())
+                data_ts = now_ist.isoformat(timespec="seconds")
+        except Exception:
+            pass  # keep DB values — don't let a feed failure break the response
 
     # ── position geometry ────────────────────────────────────────────────────
     entry_credit = float(pos.entry_credit or 0)
@@ -699,7 +766,7 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
     Ku = round(Ku / 50) * 50
     Kd = round(Kd / 50) * 50
     try:
-        legs = json.loads(pos.legs_json) if pos.legs_json else []
+        legs = _legs_of(pos)
         if legs:
             sells = [l for l in legs if l.get("direction") == "sell"]
             buys  = [l for l in legs if l.get("direction") == "buy"]
@@ -715,8 +782,10 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
     be_lower = atm - entry_credit
 
     # ── price the position: chain rows if fresh, BS otherwise ────────────────
-    # Chain rows older than CHAIN_MAX_AGE_MIN are treated as stale and skipped.
-    # This prevents yesterday's option prices from masking today's moves.
+    # "Fresh" is judged in market time: the closing chain stays valid all
+    # evening, but a chain that is more than CHAIN_MAX_AGE_MIN of trading
+    # behind is skipped so yesterday's prices never mask today's moves.
+    from backend.api.common import snapshot_market_age_s
     CHAIN_MAX_AGE_MIN = 30
 
     net_delta = net_gamma = net_vega = net_theta = None
@@ -724,48 +793,53 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
     chain_value = None
     chain_snap_age_min: Optional[float] = None
 
-    if latest_snap:
-        try:
-            snap_dt = dt.datetime.fromisoformat(latest_snap.ts_ist)
-            if snap_dt.tzinfo is None:
-                import pytz as _pytz
-                snap_dt = _pytz.timezone("Asia/Kolkata").localize(snap_dt)
-            chain_snap_age_min = (dt.datetime.now(IST) - snap_dt).total_seconds() / 60
-        except Exception:
-            chain_snap_age_min = None
-
+    if latest_snap and not expired:
+        age_s = snapshot_market_age_s(latest_snap.ts_ist, now_ist)
+        chain_snap_age_min = age_s / 60 if age_s is not None else None
         snap_is_fresh = chain_snap_age_min is not None and chain_snap_age_min <= CHAIN_MAX_AGE_MIN
 
         if snap_is_fresh:
-            crows = (
-                db.query(ChainRow)
-                .filter(
-                    ChainRow.snapshot_id == latest_snap.id,
-                    ChainRow.strike.in_([int(atm), int(Ku), int(Kd)]),
-                )
-                .all()
-            )
-            idx = {(int(r.strike), r.opt_type): r for r in crows}
+            crows = db.query(ChainRow).filter(ChainRow.snapshot_id == latest_snap.id).all()
+            if legs:
+                # Exact legs are known: value precisely those contracts.
+                from backend.quant.playbook import _index_rows, compute_current_value
+                value, all_found = compute_current_value(legs, _index_rows(crows))
+                if all_found:
+                    chain_value = value
+                    mark_source = "chain"
+            else:
+                idx = {(int(r.strike), r.opt_type): r for r in crows}
 
-            def _px(row) -> Optional[float]:
-                if row is None:
-                    return None
-                v = row.mid if row.mid else row.ltp
-                return float(v) if v is not None else None
+                def _px(row) -> Optional[float]:
+                    if row is None:
+                        return None
+                    v = row.mid if row.mid else row.ltp
+                    return float(v) if v is not None else None
 
-            atm_ce_px  = _px(idx.get((int(atm), "CE")))
-            atm_pe_px  = _px(idx.get((int(atm), "PE")))
-            wing_ce_px = _px(idx.get((int(Ku),  "CE")))
-            wing_pe_px = _px(idx.get((int(Kd),  "PE")))
+                atm_ce_px  = _px(idx.get((int(atm), "CE")))
+                atm_pe_px  = _px(idx.get((int(atm), "PE")))
+                wing_ce_px = _px(idx.get((int(Ku),  "CE")))
+                wing_pe_px = _px(idx.get((int(Kd),  "PE")))
 
-            if all(v is not None for v in [atm_ce_px, atm_pe_px, wing_ce_px, wing_pe_px]):
-                chain_value = (atm_ce_px + atm_pe_px) - (wing_ce_px + wing_pe_px)
-                mark_source = "chain"
+                if all(v is not None for v in [atm_ce_px, atm_pe_px, wing_ce_px, wing_pe_px]):
+                    chain_value = (atm_ce_px + atm_pe_px) - (wing_ce_px + wing_pe_px)
+                    mark_source = "chain"
 
-    # Fall back to BS when chain is absent or stale.
-    # Uses the live spot + VIX obtained from the feed above, so the BS price
-    # reflects today's market even when chain snapshots haven't been written.
-    if chain_value is None:
+    if expired:
+        # Cash settlement: only intrinsic value is left.
+        if legs:
+            current_value = max(0.0, _intrinsic_value(legs, current_spot))
+        else:
+            current_value = _bs_iron_fly_value(current_spot, atm, Ku, Kd, 0.0,
+                                               cfg.quant.r, cfg.quant.q, 0.0)
+        mark_source = (
+            "expiry_settlement" if settlement_spot is not None
+            else "expired — settlement close not in price history yet (using last spot)"
+        )
+    elif chain_value is None:
+        # Fall back to BS when chain is absent or stale.
+        # Uses the live spot + VIX obtained from the feed above, so the BS price
+        # reflects today's market even when chain snapshots haven't been written.
         T_rem = max(0.0, current_dte / 365)
         sigma = current_vix / 100.0
         current_value = _bs_iron_fly_value(
@@ -810,11 +884,8 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
         net_theta = latest_mark.net_theta
 
     # ── market context + regime ───────────────────────────────────────────────
-    feat = (
-        db.query(FeatureSnapshot)
-        .order_by(FeatureSnapshot.snapshot_id.desc())
-        .first()
-    )
+    from backend.api.common import primary_snapshot, features_for
+    feat = features_for(db, primary_snapshot(db, sym))
     regime  = feat.regime  if feat else None
     vrp_raw = feat.vrp     if feat else None   # stored as decimal (e.g. 0.024)
     rv_20   = feat.rv_20   if feat else None
@@ -837,6 +908,18 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
         pop=pop,
     )
 
+    if expired:
+        where = (f"settled at {settlement_spot:,.2f}" if settlement_spot is not None
+                 else "settlement close not available yet")
+        rec = {
+            "signal": "EXPIRED", "color": "orange",
+            "reason": (f"Contract expired on {pos.expiry} ({where}); "
+                       f"{current_value:.1f} pts of the {entry_credit:.1f} pt credit was paid back. "
+                       "Close it in the journal to book the result."),
+            "factors": [], "pop": None, "risk_score": None,
+        }
+        pop = None
+
     # ── P&L in ₹ ────────────────────────────────────────────────────────────
     pnl_inr          = mtm_pts * n_lots * lot_size
     current_val_inr  = current_value * n_lots * lot_size
@@ -850,7 +933,7 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
     try:
         entry_d     = dt.date.fromisoformat(pos.entry_date or pos.opened_ist[:10])
         expiry_d    = dt.date.fromisoformat(pos.expiry)
-        today       = dt.date.today()
+        today       = now_ist.date()
         total_cal   = (expiry_d - entry_d).days or 1
         elapsed_cal = (today - entry_d).days
         pct_elapsed = min(1.0, elapsed_cal / total_cal)
@@ -865,6 +948,9 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
         "n_lots":              n_lots,
         "lot_size":            lot_size,
         "status":              pos.status,
+        "expired":             expired,
+        "settlement_spot":     settlement_spot,
+        "has_legs":            bool(legs),
         "entry_date":          pos.entry_date,
         "entry_credit":        entry_credit,
         "max_loss_pts":        max_loss_pts,
