@@ -1,0 +1,2317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>IronDesk — NIFTY VRP</title>
+<style>
+:root{
+  --bg:#0d1117;--surface:#161b22;--surface2:#1c2128;--border:#30363d;
+  --accent:#58a6ff;--green:#3fb950;--red:#f85149;--yellow:#d29922;
+  --orange:#e3b341;--muted:#8b949e;--text:#e6edf3;--dim:#6e7681;
+  --font:ui-monospace,SFMono-Regular,Menlo,monospace;
+  --r1:#3fb950;--r2:#d29922;--r3:#e3b341;--r4:#f85149;
+  --r5:#ff6b6b;--r6:#c084fc;--r7:#8b949e;--r8:#58a6ff;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px}
+a{color:var(--accent);text-decoration:none}
+
+/* ── Layout ── */
+.topbar{
+  position:sticky;top:0;z-index:100;
+  background:var(--surface);border-bottom:1px solid var(--border);
+  padding:10px 20px;display:flex;align-items:center;gap:12px;
+}
+.topbar h1{font-size:14px;font-weight:700;color:var(--accent);letter-spacing:.02em}
+.topbar .sep{color:var(--border);font-size:16px}
+#ks-badge{display:none;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:700;background:#3d0000;color:var(--red);border:1px solid var(--red)}
+#paper-badge{display:none;padding:3px 10px;border-radius:12px;font-size:11px;background:#001a3d;color:var(--accent);border:1px solid var(--accent)}
+#stale-badge{display:none;padding:3px 10px;border-radius:12px;font-size:11px;background:#2d2000;color:var(--yellow);border:1px solid var(--yellow)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex-shrink:0;transition:background .3s}
+.dot.ok{background:var(--green)}
+.dot.stale{background:var(--yellow);animation:pulse 1.5s ease infinite}
+.dot.err{background:var(--red)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.spacer{flex:1}
+.topbar-time{font-size:11px;color:var(--muted)}
+.btn{background:var(--accent);color:#000;border:none;border-radius:5px;padding:5px 12px;font-size:12px;font-family:var(--font);cursor:pointer;font-weight:700}
+.btn:hover{opacity:.85}
+.btn.sec{background:transparent;border:1px solid var(--border);color:var(--muted)}
+.btn.sec:hover{border-color:var(--accent);color:var(--text)}
+.btn.danger{background:transparent;border:1px solid var(--red);color:var(--red)}
+.btn.danger:hover{background:#3d0000}
+
+.tabs{background:var(--surface);border-bottom:1px solid var(--border);padding:0 20px;display:flex;gap:0}
+.tab{padding:10px 16px;font-size:12px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;user-select:none}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+
+.page{display:none;padding:16px 20px}
+.page.active{display:block}
+
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+@media(max-width:1100px){.grid4{grid-template-columns:1fr 1fr}.grid3{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.grid2,.grid3,.grid4{grid-template-columns:1fr}}
+.span2{grid-column:span 2}
+.span3{grid-column:span 3}
+.span4{grid-column:1/-1}
+
+/* ── Cards ── */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:14px}
+.card-title{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.card-title .badge-sm{font-size:9px;padding:1px 6px;border-radius:8px;background:var(--surface2);color:var(--muted);text-transform:none;letter-spacing:0;font-weight:400}
+
+/* ── KV pairs ── */
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;align-items:baseline}
+.kv .k{color:var(--muted);white-space:nowrap;font-size:12px}
+.kv .v{font-weight:600;text-align:right;font-size:13px}
+.kv .v.g{color:var(--green)}
+.kv .v.r{color:var(--red)}
+.kv .v.y{color:var(--yellow)}
+.kv .v.a{color:var(--accent)}
+
+/* ── Stat tiles ── */
+.stat{background:var(--surface2);border-radius:6px;padding:10px 12px}
+.stat .sl{font-size:10px;color:var(--muted);margin-bottom:3px}
+.stat .sv{font-size:18px;font-weight:700}
+.stat .ss{font-size:11px;color:var(--muted);margin-top:2px}
+.stat .sv.g{color:var(--green)}
+.stat .sv.r{color:var(--red)}
+.stat .sv.a{color:var(--accent)}
+.stat .sv.y{color:var(--yellow)}
+
+/* ── Regime card ── */
+.regime-badge{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:6px 14px;border-radius:20px;font-size:13px;font-weight:700;
+  border:2px solid currentColor;margin-bottom:10px;
+}
+.regime-desc{font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:10px}
+.regime-action{font-size:12px;color:var(--text);background:var(--surface2);border-radius:6px;padding:8px 10px;line-height:1.6}
+.conf-bar{height:5px;background:var(--surface2);border-radius:3px;margin-top:8px;overflow:hidden}
+.conf-fill{height:100%;border-radius:3px;transition:width .5s}
+.regime-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+@media(max-width:800px){.regime-grid{grid-template-columns:repeat(2,1fr)}}
+.regime-pill{
+  padding:6px 8px;border-radius:6px;font-size:11px;font-weight:600;
+  border:1px solid var(--border);color:var(--muted);text-align:center;cursor:default;
+  transition:all .2s;
+}
+.regime-pill.active{border-color:currentColor;color:var(--text);background:var(--surface2)}
+.regime-pill .rconf{font-size:10px;font-weight:400;opacity:.7;display:block}
+
+/* ── Gauge bars ── */
+.gauge-row{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.gauge-label{font-size:11px;color:var(--muted);min-width:70px}
+.gauge-track{flex:1;height:6px;background:var(--surface2);border-radius:3px;overflow:hidden}
+.gauge-fill{height:100%;border-radius:3px;transition:width .5s}
+.gauge-val{font-size:11px;min-width:44px;text-align:right}
+
+/* ── Table ── */
+.tbl{width:100%;border-collapse:collapse;font-size:12px}
+.tbl th{color:var(--muted);text-align:right;padding:4px 8px;font-weight:500;border-bottom:1px solid var(--border);white-space:nowrap}
+.tbl th:first-child{text-align:left}
+.tbl td{padding:4px 8px;text-align:right;border-bottom:1px solid #1c2128}
+.tbl td:first-child{text-align:left}
+.tbl tr:hover td{background:var(--surface2)}
+.tbl tr.atm td{color:var(--accent);font-weight:700}
+.tbl tr.sell td:first-child{color:var(--red)}
+.tbl tr.buy td:first-child{color:var(--green)}
+.tbl-wrap{overflow-x:auto}
+
+/* ── Ticket legs ── */
+.leg{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:6px;margin-bottom:6px;background:var(--surface2)}
+.leg .la{font-weight:700;min-width:36px;font-size:12px}
+.leg .la.sell{color:var(--red)}
+.leg .la.buy{color:var(--green)}
+.leg .ld{flex:1}
+.leg .lp{color:var(--accent);min-width:55px;text-align:right}
+.leg .lt{color:var(--muted);font-size:10px;min-width:26px;text-align:right}
+
+/* ── Feature grid ── */
+.feat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+@media(max-width:700px){.feat-grid{grid-template-columns:1fr 1fr}}
+.feat-item{background:var(--surface2);border-radius:5px;padding:7px 9px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.feat-item .fn{color:var(--muted);font-size:10px}
+.feat-item .fv{font-weight:600;font-size:12px}
+
+/* ── Alerts ── */
+.alert{padding:8px 12px;border-radius:6px;font-size:12px;margin-bottom:6px;display:flex;gap:8px;align-items:flex-start}
+.alert.warn{background:#2d2000;border:1px solid #5a4000;color:var(--yellow)}
+.alert.danger{background:#3d0000;border:1px solid #7a0000;color:var(--red)}
+.alert.info{background:#001a3d;border:1px solid #003380;color:var(--accent)}
+.alert.ok{background:#001a0d;border:1px solid #00401a;color:var(--green)}
+
+/* ── Disclaimer ── */
+.disclaimer{margin:14px 0 0;padding:10px 14px;background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--yellow);border-radius:4px;color:var(--muted);font-size:11px;line-height:1.7}
+
+/* ── Spinner ── */
+.spin{display:inline-block;width:10px;height:10px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── Misc ── */
+.muted{color:var(--muted)}
+.empty{color:var(--muted);text-align:center;padding:24px;font-size:12px}
+hr{border:none;border-top:1px solid var(--border);margin:12px 0}
+.mt8{margin-top:8px}
+.mt12{margin-top:12px}
+input[type=text],input[type=number],select,textarea{
+  background:var(--surface2);border:1px solid var(--border);border-radius:5px;
+  color:var(--text);font-family:var(--font);font-size:12px;padding:5px 8px;
+  width:100%;
+}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
+label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
+.form-row{margin-bottom:10px}
+</style>
+</head>
+<body>
+
+<!-- ── Top bar ── -->
+<div class="topbar">
+  <span class="dot" id="dot"></span>
+  <h1>IronDesk</h1>
+  <span class="sep">|</span>
+  <span style="font-size:11px;color:var(--muted)">NIFTY VRP Iron-Fly</span>
+  <span id="paper-badge" class="badge-sm">PAPER</span>
+  <span id="stale-badge" class="badge-sm">DATA STALE</span>
+  <span id="ks-badge">⛔ KILLSWITCH</span>
+  <div class="spacer"></div>
+  <span class="topbar-time" id="srv-time"></span>
+  <button class="btn sec" onclick="refreshAll()" style="margin-left:8px">↻ Refresh</button>
+  <button class="btn sec" id="seed-btn" onclick="runSeed()" style="margin-left:4px" title="Fetch 5yr OHLC + compute features/regime">⚙ Seed Data</button>
+</div>
+
+<!-- ── Tabs ── -->
+<div class="tabs">
+  <div class="tab active" onclick="switchTab('dashboard')">Dashboard</div>
+  <div class="tab" onclick="switchTab('regime')">Regime</div>
+  <div class="tab" onclick="switchTab('chain')">Chain</div>
+  <div class="tab" onclick="switchTab('ticket')">Ticket</div>
+  <div class="tab" onclick="switchTab('positions')">Positions</div>
+  <div class="tab" onclick="switchTab('backtest')">Backtest</div>
+  <div class="tab" onclick="switchTab('risk')">Risk</div>
+</div>
+
+<!-- ══════════════════════════════════════════════════
+     TAB: DASHBOARD
+══════════════════════════════════════════════════ -->
+<div class="page active" id="page-dashboard">
+
+  <div class="grid4" style="margin-bottom:14px">
+    <div class="stat"><div class="sl">Nifty Spot</div><div class="sv a" id="d-spot">—</div><div class="ss" id="d-snap-ts">—</div></div>
+    <div class="stat"><div class="sl">India VIX</div><div class="sv" id="d-vix">—</div><div class="ss" id="d-vix-ctx">Long-run avg 16.7%</div></div>
+    <div class="stat"><div class="sl">VRP (Implied − Realized)</div><div class="sv" id="d-vrp">—</div><div class="ss">+ve = implied rich → edge exists</div></div>
+    <div class="stat"><div class="sl">Regime</div><div class="sv" id="d-regime">—</div><div class="ss" id="d-regime-sub">—</div></div>
+  </div>
+
+  <!-- Strategy Selector -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">Strategy Selector <span class="badge-sm" id="strat-ts">–</span> <span class="badge-sm">defined-risk only</span></div>
+    <div id="strategy-selector"><div class="empty">Loading…</div></div>
+  </div>
+
+  <div class="grid2" style="margin-bottom:14px">
+
+    <!-- Snapshot + edge -->
+    <div class="card">
+      <div class="card-title">Market Snapshot</div>
+      <div class="kv" id="d-snap-kv">
+        <span class="k">Expiry</span><span class="v a" id="d-expiry">—</span>
+        <span class="k">DTE (calendar)</span><span class="v" id="d-dte">—</span>
+        <span class="k">Implied 1m move</span><span class="v" id="d-impl">—</span>
+        <span class="k">ATM IV</span><span class="v" id="d-ivatm">—</span>
+        <span class="k">Realized vol (21d)</span><span class="v" id="d-rv">—</span>
+        <span class="k">IV Percentile</span><span class="v" id="d-ivpct">—</span>
+        <span class="k">Term slope (1m−2m)</span><span class="v" id="d-ts">—</span>
+        <span class="k">PCR (OI)</span><span class="v" id="d-pcr">—</span>
+      </div>
+      <hr/>
+      <div class="gauge-row"><span class="gauge-label">VIX</span><div class="gauge-track"><div class="gauge-fill" id="g-vix" style="background:var(--accent)"></div></div><span class="gauge-val" id="gv-vix">—</span></div>
+      <div class="gauge-row"><span class="gauge-label">RealVol</span><div class="gauge-track"><div class="gauge-fill" id="g-rv" style="background:var(--green)"></div></div><span class="gauge-val" id="gv-rv">—</span></div>
+      <div class="gauge-row"><span class="gauge-label">IV Pct Rank</span><div class="gauge-track"><div class="gauge-fill" id="g-ivpct" style="background:var(--yellow)"></div></div><span class="gauge-val" id="gv-ivpct">—</span></div>
+    </div>
+
+    <!-- Strategy tickets: Fly + Condor side by side -->
+    <div class="card span2" style="grid-column:1/-1">
+      <div class="card-title">
+        Trade Tickets — Iron Fly &amp; Iron Condor
+        <span class="badge-sm">conservative fills</span>
+        <div class="spacer"></div>
+        <button class="btn sec" style="font-size:10px;padding:2px 8px" onclick="refreshChains()">↻ Refresh All</button>
+      </div>
+      <div id="d-ticket"><div class="empty">Loading…</div></div>
+    </div>
+  </div>
+
+  <div class="disclaimer">
+    ⚠ <strong>Decision-support only — not investment advice.</strong>
+    Any single month can lose a full max-loss. The VRP edge only compounds over many repeated monthly cycles.
+    Never trade naked short options — always use the full iron-fly with both wings. Credits are estimates until filled.
+    <strong>Verify lot size and margin with your broker before placing any order.</strong>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════
+     TAB: REGIME
+══════════════════════════════════════════════════ -->
+<div class="page" id="page-regime">
+  <div class="grid2">
+
+    <div class="card">
+      <div class="card-title">Current Regime</div>
+      <div id="regime-current">
+        <div class="empty">Loading…</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">All Regimes</div>
+      <div class="regime-grid" id="regime-all"></div>
+    </div>
+
+    <div class="card span2">
+      <div class="card-title">Feature Vector <span class="badge-sm" id="feat-ts"></span></div>
+      <div class="feat-grid" id="feat-vec">
+        <div class="empty">Loading…</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════
+     TAB: CHAIN
+══════════════════════════════════════════════════ -->
+<div class="page" id="page-chain">
+  <div class="card">
+    <div class="card-title">
+      ATM Options Chain
+      <span class="badge-sm" id="chain-ts"></span>
+      <span class="badge-sm" id="chain-rows-badge"></span>
+      <div class="spacer"></div>
+      <span class="muted" style="font-size:11px">★ = ATM</span>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl" id="chain-tbl">
+        <thead>
+          <tr>
+            <th style="text-align:left">Strike</th>
+            <th>CE LTP</th><th>CE Bid</th><th>CE Ask</th><th>CE IV%</th><th>CE OI</th>
+            <th>PE LTP</th><th>PE Bid</th><th>PE Ask</th><th>PE IV%</th><th>PE OI</th>
+          </tr>
+        </thead>
+        <tbody id="chain-body"><tr><td colspan="11" class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════
+     TAB: TICKET
+══════════════════════════════════════════════════ -->
+<div class="page" id="page-ticket">
+  <div class="grid2">
+
+    <div class="card">
+      <div class="card-title">Trade Ticket <span class="badge-sm">conservative fills</span></div>
+      <div id="full-ticket"><div class="empty">Loading…</div></div>
+      <div id="ticket-log-row" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Greeks &amp; Sizing</div>
+      <div class="kv" id="ticket-greeks">
+        <span class="k">Net Δ (delta)</span><span class="v" id="g-delta">—</span>
+        <span class="k">Net Γ (gamma)</span><span class="v" id="g-gamma">—</span>
+        <span class="k">Net V (vega)</span><span class="v" id="g-vega">—</span>
+        <span class="k">Net Θ (theta)</span><span class="v g" id="g-theta">—</span>
+      </div>
+      <hr/>
+      <div class="card-title" style="margin-top:8px">Sizing</div>
+      <div class="kv" id="ticket-sizing">
+        <span class="k">Capital</span><span class="v" id="sz-capital">—</span>
+        <span class="k">Risk budget</span><span class="v" id="sz-budget">—</span>
+        <span class="k">Max loss / lot</span><span class="v r" id="sz-mllot">—</span>
+        <span class="k">Suggested lots</span><span class="v g" id="sz-lots">—</span>
+        <span class="k">Capital at risk</span><span class="v r" id="sz-atrisk">—</span>
+        <span class="k">% of capital</span><span class="v" id="sz-pct">—</span>
+      </div>
+      <hr/>
+      <div class="card-title" style="margin-top:8px">VRP Context</div>
+      <div class="kv">
+        <span class="k">Today VIX</span><span class="v a" id="ctx-vix">—</span>
+        <span class="k">Trailing realized</span><span class="v" id="ctx-rv">—</span>
+        <span class="k">VRP (edge)</span><span class="v" id="ctx-vrp">—</span>
+        <span class="k">Long-run VRP avg</span><span class="v muted">+2.4 vol pts</span>
+        <span class="k">Implied > realized</span><span class="v muted">~79% of days</span>
+      </div>
+    </div>
+
+    <div class="card span2">
+      <div class="card-title">Payoff at Expiry</div>
+      <canvas id="payoff-canvas" style="width:100%;height:160px;display:block"></canvas>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════
+     TAB: POSITIONS
+══════════════════════════════════════════════════ -->
+<div class="page" id="page-positions">
+
+  <!-- ── Log a Trade ── -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">Log a Trade</div>
+    <div class="grid2" style="gap:8px">
+      <div class="form-row"><label>Strategy</label>
+        <select id="pos-strategy">
+          <option value="iron_fly">Iron Fly</option>
+          <option value="iron_condor">Iron Condor</option>
+          <option value="iron_fly_narrow">Iron Fly Narrow</option>
+          <option value="iron_condor_tight">Iron Condor Tight</option>
+          <option value="bull_put_spread">Bull Put Spread</option>
+          <option value="bear_call_spread">Bear Call Spread</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Expiry date</label>
+        <input type="date" id="pos-expiry"/>
+      </div>
+      <div class="form-row"><label>Entry date</label>
+        <input type="date" id="pos-entry-date"/>
+      </div>
+      <div class="form-row"><label>Spot at entry (₹)</label>
+        <input type="number" id="pos-spot" placeholder="e.g. 24180" step="50"/>
+      </div>
+      <div class="form-row"><label>Net credit received (pts)</label>
+        <input type="number" id="pos-credit" placeholder="e.g. 445" step="1"/>
+      </div>
+      <div class="form-row"><label>Capped max loss (pts / lot)</label>
+        <input type="number" id="pos-maxloss" placeholder="e.g. 1005" step="1"/>
+      </div>
+      <div class="form-row"><label>Lots</label>
+        <input type="number" id="pos-lots" placeholder="1" min="1" step="1" value="1"/>
+      </div>
+      <div class="form-row"><label>Notes (optional)</label>
+        <input type="text" id="pos-notes" placeholder="e.g. VIX 13.2%, entered on gap up"/>
+      </div>
+    </div>
+    <div id="pos-log-info" style="font-size:11px;color:var(--muted);margin:6px 0 0"></div>
+    <div style="margin-top:8px;display:flex;gap:8px">
+      <button class="btn" onclick="logTrade()" id="pos-log-btn">+ Log This Trade</button>
+      <button class="btn sec" onclick="clearLogForm()">Clear</button>
+    </div>
+    <div id="pos-log-status" style="margin-top:6px;font-size:11px"></div>
+  </div>
+
+  <!-- ── Open Positions ── -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">Open Positions <button class="btn sec" onclick="loadPositions()" style="margin-left:8px;padding:2px 8px;font-size:11px">↻</button></div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th style="text-align:left">Strategy</th>
+            <th>Entry</th><th>Expiry</th><th>Lots</th>
+            <th>Entry Cr</th><th>Max Loss/lot</th>
+            <th>Capital at Risk</th><th>Profit Tgt</th><th>Stop Loss</th>
+            <th>Status</th><th>Notes</th><th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="pos-body"><tr><td colspan="12" class="empty">No open positions — log a trade above</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ── Close Position modal (inline, hidden by default) ── -->
+  <div id="close-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:999;align-items:center;justify-content:center">
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:24px;min-width:340px;max-width:440px">
+      <div style="font-weight:700;font-size:14px;margin-bottom:12px">Close Position <span id="close-pos-id" style="color:var(--muted);font-weight:400"></span></div>
+      <div class="form-row"><label>Exit debit (pts paid to close, or 0 if expired)</label>
+        <input type="number" id="close-debit" placeholder="0" min="0" step="1" value="0"/>
+      </div>
+      <div class="form-row"><label>Spot at exit (₹)</label>
+        <input type="number" id="close-spot" placeholder="e.g. 24300" step="50"/>
+      </div>
+      <div class="form-row"><label>Exit reason</label>
+        <select id="close-reason">
+          <option value="expiry">Held to expiry (cash settled)</option>
+          <option value="profit_target">Profit target hit</option>
+          <option value="stop_loss">Stop loss hit</option>
+          <option value="time_weighted">Time-weighted exit</option>
+          <option value="manual">Manual close</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Exit date</label>
+        <input type="date" id="close-date"/>
+      </div>
+      <div id="close-pnl-preview" style="font-size:12px;color:var(--muted);margin:6px 0"></div>
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button class="btn" onclick="submitClose()" id="close-submit-btn">✓ Confirm Close</button>
+        <button class="btn sec" onclick="hideCloseModal()">Cancel</button>
+      </div>
+      <div id="close-status" style="margin-top:6px;font-size:11px"></div>
+    </div>
+  </div>
+
+  <!-- ── Journal ── -->
+  <div class="card">
+    <div class="card-title">Journal — Closed Trades <button class="btn sec" onclick="loadJournal()" style="margin-left:8px;padding:2px 8px;font-size:11px">↻</button></div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th style="text-align:left">Entry</th><th>Expiry</th><th>Strategy</th>
+            <th>Lots</th><th>Entry Cr</th><th>Exit Dr</th>
+            <th>Gross P&L (pts)</th><th>Net P&L (₹)</th><th>Exit Reason</th>
+          </tr>
+        </thead>
+        <tbody id="journal-body"><tr><td colspan="9" class="empty">No closed trades yet</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════
+     TAB: BACKTEST
+══════════════════════════════════════════════════ -->
+<div class="page" id="page-backtest">
+  <div class="grid2" style="margin-bottom:14px">
+
+    <div class="card">
+      <div class="card-title">Run Backtest</div>
+      <div class="form-row"><label>Capital (₹)</label><input type="number" id="bt-capital" value="5000000" step="100000"/></div>
+      <div class="form-row"><label>Risk per trade</label>
+        <select id="bt-risk">
+          <option value="0.05">5%</option>
+          <option value="0.10" selected>10%</option>
+          <option value="0.15">15%</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Wing fraction</label>
+        <select id="bt-wing">
+          <option value="0.04">4%</option>
+          <option value="0.06" selected>6%</option>
+          <option value="0.08">8%</option>
+          <option value="0.10">10%</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Assumed VIX (when no real IV)</label><input type="number" id="bt-vix" value="16.7" step="0.1" min="5" max="60"/></div>
+      <div class="form-row"><label>Strategies</label>
+        <select id="bt-strategies" multiple size="2" style="height:auto">
+          <option value="iron_fly" selected>Iron Fly</option>
+          <option value="iron_condor" selected>Iron Condor</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Apply playbook gates</label>
+        <select id="bt-gates">
+          <option value="true" selected>Yes — enforce gates</option>
+          <option value="false">No — trade every month</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Exit simulation (The Clock)</label>
+        <select id="bt-exits">
+          <option value="true" selected>Yes — simulate intra-month exits</option>
+          <option value="false">No — hold to expiry</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Profit target (% of credit left)</label>
+        <select id="bt-pt">
+          <option value="0.15">15% remaining</option>
+          <option value="0.25" selected>25% remaining (default)</option>
+          <option value="0.35">35% remaining</option>
+          <option value="0.50">50% remaining</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Start date (optional)</label><input type="text" id="bt-start" placeholder="YYYY-MM-DD"/></div>
+      <div class="form-row"><label>End date (optional)</label><input type="text" id="bt-end" placeholder="YYYY-MM-DD"/></div>
+      <button class="btn" onclick="runBacktest()" style="width:100%;margin-top:4px" id="bt-run-btn">▶ Run Backtest</button>
+      <div id="bt-status" style="margin-top:8px;font-size:11px;color:var(--muted)"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Performance Summary</div>
+      <div class="grid2" id="bt-stats" style="gap:8px">
+        <div class="stat"><div class="sl">Trades</div><div class="sv" id="bt-n">—</div></div>
+        <div class="stat"><div class="sl">Win Rate</div><div class="sv" id="bt-wr">—</div></div>
+        <div class="stat"><div class="sl">Total P&L</div><div class="sv" id="bt-pnl">—</div></div>
+        <div class="stat"><div class="sl">Ann. Return</div><div class="sv" id="bt-ann">—</div></div>
+        <div class="stat"><div class="sl">Max Drawdown</div><div class="sv r" id="bt-dd">—</div></div>
+        <div class="stat"><div class="sl">Sharpe</div><div class="sv" id="bt-sharpe">—</div></div>
+        <div class="stat"><div class="sl">Best Trade</div><div class="sv g" id="bt-best">—</div></div>
+        <div class="stat"><div class="sl">Worst Trade</div><div class="sv r" id="bt-worst">—</div></div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="card">
+    <div class="card-title">Trade Log</div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th style="text-align:left">Entry</th><th>Expiry</th>
+            <th>Strategy</th><th>Regime</th><th>Sigma</th>
+            <th>Spot</th><th>K</th><th>Ku</th><th>Kd</th>
+            <th>DTE</th><th>Credit</th><th>Max Loss</th>
+            <th>Lots</th><th>Gross P&L</th><th>Net P&L</th><th>Cum P&L</th><th>Exit</th>
+          </tr>
+        </thead>
+        <tbody id="bt-trades"><tr><td colspan="17" class="empty">Run a backtest above</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════
+     TAB: RISK
+══════════════════════════════════════════════════ -->
+<div class="page" id="page-risk">
+  <div class="grid2">
+
+    <div class="card">
+      <div class="card-title">Risk Settings</div>
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;margin-bottom:12px">
+        <label style="color:var(--muted);font-size:12px;white-space:nowrap">Capital (₹)</label>
+        <input type="number" id="inp-capital" min="1" step="50000"
+          style="background:var(--surface2);border:1px solid var(--border);border-radius:5px;padding:5px 8px;color:var(--text);font-family:var(--font);font-size:13px;width:100%"
+          placeholder="500000"/>
+        <label style="color:var(--muted);font-size:12px;white-space:nowrap">Risk per trade (%)</label>
+        <input type="number" id="inp-risk-pct" min="0.1" step="0.5"
+          style="background:var(--surface2);border:1px solid var(--border);border-radius:5px;padding:5px 8px;color:var(--text);font-family:var(--font);font-size:13px;width:100%"
+          placeholder="10"/>
+        <label style="color:var(--muted);font-size:12px">Lot size</label>
+        <span style="color:var(--muted);font-size:13px" id="r-lotsize-display">65 <span style="font-size:10px">(from config)</span></span>
+      </div>
+      <button class="btn" onclick="applyRiskSettings()" style="width:100%;margin-bottom:14px">Apply Settings</button>
+      <div id="r-settings-status" style="font-size:11px;margin-bottom:10px"></div>
+
+      <div class="card-title" style="margin-top:4px">Live Portfolio</div>
+      <div class="kv" id="risk-kv">
+        <span class="k">Risk budget</span><span class="v" id="r-budget">—</span>
+        <span class="k">Capital at risk</span><span class="v r" id="r-atrisk">—</span>
+        <span class="k">% of budget used</span><span class="v" id="r-pct">—</span>
+        <span class="k">Budget remaining</span><span class="v g" id="r-remain">—</span>
+        <span class="k">Open positions</span><span class="v" id="r-npos">—</span>
+      </div>
+      <div class="mt12">
+        <div class="gauge-row" style="display:flex;align-items:center;gap:8px;margin-top:8px">
+          <span style="font-size:10px;color:var(--muted);white-space:nowrap">Budget used</span>
+          <div class="gauge-track" style="flex:1"><div class="gauge-fill" id="r-bar" style="background:var(--red)"></div></div>
+          <span style="font-size:12px;font-weight:700;min-width:40px;text-align:right" id="r-bar-val">—</span>
+        </div>
+      </div>
+      <div id="r-over-budget" style="display:none;margin-top:8px" class="alert danger">⛔ Portfolio is over risk budget</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Killswitch</div>
+      <div id="ks-panel">
+        <div class="kv" style="margin-bottom:10px">
+          <span class="k">Status</span><span class="v" id="ks-status">—</span>
+          <span class="k">Reason</span><span class="v" id="ks-reason">—</span>
+          <span class="k">Triggered</span><span class="v" id="ks-triggered">—</span>
+          <span class="k">Last reset</span><span class="v" id="ks-reset">—</span>
+        </div>
+        <div id="ks-activate-section">
+          <div class="form-row"><label>Reason</label><input type="text" id="ks-act-reason" placeholder="e.g. Drawdown limit hit" value="Manual activation"/></div>
+          <button class="btn danger" onclick="activateKS()" style="width:100%">⛔ Activate Killswitch</button>
+        </div>
+        <div id="ks-reset-section" style="display:none;margin-top:8px">
+          <div class="alert warn" style="margin-bottom:8px">Killswitch is ACTIVE — recommendations are blocked.</div>
+          <div class="form-row">
+            <label>Type confirmation to reset:</label>
+            <input type="text" id="ks-confirm-str" placeholder="I understand the risks and confirm reset"/>
+          </div>
+          <button class="btn" onclick="resetKS()" style="width:100%;background:var(--green);color:#000">✓ Reset Killswitch</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card span2">
+      <div class="card-title">Killswitch Triggers (config)</div>
+      <div class="feat-grid" id="ks-config-grid">
+        <div class="feat-item"><span class="fn">Drawdown trigger</span><span class="fv" id="ksc-dd">—</span></div>
+        <div class="feat-item"><span class="fn">Loss streak (n months)</span><span class="fv" id="ksc-streak">—</span></div>
+        <div class="feat-item"><span class="fn">Daily loss limit</span><span class="fv" id="ksc-daily">—</span></div>
+        <div class="feat-item"><span class="fn">Data staleness</span><span class="fv" id="ksc-stale">—</span></div>
+        <div class="feat-item"><span class="fn">IV solver fail rate</span><span class="fv" id="ksc-ivsolver">—</span></div>
+        <div class="feat-item"><span class="fn">Weekend weight max</span><span class="fv" id="ksc-weekend">—</span></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════
+     JAVASCRIPT
+══════════════════════════════════════════════════ -->
+<script>
+// ── state ──────────────────────────────────────────
+let chainSnap = null, featSnap = null, recSnap = null, ksState = null;
+let stratScore = null;
+let _selectedDashboardExpiry = null;
+let _LOT_SIZE = 65;
+// Capital and risk % — loaded from localStorage first, then backend as fallback
+let _CAPITAL         = parseFloat(localStorage.getItem('irondesk_capital'))      || 500000;
+let _RISK_BUDGET_PCT = parseFloat(localStorage.getItem('irondesk_risk_pct'))     || 10;
+
+// Live analytics panel state
+let _liveActivePosId = null;
+let _liveRefreshTimer = null;
+
+// ── helpers ────────────────────────────────────────
+const fmt = (n, d=2) => n==null||isNaN(n)?'—':Number(n).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const fmtPct = (n,d=1) => n==null?'—':fmt(n*100,d)+'%';
+const fmtInr = (n,d=0) => n==null?'—':'₹'+fmt(n,d);
+const sign = n => n>=0?'+':'';
+const cls = n => n==null?'':n>=0?'g':'r';
+
+async function api(path, opts={}) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(r.status+' '+path);
+  return r.json();
+}
+
+function el(id){ return document.getElementById(id); }
+function setText(id, t, c=''){
+  const e=el(id); if(!e)return;
+  e.textContent=t;
+  if(c) e.className='v '+c;
+}
+function setBar(id, pct){
+  const e=el(id); if(!e)return;
+  e.style.width=Math.min(100,Math.max(0,pct))+'%';
+}
+
+// ── tabs ───────────────────────────────────────────
+function switchTab(name){
+  document.querySelectorAll('.tab').forEach((t,i)=>{
+    const names=['dashboard','regime','chain','ticket','positions','backtest','risk'];
+    t.classList.toggle('active', names[i]===name);
+  });
+  document.querySelectorAll('.page').forEach(p=>{
+    p.classList.toggle('active', p.id==='page-'+name);
+  });
+  if(name==='chain' && chainSnap) renderChain(chainSnap);
+  if(name==='ticket') renderFullTicket();
+  if(name==='positions'){ loadPositions(); loadJournal(); }
+  else { stopLiveRefresh(); }
+  if(name==='risk'){ loadPortfolio(); loadKS(); }
+}
+
+// ── regime metadata ────────────────────────────────
+const REGIME_META = {
+  R1:{label:'R1 Sweet Spot',color:'var(--r1)',
+      desc:'VIX elevated and implied > realized (VRP positive). Market is range-bound with low directional momentum. Premium is rich.',
+      action:'✓ Full-size iron-fly. Edge is strongest here. Standard 6% wings, hold to expiry.'},
+  R2:{label:'R2 Cheap Vol', color:'var(--r2)',
+      desc:'Implied volatility suppressed. VRP thin or negative. Selling options captures little premium relative to risk.',
+      action:'⚠ Reduce size or skip. Wait for VIX to rise. If trading, tighten wings to reduce max-loss exposure.'},
+  R3:{label:'R3 Mild Trend',color:'var(--r3)',
+      desc:'Moderate directional momentum (ADX 20–30). Some efficiency ratio. Fly risk is skewed but manageable.',
+      action:'⚠ Half-size or skip. Consider asymmetric wings (wider on trend side). Monitor for regime change to R4.'},
+  R4:{label:'R4 Strong Trend',color:'var(--r4)',
+      desc:'Strong directional move (ADX > 30, high efficiency ratio). Unhedged iron-fly is exposed to large directional loss.',
+      action:'✗ Skip this cycle. Iron-fly payoff degrades sharply in sustained trends. Wait for mean-reversion signal.'},
+  R5:{label:'R5 Vol Spike', color:'var(--r5)',
+      desc:'Sharp IV jump, term structure inverted (backwardation), elevated risk reversal z-score. Tail-risk event in progress.',
+      action:'✗ Do not enter. Existing positions: review stop-loss triggers. Premium may look rich but realized vol will catch up.'},
+  R6:{label:'R6 Event',     color:'var(--r6)',
+      desc:'High-impact scheduled event (RBI, Fed, election) falls within the expiry window. IV is event-inflated.',
+      action:'⚠ Wait until after event. IV typically collapses post-event. Enter the following day if other conditions allow.'},
+  R7:{label:'R7 Ambiguous', color:'var(--r7)',
+      desc:'No regime strongly matches. Feature signals are mixed or insufficient data. Cannot classify with confidence.',
+      action:'⚠ Reduce size. Treat as R2 (cheap vol default). Consider waiting one more snapshot cycle for clearer signal.'},
+  R8:{label:'R8 Recovery',  color:'var(--r8)',
+      desc:'VIX falling from elevated levels back toward contango. VRP still positive but declining. Edge exists but fading.',
+      action:'✓ Moderate size. Good entry window as vol normalizes. Monitor for R1→R8→R2 transition to time size reduction.'},
+};
+
+// ── health ─────────────────────────────────────────
+async function loadHealth(){
+  try{
+    const h = await api('/api/health');
+    const dot = el('dot');
+    const stale = h.feed.data_stale;
+    dot.className = 'dot '+(stale?'stale':'ok');
+    el('stale-badge').style.display = stale?'inline-block':'none';
+    el('paper-badge').style.display = h.paper_mode?'inline-block':'none';
+    el('ks-badge').style.display = h.killswitch?.active?'inline-flex':'none';
+    el('srv-time').textContent = h.server_time_ist?.slice(0,19).replace('T',' ')+' IST' || '';
+    ksState = h.killswitch;
+    // Seed spot from health if chain hasn't loaded yet
+    if(h.last_ok_spot && !chainSnap?.spot){
+      setText('d-spot', fmt(h.last_ok_spot,2));
+      const vixEl=el('d-vix');
+      if(h.last_ok_vix){ vixEl.textContent=fmt(h.last_ok_vix,1)+'%'; vixEl.className='sv '+(h.last_ok_vix>20?'r':h.last_ok_vix>15?'y':'g'); }
+      if(h.last_ok_ts_ist) el('d-snap-ts').textContent=h.last_ok_ts_ist.slice(0,16).replace('T',' ')+' IST (last ok)';
+    }
+  }catch(e){ el('dot').className='dot err'; }
+}
+
+async function loadLiveSpot(){
+  try{
+    const d = await api('/api/spot/live');
+    if(!d || !d.spot) return;
+    setText('d-spot', fmt(d.spot,2));
+    const vixEl = el('d-vix');
+    if(d.india_vix){
+      vixEl.textContent = fmt(d.india_vix,1)+'%';
+      vixEl.className = 'sv '+(d.india_vix>20?'r':d.india_vix>15?'y':'g');
+      setBar('g-vix',(d.india_vix||0)/40*100);
+      el('gv-vix').textContent = fmt(d.india_vix,1)+'%';
+    }
+    const srcLabel = d.source==='live'?'live':'cached';
+    el('d-snap-ts').textContent = (d.ts_ist||'').slice(0,16).replace('T',' ')+` IST · ${srcLabel}`;
+    // Patch chainSnap so ticket builders use fresh spot
+    if(chainSnap){ chainSnap.spot=d.spot; if(d.india_vix) chainSnap.india_vix=d.india_vix; }
+  }catch(e){ /* silent — spot is cosmetic here */ }
+}
+
+// ── chain ──────────────────────────────────────────
+async function loadChain(){
+  try{
+    chainSnap = await api('/api/chain');
+    _selectedDashboardExpiry = null;  // reset so auto-select picks fresh nearest expiry
+    renderDashboardSnap();
+    if(el('page-chain').classList.contains('active')) renderChain(chainSnap);
+    await loadAllExpiries();   // builds DTE comparison (non-blocking on fail)
+    renderDashboardTicket();
+    renderPayoff();
+  }catch(e){ console.error('chain',e); }
+}
+
+async function loadAllExpiries(){
+  try{
+    const expiries = await api('/api/chain/expiries');
+    allChainSnaps = {};
+    // Always include the currently loaded chain
+    if(chainSnap && chainSnap.expiry) allChainSnaps[chainSnap.expiry] = chainSnap;
+
+    // Fetch any additional expiries found in DB
+    for(const e of expiries){
+      if(!allChainSnaps[e.expiry]){
+        try{
+          const d = await api(`/api/chain?expiry=${e.expiry}`);
+          allChainSnaps[e.expiry] = d;
+        }catch(err){ /* skip unavailable expiry */ }
+      }
+    }
+
+    // Fill in any missing expiries with BS estimates
+    const spot = chainSnap?.spot;
+    const vix  = chainSnap?.india_vix;
+    if(spot && vix){
+      const today = new Date();
+
+      // Weekly: nearest Tuesday from today
+      const weeklyExp = _estimateWeeklyExpiry(today);
+      const weeklyKey = weeklyExp.toISOString().slice(0,10);
+      const weeklyDTE = Math.round((weeklyExp - today) / 86400000) + 1;
+      if(!allChainSnaps[weeklyKey] && weeklyDTE > 0){
+        const bsT = buildTicketFromBS(spot, vix, weeklyDTE, weeklyKey);
+        allChainSnaps[weeklyKey] = {
+          expiry: weeklyKey, spot, india_vix: vix,
+          dte_cal: weeklyDTE, legs: [], _bs_ticket: bsT,
+          ts_ist: chainSnap.ts_ist, source: 'bs_estimate',
+        };
+        fetch('/api/admin/refresh-chains', {method:'POST'}).catch(()=>{});
+      }
+
+      // Monthly: last Tuesday of next calendar month
+      const monthlyExp = _estimateMonthlyExpiry(today);
+      const monthlyKey = monthlyExp.toISOString().slice(0,10);
+      const monthlyDTE = Math.round((monthlyExp - today) / 86400000) + 1;
+      if(!allChainSnaps[monthlyKey] && monthlyDTE > 0){
+        const bsT = buildTicketFromBS(spot, vix, monthlyDTE, monthlyKey);
+        allChainSnaps[monthlyKey] = {
+          expiry: monthlyKey, spot, india_vix: vix,
+          dte_cal: monthlyDTE, legs: [], _bs_ticket: bsT,
+          ts_ist: chainSnap.ts_ist, source: 'bs_estimate',
+        };
+        fetch('/api/admin/refresh-chains', {method:'POST'}).catch(()=>{});
+      }
+    }
+  }catch(e){ console.warn('loadAllExpiries failed:',e); }
+}
+
+function _estimateWeeklyExpiry(fromDate){
+  // Nearest Tuesday from today (NIFTY weekly since Sep 2025)
+  const d = new Date(fromDate);
+  d.setHours(0,0,0,0);
+  const dow = d.getDay(); // 0=Sun, 2=Tue
+  const daysToTue = dow <= 2 ? 2 - dow : 9 - dow; // next Tuesday
+  d.setDate(d.getDate() + (daysToTue === 0 ? 7 : daysToTue));
+  return d;
+}
+
+function _estimateMonthlyExpiry(fromDate){
+  // Last Tuesday of next month (NIFTY monthly expiry rule post-Sep 2025)
+  const d = new Date(fromDate);
+  d.setDate(1);
+  d.setMonth(d.getMonth()+1); // first day of next month
+  const year = d.getFullYear(), month = d.getMonth();
+  const lastDay = new Date(year, month+1, 0);
+  while(lastDay.getDay() !== 2) lastDay.setDate(lastDay.getDate()-1);
+  return lastDay;
+}
+
+function renderDashboardSnap(){
+  const d = chainSnap;
+  if(!d) return;
+  setText('d-spot', fmt(d.spot,2));
+  el('d-snap-ts').textContent = d.ts_ist?d.ts_ist.slice(0,16).replace('T',' ')+' IST':'';
+  const vixEl = el('d-vix');
+  vixEl.textContent = d.india_vix?fmt(d.india_vix,1)+'%':'—';
+  vixEl.className = 'sv '+(d.india_vix>20?'r':d.india_vix>15?'y':'g');
+  setText('d-expiry', d.expiry||'—');
+  const dte = d.dte_cal != null ? Math.round(d.dte_cal) : null;
+  setText('d-dte', dte!=null ? dte+' days' : '—');
+  if(d.india_vix && d.dte_cal){
+    const pct = d.india_vix/100*Math.sqrt(d.dte_cal/252);
+    setText('d-impl', '±'+fmt(pct*d.spot,0)+' pts (±'+fmt(pct*100,1)+'%)');
+  }
+  setBar('g-vix', (d.india_vix||0)/40*100);
+  el('gv-vix').textContent = d.india_vix?fmt(d.india_vix,1)+'%':'—';
+}
+
+function renderChain(d){
+  const spot = d.spot;
+  const legs = d.legs||[];
+  const strikes = [...new Set(legs.map(l=>l.strike))].sort((a,b)=>a-b);
+  if(!strikes.length){el('chain-body').innerHTML='<tr><td colspan="11" class="empty">No data</td></tr>';return;}
+  const atm = strikes.reduce((a,b)=>Math.abs(a-spot)<Math.abs(b-spot)?a:b);
+  const idx = strikes.indexOf(atm);
+  const vis = strikes.slice(Math.max(0,idx-12),idx+13);
+  const byKey = {};
+  legs.forEach(l=>byKey[`${l.strike}_${l.opt_type}`]=l);
+  el('chain-ts').textContent = d.ts_ist?d.ts_ist.slice(0,16).replace('T',' ')+' IST':'';
+  el('chain-rows-badge').textContent = (d.n_rows||0)+' rows';
+  el('chain-body').innerHTML = vis.map(s=>{
+    const ce=byKey[`${s}_CE`]||{}, pe=byKey[`${s}_PE`]||{};
+    const isAtm=s===atm;
+    return `<tr${isAtm?' class="atm"':''}>
+      <td>${s}${isAtm?' ★':''}</td>
+      <td>${ce.ltp!=null?fmt(ce.ltp,1):'—'}</td>
+      <td>${ce.bid!=null?fmt(ce.bid,1):'—'}</td>
+      <td>${ce.ask!=null?fmt(ce.ask,1):'—'}</td>
+      <td>${ce.iv_broker!=null?fmt(ce.iv_broker,1)+'%':'—'}</td>
+      <td>${ce.oi!=null?fmt(ce.oi,0):'—'}</td>
+      <td>${pe.ltp!=null?fmt(pe.ltp,1):'—'}</td>
+      <td>${pe.bid!=null?fmt(pe.bid,1):'—'}</td>
+      <td>${pe.ask!=null?fmt(pe.ask,1):'—'}</td>
+      <td>${pe.iv_broker!=null?fmt(pe.iv_broker,1)+'%':'—'}</td>
+      <td>${pe.oi!=null?fmt(pe.oi,0):'—'}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ── features + regime ──────────────────────────────
+async function loadFeatures(){
+  try{
+    featSnap = await api('/api/features');
+    if(featSnap.status==='no_data') return;
+    await renderRegimePanel();
+    renderFeatVec();
+    renderDashboardRegime();
+    renderDashboardRV();
+  }catch(e){ console.error('features',e); }
+}
+
+async function loadStrategyScore(){
+  try{
+    stratScore = await api('/api/strategy/score');
+    if(stratScore.error) return;
+    renderStrategySelector();
+    // Re-render dashboard tickets so recommendation badge updates
+    renderDashboardTicket();
+  }catch(e){ console.error('strategy/score',e); }
+}
+
+function renderDashboardRegime(){
+  const f = featSnap;
+  if(!f) return;
+  const m = REGIME_META[f.regime]||REGIME_META['R7'];
+  const el_r = el('d-regime');
+  el_r.textContent = m.label;
+  el_r.style.color = m.color;
+  // Show confidence as "52% · see Regime tab" to signal soft probability
+  const confPct = f.regime_confidence!=null ? fmt(f.regime_confidence*100,0)+'%' : '';
+  el('d-regime-sub').textContent = confPct ? confPct+' prob · soft classifier' : '';
+}
+
+function renderDashboardRV(){
+  const f = featSnap;
+  if(!f) return;
+  const rv = f.rv_20;
+  const vix = chainSnap?.india_vix;
+  const vrp = f.vrp;
+
+  setText('d-ivatm', f.iv_atm!=null ? fmt(f.iv_atm*100,1)+'%' : '—');
+  setText('d-rv', rv!=null ? fmt(rv*100,1)+'%' : '—');
+  setText('d-ivpct', f.iv_percentile!=null ? fmt(f.iv_percentile,0) : '—');
+  setText('d-ts', f.ts_slope!=null ? (f.ts_slope>=0?'+':'')+fmt(f.ts_slope*100,2)+' vol pts/mo' : '—');
+  setText('d-pcr', f.pcr_oi!=null ? fmt(f.pcr_oi,2) : '—');
+
+  // VRP stat tile
+  const vrpEl = el('d-vrp');
+  if(vrp!=null){
+    vrpEl.textContent = (vrp>=0?'+':'')+fmt(vrp*100,1)+' vol pts';
+    vrpEl.className = 'sv '+(vrp>=0.01?'g':vrp<=-0.005?'r':'y');
+  }
+
+  // Gauge bars
+  if(rv!=null){ setBar('g-rv',(rv*100)/40*100); el('gv-rv').textContent=fmt(rv*100,1)+'%'; }
+  if(f.iv_percentile!=null){ setBar('g-ivpct',f.iv_percentile); el('gv-ivpct').textContent=fmt(f.iv_percentile,0); }
+
+  // VIX context
+  setText('ctx-vix', vix!=null?fmt(vix,1)+'%':'—');
+  setText('ctx-rv', rv!=null?fmt(rv*100,1)+'%':'—');
+  const ctxVrp = el('ctx-vrp');
+  if(vrp!=null){
+    ctxVrp.textContent=(vrp>=0?'+':'')+fmt(vrp*100,1)+' vol pts';
+    ctxVrp.className='v '+(vrp>=0?'g':'r');
+  }
+  const egVrp = el('d-vrp');
+  if(vix!=null && rv!=null){
+    const v=vix-rv*100;
+    egVrp.textContent=(v>=0?'+':'')+fmt(v,1)+' vol pts';
+    egVrp.className='sv '+(v>=0?'g':'r');
+  }
+}
+
+async function renderRegimePanel(){
+  const f = featSnap;
+  if(!f) return;
+  const cur = f.regime||'R7';
+  const meta = REGIME_META[cur]||REGIME_META['R7'];
+
+  // Fetch full distribution from backend
+  let dist = null;
+  try{ dist = await api('/api/features/regime'); }catch(e){}
+
+  const conf = (dist&&dist.confidence!=null) ? dist.confidence : (f.regime_confidence||0);
+  const distribution = dist ? dist.distribution : {[cur]: conf};
+  const volState   = dist ? dist.vol_state   : null;
+  const priceState = dist ? dist.pricing_state : null;
+  const trendState = dist ? dist.trend_state  : null;
+
+  // Regime colour map for the distribution bars
+  const RCOLORS = {R1:'var(--r1)',R2:'var(--r2)',R3:'var(--r3)',R4:'var(--r4)',
+                   R5:'var(--r5)',R6:'var(--accent)',R7:'var(--muted)',R8:'var(--r1)'};
+
+  const distBars = Object.entries(distribution)
+    .filter(([,v])=>v>=0.01)
+    .sort(([,a],[,b])=>b-a)
+    .map(([k,v])=>{
+      const pct=Math.round(v*100);
+      const col=RCOLORS[k]||'var(--muted)';
+      const isCur=k===cur;
+      return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px">
+        <span style="width:26px;font-size:12px;font-weight:${isCur?'700':'400'};color:${col}">${k}</span>
+        <div style="flex:1;background:rgba(255,255,255,.07);border-radius:3px;height:14px;overflow:hidden">
+          <div style="height:100%;width:${pct}%;background:${col};opacity:${isCur?1:0.55};border-radius:3px;transition:width .5s"></div>
+        </div>
+        <span style="width:34px;text-align:right;font-size:12px;color:${isCur?col:'var(--muted)'};font-weight:${isCur?'700':'400'}">${pct}%</span>
+      </div>`;
+    }).join('');
+
+  const _stateGrid = (stateObj, colorFn) => {
+    if(!stateObj) return '';
+    return Object.entries(stateObj)
+      .sort(([,a],[,b])=>b-a)
+      .map(([k,v])=>`<div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:2px">
+        <span style="color:var(--muted)">${k}</span>
+        <span style="color:${v>0.4?'var(--text)':'var(--muted)'}">${Math.round(v*100)}%</span>
+      </div>`).join('');
+  };
+
+  const layerGrid = (volState||priceState||trendState) ? `
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin:12px 0;padding:10px;background:rgba(255,255,255,.04);border-radius:6px;border:1px solid var(--border)">
+      <div>
+        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:6px">Vol State</div>
+        ${_stateGrid(volState)}
+      </div>
+      <div>
+        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:6px">Pricing</div>
+        ${_stateGrid(priceState)}
+      </div>
+      <div>
+        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:6px">Trend</div>
+        ${_stateGrid(trendState)}
+      </div>
+    </div>` : '';
+
+  el('regime-current').innerHTML = `
+    <div class="regime-badge" style="color:${meta.color}">${meta.label}</div>
+    <div style="font-size:11px;color:var(--muted);margin-bottom:10px">Soft classifier — probability mass on each regime</div>
+    <div style="margin-bottom:8px">${distBars}</div>
+    ${layerGrid}
+    <div class="regime-desc" style="margin-top:10px">${meta.desc}</div>
+    <div class="regime-action"><strong>Action:</strong> ${meta.action}</div>
+  `;
+
+  // all regime pills — show probability from distribution
+  el('regime-all').innerHTML = Object.entries(REGIME_META).map(([k,m])=>{
+    const p = distribution[k];
+    const pStr = p!=null ? fmt(p*100,0)+'%' : '';
+    return `<div class="regime-pill ${cur===k?'active':''}" style="color:${m.color}">
+      ${k}
+      <span class="rconf">${pStr}</span>
+    </div>`;
+  }).join('');
+}
+
+function renderFeatVec(){
+  const f = featSnap;
+  if(!f||f.status==='no_data') return;
+  if(f.ts_ist) el('feat-ts').textContent = f.ts_ist.slice(0,16).replace('T',' ')+' IST';
+  const items = [
+    ['IV ATM',   f.iv_atm!=null?fmt(f.iv_atm*100,1)+'%':'—'],
+    ['IV Rank',  f.iv_rank!=null?fmt(f.iv_rank,0):'—'],
+    ['IV Pct',   f.iv_percentile!=null?fmt(f.iv_percentile,0):'—'],
+    ['RV 20d',   f.rv_20!=null?fmt(f.rv_20*100,1)+'%':'—'],
+    ['VRP',      f.vrp!=null?(f.vrp>=0?'+':'')+fmt(f.vrp*100,2)+' vp':'—'],
+    ['VRP-z',    f.vrp_z!=null?fmt(f.vrp_z,2)+'σ':'—'],
+    ['TS Slope', f.ts_slope!=null?(f.ts_slope>=0?'+':'')+fmt(f.ts_slope*100,2)+' vp':'—'],
+    ['RR 25Δ',   f.rr_25!=null?fmt(f.rr_25*100,2)+'%':'—'],
+    ['BF 25Δ',   f.bf_25!=null?fmt(f.bf_25*100,2)+'%':'—'],
+    ['RR-z',     f.rr_25_z!=null?fmt(f.rr_25_z,2)+'σ':'—'],
+    ['ADX 14',   f.adx_14!=null?fmt(f.adx_14,1):'—'],
+    ['Eff Ratio',f.eff_ratio!=null?fmt(f.eff_ratio,2):'—'],
+    ['Range Sc', f.range_score!=null?fmt(f.range_score,2):'—'],
+    ['Ret-z 20', f.ret_z_20!=null?fmt(f.ret_z_20,2)+'σ':'—'],
+    ['EMA Align',f.ema_align!=null?f.ema_align>0?'▲ Bull':'▼ Bear':'—'],
+    ['EM (VIX)', f.em!=null?'±'+fmt(f.em,0)+' pts':'—'],
+    ['EM Straddle',f.em_straddle!=null?'±'+fmt(f.em_straddle,0)+' pts':'—'],
+    ['Call Wall',f.oi_call_wall!=null?fmt(f.oi_call_wall,0):'—'],
+    ['Put Wall', f.oi_put_wall!=null?fmt(f.oi_put_wall,0):'—'],
+    ['PCR OI',   f.pcr_oi!=null?fmt(f.pcr_oi,2):'—'],
+    ['Pin Score',f.pin_score!=null?fmt(f.pin_score,2):'—'],
+    ['Event Flag',f.event_flag!=null?f.event_flag>0?'⚡ YES':'—':'—'],
+  ];
+  el('feat-vec').innerHTML = items.map(([n,v])=>`
+    <div class="feat-item"><span class="fn">${n}</span><span class="fv">${v}</span></div>
+  `).join('');
+}
+
+// ── Black-Scholes helpers (for BS fallback when monthly chain not in DB) ──────
+function _normCDF(x){
+  const t=1/(1+0.2316419*Math.abs(x));
+  const d=0.3989423*Math.exp(-x*x/2);
+  const p=d*t*(0.3193815+t*(-0.3565638+t*(1.7814779+t*(-1.821256+t*1.3302744))));
+  return x>0?1-p:p;
+}
+function _bsPrice(S,K,T,r,q,sigma,isCall){
+  if(T<=0) return Math.max(0,isCall?S-K:K-S);
+  const d1=(Math.log(S/K)+(r-q+0.5*sigma*sigma)*T)/(sigma*Math.sqrt(T));
+  const d2=d1-sigma*Math.sqrt(T);
+  if(isCall) return S*Math.exp(-q*T)*_normCDF(d1)-K*Math.exp(-r*T)*_normCDF(d2);
+  return K*Math.exp(-r*T)*_normCDF(-d2)-S*Math.exp(-q*T)*_normCDF(-d1);
+}
+function buildTicketFromBS(spot, vix, dteCal, expiry){
+  const sigma=vix/100, T=dteCal/365, r=0.065, q=0.013, wFrac=0.06;
+  const K=Math.round(spot/50)*50;
+  const wingUp=Math.round(spot*(1+wFrac)/50)*50;
+  const wingDn=Math.round(spot*(1-wFrac)/50)*50;
+  const sellCe=_bsPrice(spot,K,T,r,q,sigma,true);
+  const sellPe=_bsPrice(spot,K,T,r,q,sigma,false);
+  const buyCe =_bsPrice(spot,wingUp,T,r,q,sigma,true);
+  const buyPe =_bsPrice(spot,wingDn,T,r,q,sigma,false);
+  const credit=sellCe+sellPe-buyCe-buyPe;
+  const maxLoss=(wingUp-K)-credit;
+  return {atm:K,wingUp,wingDn,sellCe,sellPe,buyCe,buyPe,credit,maxLoss,expiry,spot,dteCal,source:'bs'};
+}
+
+// ── multi-expiry state ────────────────────────────
+let allChainSnaps = {};   // { expiry_str: chainSnapData }
+let selectedExpiry = null; // which expiry is chosen for logging
+
+// ── ticket ─────────────────────────────────────────
+function buildTicketFromChain(snapData){
+  const d = snapData || chainSnap;
+  if(!d||!d.spot) return null;
+  const spot=d.spot;
+  const legs=d.legs||[];
+  const strikes=[...new Set(legs.map(l=>l.strike))].sort((a,b)=>a-b);
+  if(!strikes.length) return null;
+  const atm=strikes.reduce((a,b)=>Math.abs(a-spot)<Math.abs(b-spot)?a:b);
+  const wFrac=0.06;
+  const wingUp=strikes.filter(s=>s>=atm*(1+wFrac*0.8)).sort((a,b)=>a-b)[0];
+  const wingDn=strikes.filter(s=>s<=atm*(1-wFrac*0.8)).sort((a,b)=>b-a)[0];
+  const byKey={};
+  legs.forEach(l=>byKey[`${l.strike}_${l.opt_type}`]=l);
+  const get=(s,t)=>byKey[`${s}_${t}`]||{};
+  const aC=get(atm,'CE'), aP=get(atm,'PE');
+  const wC=wingUp?get(wingUp,'CE'):{}, wP=wingDn?get(wingDn,'PE'):{};
+  const sellCe = aC.bid??aC.ltp??0;
+  const sellPe = aP.bid??aP.ltp??0;
+  const buyCe  = wC.ask??wC.ltp??0;
+  const buyPe  = wP.ask??wP.ltp??0;
+  const credit = sellCe+sellPe-buyCe-buyPe;
+  const maxLoss = (wingUp?wingUp-atm:0)-credit;
+  return {atm,wingUp,wingDn,sellCe,sellPe,buyCe,buyPe,credit,maxLoss,
+          expiry:d.expiry, spot, dteCal:d.dte_cal||null, source:'chain'};
+}
+
+// ── iron condor BS fallback ────────────────────────
+function buildCondorFromBS(spot, vix, dteCal, expiry){
+  const sigma=vix/100, T=dteCal/365, r=0.065, q=0.013, sFrac=0.02, wFrac=0.05;
+  const sc=Math.round(spot*(1+sFrac)/50)*50;
+  const lc=Math.round(spot*(1+wFrac)/50)*50;
+  const sp=Math.round(spot*(1-sFrac)/50)*50;
+  const lp=Math.round(spot*(1-wFrac)/50)*50;
+  const atm=Math.round(spot/50)*50;
+  const sellCe=_bsPrice(spot,sc,T,r,q,sigma,true);
+  const sellPe=_bsPrice(spot,sp,T,r,q,sigma,false);
+  const buyCe =_bsPrice(spot,lc,T,r,q,sigma,true);
+  const buyPe =_bsPrice(spot,lp,T,r,q,sigma,false);
+  const credit=sellCe+sellPe-buyCe-buyPe;
+  const maxLoss=(lc-sc)-credit;
+  return {sc,sp,lc,lp,atm,sellCe,sellPe,buyCe,buyPe,credit,maxLoss,expiry,spot,dteCal,source:'bs',type:'condor'};
+}
+
+// ── iron condor from chain ─────────────────────────
+function buildCondorFromChain(snapData){
+  const d = snapData || chainSnap;
+  if(!d||!d.spot) return null;
+  const spot=d.spot;
+  const legs=d.legs||[];
+  const strikes=[...new Set(legs.map(l=>l.strike))].sort((a,b)=>a-b);
+  if(strikes.length<4) return null;
+  const atm=strikes.reduce((a,b)=>Math.abs(a-spot)<Math.abs(b-spot)?a:b);
+  const sFrac=0.02, wFrac=0.05;
+  const ceStrikes=strikes.filter(s=>s>atm);
+  const peStrikes=strikes.filter(s=>s<atm);
+  if(!ceStrikes.length||!peStrikes.length) return null;
+  const sc=ceStrikes.reduce((a,b)=>Math.abs(a-atm*(1+sFrac))<Math.abs(b-atm*(1+sFrac))?a:b);
+  const lc=ceStrikes.filter(s=>s>sc).reduce((a,b)=>Math.abs(a-atm*(1+wFrac))<Math.abs(b-atm*(1+wFrac))?a:b, ceStrikes[ceStrikes.length-1]);
+  const sp=peStrikes.reduce((a,b)=>Math.abs(a-atm*(1-sFrac))<Math.abs(b-atm*(1-sFrac))?a:b);
+  const lp=peStrikes.filter(s=>s<sp).reduce((a,b)=>Math.abs(a-atm*(1-wFrac))<Math.abs(b-atm*(1-wFrac))?a:b, peStrikes[0]);
+  if(sc===lc||sp===lp) return null;
+  const byKey={};
+  legs.forEach(l=>byKey[`${l.strike}_${l.opt_type}`]=l);
+  const get=(s,t)=>byKey[`${s}_${t}`]||{};
+  const scRow=get(sc,'CE'), lcRow=get(lc,'CE');
+  const spRow=get(sp,'PE'), lpRow=get(lp,'PE');
+  const sellCe=scRow.bid??scRow.ltp??0;
+  const sellPe=spRow.bid??spRow.ltp??0;
+  const buyCe =lcRow.ask??lcRow.ltp??0;
+  const buyPe =lpRow.ask??lpRow.ltp??0;
+  const credit =sellCe+sellPe-buyCe-buyPe;
+  const maxLoss=(lc-sc)-credit;
+  return {sc,sp,lc,lp,atm,sellCe,sellPe,buyCe,buyPe,credit,maxLoss,
+          expiry:d.expiry, spot, dteCal:d.dte_cal||null, source:'chain', type:'condor'};
+}
+
+// ── condor ticket card ─────────────────────────────
+function _condorTicketCard(t, isRecommended){
+  if(!t) return '<div class="empty">No condor data — not enough OTM strikes</div>';
+  const ls    = _LOT_SIZE;
+  const budget= _CAPITAL * _RISK_BUDGET_PCT / 100;
+  const mlInr = t.maxLoss * ls;
+  const sugLots=mlInr>0 ? Math.floor(budget/mlInr) : 0;
+  const crRatio=t.maxLoss>0 ? (t.credit/t.maxLoss*100).toFixed(0) : '—';
+  const dte   = t.dteCal ? Math.round(t.dteCal) : '?';
+  const expStr= t.expiry ? t.expiry.slice(5) : '?';
+  const isBs  = t.source==='bs';
+  const recBadge=isRecommended
+    ? '<span style="background:var(--accent);color:#000;font-size:9px;padding:2px 7px;border-radius:8px;font-weight:700;margin-left:6px">RECOMMENDED</span>':''
+  const srcLabel=isBs
+    ? '<span style="color:var(--yellow);font-size:10px">⚡ BS estimate — no live chain yet</span>'
+    : '<span style="color:var(--green);font-size:10px">● live chain data</span>';
+  const fillLabel=isBs?'BS':'';
+  const lotsWarn=sugLots<1?'<span style="font-size:10px;color:var(--yellow)">⚠ 1 lot exceeds budget</span>':'';
+  const expId='condor_'+(t.expiry||'x').replace(/-/g,'');
+  const beUp=t.sc+t.credit, beDn=t.sp-t.credit;
+  return `
+    <div style="border:1px solid ${isRecommended?'var(--accent)':'var(--border)'};border-radius:7px;padding:12px;background:var(--surface2)">
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+        <span style="font-weight:700;font-size:13px">${expStr} expiry</span>
+        <span style="color:var(--muted);font-size:11px">${dte} cal days</span>
+        ${recBadge}
+        <div style="flex:1"></div>
+        ${srcLabel}
+      </div>
+      ${legHtml('SELL',`${t.expiry||''} ${t.sc} CE`,t.sellCe,isBs?'BS':'bid')}
+      ${legHtml('SELL',`${t.expiry||''} ${t.sp} PE`,t.sellPe,isBs?'BS':'bid')}
+      ${legHtml('BUY', `${t.expiry||''} ${t.lc} CE`,t.buyCe, isBs?'BS':'ask')}
+      ${legHtml('BUY', `${t.expiry||''} ${t.lp} PE`,t.buyPe, isBs?'BS':'ask')}
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:8px">
+        <div class="stat"><div class="sl">Credit</div><div class="sv a" style="font-size:14px">${fmt(t.credit,0)}</div><div class="ss">${fmtInr(t.credit*ls)}/lot</div></div>
+        <div class="stat"><div class="sl">Max Loss ⛨</div><div class="sv r" style="font-size:14px">${fmt(t.maxLoss,0)}</div><div class="ss">${fmtInr(t.maxLoss*ls)}/lot</div></div>
+        <div class="stat"><div class="sl">Cr/Risk</div><div class="sv" style="font-size:14px">${crRatio}%</div><div class="ss">of max loss</div></div>
+        <div class="stat"><div class="sl">Suggested</div><div class="sv ${sugLots>0?'g':'y'}" style="font-size:14px">${sugLots>0?sugLots+' lot'+(sugLots>1?'s':''):'over budget'}</div><div class="ss">${fmtInr(mlInr*Math.max(1,sugLots))} at risk</div></div>
+        <div class="stat" style="grid-column:span 2"><div class="sl">Breakevens</div><div class="sv" style="font-size:12px">${fmt(beDn,0)} / ${fmt(beUp,0)}</div><div class="ss">±from short strikes</div></div>
+        <div class="stat" style="grid-column:span 2"><div class="sl">Wing Width</div><div class="sv" style="font-size:12px">${fmt(t.lc-t.sc,0)} pts</div><div class="ss">per side · CAPPED</div></div>
+      </div>
+      <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn ${isRecommended?'':'sec'}" id="${expId}-log-btn"
+          onclick="quickLogTrade('condor','${t.expiry}')"
+          style="padding:5px 14px;font-size:12px;${isRecommended?'background:var(--accent);color:#000;':''}">
+          Log condor trade
+        </button>
+        ${lotsWarn}
+        <span id="${expId}-log-status" style="font-size:11px"></span>
+      </div>
+    </div>`;
+}
+
+// ── strategy selector card ─────────────────────────
+function renderStrategySelector(){
+  const el_s = el('strategy-selector');
+  if(!stratScore||stratScore.error){ el_s.innerHTML='<div class="empty">No data</div>'; return; }
+  const {scores, recommendation, confidence, components, metrics} = stratScore;
+  if(stratScore.ts_ist) el('strat-ts').textContent = stratScore.ts_ist.slice(0,16).replace('T',' ')+' IST';
+  const maxScore = Math.max(scores.iron_fly, scores.iron_condor, scores.short_strangle, 1);
+  const recLabel = {iron_fly:'Iron Fly', iron_condor:'Iron Condor', short_strangle:'Short Strangle'}[recommendation]||recommendation;
+  const recIsfly = recommendation==='iron_fly';
+
+  const scoreBar=(stratKey, label, isRec, isUndefined)=>{
+    const score=scores[stratKey]||0;
+    const pct=Math.round(score/maxScore*100);
+    const col=isUndefined?'var(--dim)':isRec?'var(--green)':'var(--accent)';
+    const warnSpan=isUndefined?` <span style="color:var(--red);font-size:10px">⚠ undefined risk</span>`:'';
+    const recSpan=isRec?`<span style="font-size:9px;padding:1px 6px;border-radius:8px;background:${col};color:#000;font-weight:700;white-space:nowrap">✓ REC</span>`:`<span style="width:46px;display:inline-block"></span>`;
+    return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px">
+      <span style="width:120px;font-size:11px;color:${isRec?'var(--text)':'var(--muted)'};font-weight:${isRec?700:400}">${label}${warnSpan}</span>
+      <div style="flex:1;background:var(--surface);border-radius:4px;height:18px;overflow:hidden">
+        <div style="width:${pct}%;background:${col};height:100%;border-radius:4px;transition:width .4s"></div>
+      </div>
+      <span style="width:28px;text-align:right;font-size:13px;font-weight:700;color:${col}">${score}</span>
+      ${recSpan}
+    </div>`;
+  };
+
+  const compRow=(label, flyV, condorV)=>{
+    const pf=Math.round((flyV||0)*100), pc=Math.round((condorV||0)*100);
+    const fc=flyV>0.6?'var(--green)':flyV>0.3?'var(--yellow)':'var(--red)';
+    const cc=condorV>0.6?'var(--green)':condorV>0.3?'var(--yellow)':'var(--red)';
+    return `<tr>
+      <td style="padding:3px 6px;color:var(--muted);font-size:11px">${label}</td>
+      <td style="padding:3px 8px;text-align:center;color:${fc};font-weight:700;font-size:11px">${pf}%</td>
+      <td style="padding:3px 8px;text-align:center;color:${cc};font-weight:700;font-size:11px">${pc}%</td>
+    </tr>`;
+  };
+
+  const flyCmp=components?.iron_fly||{}, cCmp=components?.iron_condor||{};
+  const m=metrics||{};
+
+  el_s.innerHTML=`
+    <div style="display:grid;grid-template-columns:1fr auto;gap:20px;align-items:start">
+      <div>
+        ${scoreBar('iron_fly',   'Iron Fly',       recIsfly,  false)}
+        ${scoreBar('iron_condor','Iron Condor',     !recIsfly, false)}
+        ${scoreBar('short_strangle','Short Strangle',false,   true)}
+        <div style="margin-top:10px;padding:8px 12px;border-radius:6px;
+          background:rgba(${recIsfly?'63,185,80':'88,166,255'},.12);
+          border:1px solid ${recIsfly?'var(--green)':'var(--accent)'}">
+          <span style="font-weight:700;font-size:13px;color:${recIsfly?'var(--green)':'var(--accent)'}">✓ ${recLabel}</span>
+          <span style="color:var(--muted);font-size:11px;margin-left:10px">Confidence: ${confidence}%</span>
+          <span style="color:var(--dim);font-size:10px;margin-left:10px">${recIsfly?'ATM straddle + ±6% wings':'±2% OTM strangle + ±5% wings'}</span>
+        </div>
+        <div style="margin-top:6px;font-size:10px;color:var(--dim)">
+          Short Strangle is scored for reference only — undefined max-loss, never recommended.
+        </div>
+      </div>
+      <div style="min-width:240px">
+        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:5px">Dimension breakdown</div>
+        <table style="width:100%;border-collapse:collapse">
+          <thead><tr style="font-size:10px;color:var(--dim)">
+            <th style="padding:2px 6px;text-align:left;font-weight:400">Metric</th>
+            <th style="padding:2px 8px;text-align:center;font-weight:400">Fly</th>
+            <th style="padding:2px 8px;text-align:center;font-weight:400">Condor</th>
+          </tr></thead>
+          <tbody>
+            ${compRow(`VRP (${fmt(m.vrp_vp||0,1)} vp)`,     flyCmp.vrp,   cCmp.vrp)}
+            ${compRow(`ADX (${fmt(m.adx||0,0)})`,            flyCmp.adx,   cCmp.adx)}
+            ${compRow(`Eff Ratio (${fmt(m.eff_ratio||0,2)})`,flyCmp.range, cCmp.range)}
+            ${compRow(`Pin (${fmt(m.pin_score||0,2)})`,      flyCmp.pin,   cCmp.pin)}
+            ${compRow(`DTE (${fmt(m.dte||0,0)}d)`,           flyCmp.dte,   cCmp.dte)}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+function _ticketCard(t, snap, isRecommended){
+  if(!t) return '<div class="empty">No data</div>';
+  const ls     = _LOT_SIZE;
+  const budget = _CAPITAL * _RISK_BUDGET_PCT / 100;
+  const mlInr  = t.maxLoss * ls;
+  const sugLots= mlInr > 0 ? Math.floor(budget / mlInr) : 0;
+  const lotsTxt= sugLots > 0 ? `${sugLots} lot${sugLots>1?'s':''}` : '1 lot*';
+  const crRatio= t.maxLoss > 0 ? (t.credit/t.maxLoss*100).toFixed(0) : '—';
+  const dte    = t.dteCal ? Math.round(t.dteCal) : '?';
+  const annCr  = t.dteCal && t.dteCal > 0 ? (t.credit / t.maxLoss * 100 * 365/t.dteCal).toFixed(0) : '—';
+  const isBs   = t.source==='bs' || (snap && snap.source==='bs_estimate');
+  const srcLabel = isBs ? '<span style="color:var(--yellow);font-size:10px">⚡ BS estimate — no live chain yet</span>'
+                        : '<span style="color:var(--green);font-size:10px">● live chain data</span>';
+  const expStr = t.expiry ? t.expiry.slice(5).replace('-','-') : '?';
+  const recBadge = isRecommended
+    ? '<span style="background:var(--green);color:#000;font-size:9px;padding:2px 7px;border-radius:8px;font-weight:700;margin-left:6px">RECOMMENDED</span>' : '';
+  const lotsWarn = sugLots < 1
+    ? '<span style="font-size:10px;color:var(--yellow)">⚠ 1 lot exceeds budget</span>' : '';
+  const expId = t.expiry ? t.expiry.replace(/-/g,'') : 'x';
+  return `
+    <div style="border:1px solid ${isRecommended?'var(--green)':'var(--border)'};border-radius:7px;padding:12px;background:var(--surface2)">
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+        <span style="font-weight:700;font-size:13px">${expStr} expiry</span>
+        <span style="color:var(--muted);font-size:11px">${dte} cal days</span>
+        ${recBadge}
+        <div style="flex:1"></div>
+        ${srcLabel}
+      </div>
+      ${legHtml('SELL',`${t.expiry||''} ${t.atm} CE`,t.sellCe,isBs?'BS':'bid')}
+      ${legHtml('SELL',`${t.expiry||''} ${t.atm} PE`,t.sellPe,isBs?'BS':'bid')}
+      ${legHtml('BUY', `${t.expiry||''} ${t.wingUp||'—'} CE`,t.buyCe,isBs?'BS':'ask')}
+      ${legHtml('BUY', `${t.expiry||''} ${t.wingDn||'—'} PE`,t.buyPe,isBs?'BS':'ask')}
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:8px">
+        <div class="stat"><div class="sl">Credit</div><div class="sv a" style="font-size:14px">${fmt(t.credit,0)}</div><div class="ss">${fmtInr(t.credit*ls)}/lot</div></div>
+        <div class="stat"><div class="sl">Max Loss ⛨</div><div class="sv r" style="font-size:14px">${fmt(t.maxLoss,0)}</div><div class="ss">${fmtInr(t.maxLoss*ls)}/lot</div></div>
+        <div class="stat"><div class="sl">Cr/Risk</div><div class="sv" style="font-size:14px">${crRatio}%</div><div class="ss">of max loss</div></div>
+        <div class="stat"><div class="sl">Ann. Cr/Risk</div><div class="sv" style="font-size:14px">${annCr}%</div><div class="ss">if repeated</div></div>
+        <div class="stat" style="grid-column:span 2"><div class="sl">Breakevens</div><div class="sv" style="font-size:12px">${fmt(t.atm-t.credit,0)} / ${fmt(t.atm+t.credit,0)}</div><div class="ss">±${fmt(t.credit/t.atm*100,1)}% from ATM</div></div>
+        <div class="stat" style="grid-column:span 2"><div class="sl">Suggested lots</div><div class="sv ${sugLots>0?'g':'y'}" style="font-size:12px">${lotsTxt}</div><div class="ss">${fmtInr(mlInr*Math.max(1,sugLots))} at risk</div></div>
+      </div>
+      <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn" id="dash-log-btn-${expId}" onclick="quickLogTrade('dashboard','${t.expiry}')"
+          style="background:${isRecommended?'var(--green)':'var(--accent)'};color:#000;padding:5px 14px;font-size:12px">
+          Log this trade (${lotsTxt})
+        </button>
+        ${lotsWarn}
+        <span id="dash-log-status-${expId}" style="font-size:11px"></span>
+      </div>
+    </div>`;
+}
+
+function selectDashboardExpiry(expiry){
+  _selectedDashboardExpiry = expiry;
+  renderDashboardTicket();
+}
+
+function renderDashboardTicket(){
+  const el_d = el('d-ticket');
+  if(!chainSnap||!chainSnap.spot){ el_d.innerHTML='<div class="empty">No chain data</div>'; return; }
+
+  // Collect and sort all available expiries by DTE
+  const entries = Object.entries(allChainSnaps).sort(([,a],[,b])=>(a.dte_cal||999)-(b.dte_cal||999));
+  const available = (entries.length ? entries : [[chainSnap.expiry, chainSnap]])
+    .map(([exp,s])=>({exp, snap:s, dte: s.dte_cal||0}))
+    .filter(x=>x.dte>0);
+
+  // Auto-select on first load: prefer expiry nearest to 21 cal days (1 month out)
+  if(!_selectedDashboardExpiry || !available.find(x=>x.exp===_selectedDashboardExpiry)){
+    const best = available.reduce((a,b)=>Math.abs(a.dte-21)<Math.abs(b.dte-21)?a:b, available[0]);
+    _selectedDashboardExpiry = best?.exp;
+  }
+
+  const targetEntry = available.find(x=>x.exp===_selectedDashboardExpiry) || available[0];
+  const targetSnap  = targetEntry?.snap || chainSnap;
+
+  // Expiry selector pills
+  const pills = available.map(({exp, dte})=>{
+    const isActive = exp===_selectedDashboardExpiry;
+    const label = exp.slice(5)+' · '+dte+'d';
+    return `<button onclick="selectDashboardExpiry('${exp}')"
+      style="padding:3px 12px;font-size:11px;border-radius:12px;cursor:pointer;
+        font-family:var(--font);transition:all .15s;
+        border:1px solid ${isActive?'var(--accent)':'var(--border)'};
+        background:${isActive?'var(--accent)':'transparent'};
+        color:${isActive?'#000':'var(--muted)'};">${label}</button>`;
+  }).join('');
+
+  const rec = stratScore?.recommendation || 'iron_fly';
+
+  // Iron Fly
+  const flyT = targetSnap._bs_ticket || buildTicketFromChain(targetSnap);
+  const flyHtml = flyT && flyT.credit>0
+    ? _ticketCard(flyT, targetSnap, rec==='iron_fly')
+    : '<div class="empty" style="padding:20px">No fly data</div>';
+
+  // Iron Condor — chain first, BS fallback
+  let condorT = buildCondorFromChain(targetSnap);
+  if((!condorT||condorT.credit<=0) && targetSnap.spot && (targetSnap.india_vix||chainSnap?.india_vix)){
+    const vix = targetSnap.india_vix||chainSnap.india_vix;
+    condorT = buildCondorFromBS(targetSnap.spot, vix, targetSnap.dte_cal||30, targetSnap.expiry);
+  }
+  const condorHtml = condorT && condorT.credit>0
+    ? _condorTicketCard(condorT, rec==='iron_condor')
+    : '<div class="empty" style="padding:20px">No condor data</div>';
+
+  el_d.innerHTML = `
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+      <span style="font-size:11px;color:var(--muted);white-space:nowrap">Expiry:</span>
+      ${pills}
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div>
+        <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:8px;padding-bottom:4px;border-bottom:1px solid var(--border)">
+          Iron Fly — ATM short straddle
+        </div>
+        ${flyHtml}
+      </div>
+      <div>
+        <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:8px;padding-bottom:4px;border-bottom:1px solid var(--border)">
+          Iron Condor — ±2% OTM strangle
+        </div>
+        ${condorHtml}
+      </div>
+    </div>`;
+}
+
+async function refreshChains(){
+  const btn = document.querySelector('button[onclick="refreshChains()"]');
+  if(btn){ btn.disabled=true; btn.textContent='↻ Fetching…'; }
+  try{
+    await fetch('/api/admin/refresh-chains', {method:'POST'});
+    await loadChain();
+  }catch(e){ console.error('refreshChains',e); }
+  finally{ if(btn){ btn.disabled=false; btn.textContent='↻ Refresh All'; } }
+}
+
+function legHtml(action,desc,px,type){
+  const cls=action==='SELL'?'sell':'buy';
+  return `<div class="leg"><span class="la ${cls}">${action}</span><span class="ld">NIFTY ${desc}</span><span class="lp">${fmt(px,1)}</span><span class="lt">${type}</span></div>`;
+}
+
+function renderFullTicket(){
+  // Show all available expiries side-by-side on the Ticket tab too
+  const entries = Object.entries(allChainSnaps).sort(([,a],[,b])=>(a.dte_cal||999)-(b.dte_cal||999));
+  const fullEl = el('full-ticket');
+  if(!fullEl) return;
+
+  if(!chainSnap||!chainSnap.spot){ fullEl.innerHTML='<div class="empty">No chain data — click Refresh or wait for the next scheduled tick</div>'; return; }
+
+  const tickets = (entries.length ? entries : [[chainSnap.expiry, chainSnap]])
+    .map(([exp, snap])=>{ const t=snap._bs_ticket||buildTicketFromChain(snap); return {exp,snap,t,dte:snap.dte_cal||0}; })
+    .filter(x=>x.t && x.t.credit>0 && x.t.maxLoss>0);
+
+  if(!tickets.length){ fullEl.innerHTML='<div class="empty">No valid tickets</div>'; return; }
+
+  const monthly = tickets.filter(x=>x.dte>=20);
+  const recExp  = monthly.length
+    ? monthly.reduce((a,b)=>Math.abs(a.dte-27)<Math.abs(b.dte-27)?a:b).exp
+    : tickets.reduce((a,b)=>( (a.t.credit/a.t.maxLoss)>(b.t.credit/b.t.maxLoss)?a:b )).exp;
+
+  fullEl.innerHTML = tickets.length > 1
+    ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">`
+        + tickets.map(({exp,snap,t})=>_ticketCard(t,snap,exp===recExp)).join('')
+        + `</div>`
+    : _ticketCard(tickets[0].t, tickets[0].snap, true);
+
+  // Update sizing panel with recommended ticket
+  const recTicket = tickets.find(x=>x.exp===recExp)?.t || tickets[0].t;
+  const ls = _LOT_SIZE;
+  const budget = _CAPITAL * _RISK_BUDGET_PCT / 100;
+  const mlInr  = recTicket.maxLoss * ls;
+  const lots   = mlInr > 0 ? Math.floor(budget / mlInr) : 0;
+  setText('sz-capital', fmtInr(_CAPITAL));
+  setText('sz-budget', fmtInr(budget)+` (${fmt(_RISK_BUDGET_PCT,0)}%)`);
+  setText('sz-mllot', fmtInr(mlInr)+' / lot ('+recTicket.expiry+')');
+  setText('sz-lots', lots>0?lots+' lot'+(lots>1?'s':''):'1 lot (over budget)');
+  el('sz-lots').className='v '+(lots>0?'g':'y');
+  setText('sz-atrisk', fmtInr(mlInr*Math.max(1,lots)));
+  setText('sz-pct', fmt(mlInr*Math.max(1,lots)/_CAPITAL*100,1)+'%');
+
+  // Log button row (for the recommended ticket)
+  const tickLogEl = el('ticket-log-row');
+  if(tickLogEl){
+    const lotsLabel = `${Math.max(1,lots)} lot${Math.max(1,lots)>1?'s':''}`;
+    tickLogEl.innerHTML = `<button class="btn" id="ticket-log-btn"
+      onclick="quickLogTrade('ticket','${recExp}')"
+      style="background:var(--green);color:#000">
+      Log RECOMMENDED (${recExp} · ${lotsLabel})
+    </button>
+    <span id="ticket-log-status" style="font-size:11px;color:var(--muted);margin-left:10px"></span>`;
+  }
+  renderPayoff();
+}
+
+function renderPayoff(){
+  const t = buildTicketFromChain();
+  const canvas = el('payoff-canvas');
+  if(!canvas||!t||!t.atm) return;
+  const W=canvas.offsetWidth||600, H=120;
+  canvas.width=W; canvas.height=H;
+  const ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,W,H);
+
+  const K=t.atm, Ku=t.wingUp||K*1.06, Kd=t.wingDn||K*0.94, credit=t.credit;
+  const lo=Kd*0.97, hi=Ku*1.03;
+  const maxP=credit, maxL=-(Ku-K-credit);
+  const totalRange=maxP-maxL;
+  const xS=(s)=>(s-lo)/(hi-lo)*W;
+  const yS=(p)=>H*0.9-(p-maxL)/totalRange*(H*0.8);
+  const pnl=(s)=>{
+    const intr=Math.max(s-K,0)+Math.max(K-s,0);
+    const wing=Math.max(s-Ku,0)+Math.max(Kd-s,0);
+    return credit-intr+wing;
+  };
+
+  // zero line
+  const y0=yS(0);
+  ctx.strokeStyle='#30363d'; ctx.lineWidth=1; ctx.setLineDash([4,4]);
+  ctx.beginPath(); ctx.moveTo(0,y0); ctx.lineTo(W,y0); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // fill under curve
+  const steps=120;
+  ctx.beginPath();
+  for(let i=0;i<=steps;i++){
+    const s=lo+(hi-lo)*i/steps, p=pnl(s), y=yS(p);
+    i===0?ctx.moveTo(xS(s),y):ctx.lineTo(xS(s),y);
+  }
+  ctx.lineTo(W,yS(maxL)); ctx.lineTo(0,yS(maxL)); ctx.closePath();
+  ctx.fillStyle='rgba(63,185,80,0.08)'; ctx.fill();
+
+  // payoff line
+  ctx.beginPath(); ctx.strokeStyle='#3fb950'; ctx.lineWidth=2;
+  for(let i=0;i<=steps;i++){
+    const s=lo+(hi-lo)*i/steps, p=pnl(s), y=yS(p);
+    i===0?ctx.moveTo(xS(s),y):ctx.lineTo(xS(s),y);
+  }
+  ctx.stroke();
+
+  // ATM line
+  ctx.strokeStyle='#58a6ff'; ctx.lineWidth=1; ctx.setLineDash([2,4]);
+  ctx.beginPath(); ctx.moveTo(xS(K),0); ctx.lineTo(xS(K),H); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle='#58a6ff'; ctx.font='10px '+getComputedStyle(document.body).fontFamily;
+  ctx.fillText(fmt(K,0),xS(K)+2,12);
+
+  // labels
+  ctx.fillStyle='#8b949e';
+  ctx.fillText('Max profit +'+fmt(credit,0),4,14);
+  ctx.fillText('Max loss −'+fmt(Ku-K-credit,0),4,H-4);
+  ctx.fillText(fmt(Kd,0),xS(Kd)-22,H-4);
+  ctx.fillText(fmt(Ku,0),xS(Ku)+2,H-4);
+}
+
+// ── positions ──────────────────────────────────────
+
+let _closingPosId = null;
+
+function _todayISO(){ return new Date().toISOString().slice(0,10); }
+
+function clearLogForm(){
+  ['pos-strategy','pos-credit','pos-maxloss','pos-lots','pos-notes'].forEach(id=>{
+    const e=el(id); if(e) e.value=e.tagName==='SELECT'?e.options[0].value:'';
+  });
+  el('pos-lots').value='1';
+  el('pos-entry-date').value=_todayISO();
+  el('pos-expiry').value='';
+  el('pos-spot').value='';
+  el('pos-log-status').innerHTML='';
+  el('pos-log-info').innerHTML='';
+}
+
+function _posLogPreview(){
+  const cr=parseFloat(el('pos-credit').value)||0;
+  const ml=parseFloat(el('pos-maxloss').value)||0;
+  const lots=parseInt(el('pos-lots').value)||1;
+  const ls=_LOT_SIZE;
+  if(cr>0&&ml>0){
+    const capRisk=(ml*lots*ls).toLocaleString('en-IN',{maximumFractionDigits:0});
+    const crInr=(cr*lots*ls).toLocaleString('en-IN',{maximumFractionDigits:0});
+    const ratio=(cr/ml*100).toFixed(0);
+    el('pos-log-info').innerHTML=`Capital at risk: <b style="color:var(--red)">₹${capRisk}</b> &nbsp;|&nbsp; Credit received: <b style="color:var(--green)">₹${crInr}</b> &nbsp;|&nbsp; Credit/risk: <b>${ratio}%</b>`;
+  } else {
+    el('pos-log-info').innerHTML='';
+  }
+}
+// Wire up preview on input change
+document.addEventListener('DOMContentLoaded',()=>{
+  ['pos-credit','pos-maxloss','pos-lots'].forEach(id=>{
+    const e=el(id); if(e) e.addEventListener('input',_posLogPreview);
+  });
+  el('pos-entry-date').value=_todayISO();
+  // Risk settings inputs: populate from globals on load
+  const ci=el('inp-capital'), ri=el('inp-risk-pct');
+  if(ci) ci.value=_CAPITAL;
+  if(ri) ri.value=_RISK_BUDGET_PCT;
+  // Live preview of budget as you type (no need to click Apply)
+  function _riskPreview(){
+    const c=parseFloat(el('inp-capital').value)||0;
+    const r=parseFloat(el('inp-risk-pct').value)||0;
+    if(c>0&&r>0){
+      const b=c*r/100;
+      el('r-settings-status').innerHTML=`<span style="color:var(--muted)">Budget preview: ${fmtInr(b)} (${fmt(r,1)}% of ${fmtInr(c)})</span>`;
+    }
+  }
+  if(ci) ci.addEventListener('input',_riskPreview);
+  if(ri) ri.addEventListener('input',_riskPreview);
+});
+
+async function quickLogTrade(source, expiry){
+  // Get the right ticket — from a specific expiry or the default chain
+  let t;
+  if(expiry && allChainSnaps[expiry]){
+    const snap = allChainSnaps[expiry];
+    t = snap._bs_ticket || buildTicketFromChain(snap);
+  } else {
+    t = buildTicketFromChain();
+  }
+  if(!t || !t.expiry || !t.credit || t.credit <= 0){
+    alert('No live ticket — click ↻ Refresh All first.');
+    return;
+  }
+
+  const ls     = _LOT_SIZE;
+  const budget = _CAPITAL * _RISK_BUDGET_PCT / 100;
+  const mlInr  = t.maxLoss * ls;
+  const sugLots= mlInr > 0 ? Math.floor(budget / mlInr) : 0;
+  const lots   = Math.max(1, sugLots);
+  const overBudget = sugLots < 1;
+
+  // Button/status IDs depend on source and expiry
+  const expId  = t.expiry ? t.expiry.replace(/-/g,'') : 'x';
+  const btnId  = source === 'ticket' ? 'ticket-log-btn'
+               : `dash-log-btn-${expId}`;
+  const statusId = source === 'ticket' ? 'ticket-log-status'
+                 : `dash-log-status-${expId}`;
+  const btn    = el(btnId);
+  const status = el(statusId);
+
+  if(btn){ btn.disabled = true; btn.textContent = 'Logging…'; }
+  if(status) status.innerHTML = '';
+
+  const isBs = t.source === 'bs';
+  const notesStr = `ATM ${t.atm} | Wings ${t.wingDn}/${t.wingUp} | credit ${Math.round(t.credit)} pts`
+                 + (isBs ? ' | BS estimate' : ' | live chain');
+
+  try{
+    const d = await api('/api/positions/manual', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        strategy_name: 'iron_fly',
+        expiry_date:   t.expiry,
+        n_lots:        lots,
+        entry_credit:  Math.round(t.credit * 10) / 10,
+        max_loss_pts:  Math.round(t.maxLoss),
+        entry_spot:    t.spot,
+        entry_date:    _todayISO(),
+        notes:         notesStr,
+      }),
+    });
+    const capRisk = Math.round(d.capital_at_risk_inr||0).toLocaleString('en-IN');
+    const warn = overBudget ? `<span style="color:var(--yellow)"> ⚠ exceeds risk budget</span>` : '';
+    const bsNote = isBs ? `<span style="color:var(--yellow)"> (BS estimate — verify before placing)</span>` : '';
+    if(status) status.innerHTML = `<span style="color:var(--green)">✓ #${d.id} [${d.status}] ${lots} lot | ₹${capRisk} at risk | PT ≤${Math.round(d.profit_target_pts)} | SL >${Math.round(d.stop_loss_pts)} pts</span>${warn}${bsNote}`;
+    if(btn){ btn.textContent = '✓ Logged'; setTimeout(()=>{ btn.disabled=false; btn.textContent=`Log this trade (${lots} lot${lots>1?'s':''})`; }, 5000); }
+    loadPositions();
+    document.querySelectorAll('.tab').forEach((tab,i)=>{ if(i===4) tab.style.color='var(--green)'; });
+    setTimeout(()=>document.querySelectorAll('.tab').forEach((tab,i)=>{ if(i===4) tab.style.color=''; }),3000);
+  }catch(ex){
+    if(status) status.innerHTML = `<span style="color:var(--red)">Error: ${ex.message}</span>`;
+    if(btn){ btn.disabled=false; btn.textContent=`Log this trade (${lots} lot${lots>1?'s':''})`; }
+  }
+}
+
+async function logTrade(){
+  const btn=el('pos-log-btn'), status=el('pos-log-status');
+  const strategy=el('pos-strategy').value;
+  const expiry=el('pos-expiry').value;
+  const credit=parseFloat(el('pos-credit').value);
+  const maxloss=parseFloat(el('pos-maxloss').value);
+  const lots=parseInt(el('pos-lots').value)||1;
+  const spot=parseFloat(el('pos-spot').value)||0;
+  const entryDate=el('pos-entry-date').value||_todayISO();
+  const notes=el('pos-notes').value.trim();
+
+  if(!expiry){ status.innerHTML='<span style="color:var(--red)">Expiry date is required</span>'; return; }
+  if(!credit||credit<=0){ status.innerHTML='<span style="color:var(--red)">Credit must be > 0</span>'; return; }
+  if(!maxloss||maxloss<=0){ status.innerHTML='<span style="color:var(--red)">Max loss must be > 0</span>'; return; }
+
+  btn.disabled=true; btn.textContent='Logging…';
+  try{
+    const d=await api('/api/positions/manual',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        strategy_name:strategy, expiry_date:expiry,
+        n_lots:lots, entry_credit:credit, max_loss_pts:maxloss,
+        entry_spot:spot, entry_date:entryDate, notes:notes||null,
+      }),
+    });
+    const capRisk=(d.capital_at_risk_inr||0).toLocaleString('en-IN',{maximumFractionDigits:0});
+    status.innerHTML=`<span style="color:var(--green)">✓ Logged as position #${d.id} [${d.status}] — capital at risk ₹${capRisk} — profit target ${fmt(d.profit_target_pts,0)} pts, stop loss ${fmt(d.stop_loss_pts,0)} pts</span>`;
+    clearLogForm();
+    loadPositions();
+  }catch(ex){
+    status.innerHTML=`<span style="color:var(--red)">Error: ${ex.message}</span>`;
+  }finally{
+    btn.disabled=false; btn.textContent='+ Log This Trade';
+  }
+}
+
+async function loadPositions(){
+  try{
+    const d = await api('/api/positions');
+    const rows=(Array.isArray(d)?d:(d.positions||[])).filter(p=>p.status!=='closed');
+    if(!rows.length){el('pos-body').innerHTML='<tr><td colspan="12" class="empty">No open positions — log a trade above</td></tr>';return;}
+    const ls=_LOT_SIZE||65;
+    el('pos-body').innerHTML=rows.map(p=>{
+      const capRisk=p.max_loss_pts&&p.n_lots?(p.max_loss_pts*p.n_lots*ls).toLocaleString('en-IN',{maximumFractionDigits:0}):'—';
+      const statusColor=p.status==='open'?'green':p.status==='paper'?'accent':'muted';
+      const sn=(p.strategy||p.strategy_name||'—').replace('iron_','').replace('_',' ').toUpperCase();
+      return `<tr id="pos-row-${p.id}">
+        <td style="font-weight:600">${sn}</td>
+        <td style="color:var(--muted);font-size:11px">${p.entry_date||'—'}</td>
+        <td>${p.expiry||'—'}</td>
+        <td>${p.n_lots||'—'}</td>
+        <td style="color:var(--green)">${p.entry_credit!=null?fmt(p.entry_credit,1)+' pts':'—'}</td>
+        <td style="color:var(--red)">${p.max_loss_pts!=null?fmt(p.max_loss_pts,0)+' pts':'—'}</td>
+        <td style="color:var(--red)">₹${capRisk}</td>
+        <td style="color:var(--green);font-size:11px">${p.profit_target!=null?'≤'+fmt(p.profit_target,0)+' pts':'—'}</td>
+        <td style="color:var(--red);font-size:11px">${p.stop_loss!=null?'>'+fmt(p.stop_loss,0)+' pts loss':'—'}</td>
+        <td><span style="color:var(--${statusColor});font-weight:600">${p.status||'—'}</span></td>
+        <td style="color:var(--muted);font-size:11px;max-width:100px;overflow:hidden;text-overflow:ellipsis">${p.notes||''}</td>
+        <td style="white-space:nowrap">
+          <button class="btn" style="padding:2px 7px;font-size:11px;margin-right:4px;background:var(--accent)" onclick="toggleLivePanel(${p.id},${p.entry_credit||0},${p.max_loss_pts||0},${p.n_lots||1})" id="live-btn-${p.id}">Live ▼</button>
+          <button class="btn sec" style="padding:2px 7px;font-size:11px" onclick="showCloseModal(${p.id},${p.entry_credit||0},${p.max_loss_pts||0},${p.n_lots||1})">Close</button>
+        </td>
+      </tr>
+      <tr id="live-panel-row-${p.id}" style="display:none">
+        <td colspan="12" style="padding:0;border-top:1px solid var(--border)">
+          <div id="live-panel-${p.id}" style="padding:16px;background:rgba(0,0,0,.15)">
+            <span style="color:var(--muted);font-size:12px">Loading live analytics…</span>
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
+  }catch(e){console.error('positions',e);}
+}
+
+function stopLiveRefresh(){
+  if(_liveRefreshTimer){ clearInterval(_liveRefreshTimer); _liveRefreshTimer=null; }
+  _liveActivePosId=null;
+}
+
+async function toggleLivePanel(posId, entryCr, maxLoss, lots){
+  const panelRow=el(`live-panel-row-${posId}`);
+  const btn=el(`live-btn-${posId}`);
+  if(!panelRow) return;
+  const isOpen = panelRow.style.display !== 'none';
+  // Close any currently open panel
+  if(_liveActivePosId && _liveActivePosId !== posId){
+    const old=el(`live-panel-row-${_liveActivePosId}`);
+    const oldBtn=el(`live-btn-${_liveActivePosId}`);
+    if(old) old.style.display='none';
+    if(oldBtn){ oldBtn.textContent='Live ▼'; oldBtn.style.background='var(--accent)'; }
+  }
+  stopLiveRefresh();
+  if(isOpen){
+    panelRow.style.display='none';
+    if(btn){ btn.textContent='Live ▼'; btn.style.background='var(--accent)'; }
+    return;
+  }
+  panelRow.style.display='';
+  if(btn){ btn.textContent='Live ▲'; btn.style.background='var(--green)'; }
+  _liveActivePosId=posId;
+  await fetchAndRenderLive(posId, entryCr, maxLoss, lots);
+  _liveRefreshTimer=setInterval(()=>fetchAndRenderLive(posId, entryCr, maxLoss, lots), 60000);
+}
+
+async function fetchAndRenderLive(posId, entryCr, maxLoss, lots){
+  const panel=el(`live-panel-${posId}`);
+  if(!panel) return;
+  try{
+    const d=await api(`/api/positions/${posId}/live`);
+    renderLivePanel(panel, d, entryCr, maxLoss, lots);
+  }catch(e){
+    panel.innerHTML=`<span style="color:var(--red);font-size:12px">Error loading live data: ${e.message}</span>`;
+  }
+}
+
+function renderLivePanel(panel, d, entryCr, maxLoss, lots){
+  const ls=_LOT_SIZE||65;
+  const pnlInr=d.pnl_inr||0;
+  const pnlSign=pnlInr>=0?'+':'';
+  const pnlColor=pnlInr>=0?'var(--green)':'var(--red)';
+  const sig=d.recommendation||{signal:'—',color:'green',reason:'',factors:[],risk_score:null,pop:null};
+  const _colorMap={'red':'var(--red)','green':'var(--green)','orange':'var(--accent)','yellow':'#f59e0b','muted':'var(--muted)'};
+  const _bgMap={'red':'rgba(239,68,68,.12)','green':'rgba(34,197,94,.08)','orange':'rgba(245,158,11,.12)','yellow':'rgba(245,158,11,.10)','muted':'rgba(255,255,255,.04)'};
+  const sigRawColor = sig.signal==='EXIT' ? (pnlInr>=0?'green':'red') : (sig.color||'green');
+  const sigColor=_colorMap[sigRawColor]||'var(--green)';
+  const sigBg=_bgMap[sigRawColor]||'rgba(34,197,94,.08)';
+
+  const pctCap=Math.round((d.pct_captured||0)*100);
+  const pctStop=Math.round((d.pct_of_stop||0)*100);
+  const pctElap=Math.round((d.pct_elapsed||0)*100);
+  const dte=d.current_dte!=null?d.current_dte:null;
+  const dteTxt=dte!=null?`${dte} day${dte===1?'':'s'} left`:'—';
+  const markSrc=d.mark_source==='chain'
+    ? '<span style="color:var(--green)">live chain</span>'
+    : `<span style="color:var(--yellow)">BS (${d.mark_source||'est.'})</span>`;
+
+  // ── PoP gauge ───────────────────────────────────────────────────────────────
+  const popPct=d.pop!=null?Math.round(d.pop*100):null;
+  const popColor=popPct==null?'var(--muted)':popPct>=50?'var(--green)':popPct>=30?'var(--accent)':'var(--red)';
+  const popBar=popPct!=null?`
+    <div style="margin-top:10px">
+      <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px">
+        <span style="color:var(--muted)">Prob. of Profit at expiry</span>
+        <span style="color:${popColor};font-weight:600">${popPct}%</span>
+      </div>
+      <div style="background:rgba(255,255,255,.08);border-radius:4px;height:7px;overflow:hidden">
+        <div style="height:100%;width:${Math.min(popPct,100)}%;background:${popColor};border-radius:4px;transition:width .5s"></div>
+      </div>
+      <div style="font-size:10px;color:var(--muted);margin-top:2px">P(${fmt(d.be_lower||0,0)} ≤ NIFTY ≤ ${fmt(d.be_upper||0,0)}) at expiry · log-normal model</div>
+    </div>`:'';
+
+  // ── Gamma badge ─────────────────────────────────────────────────────────────
+  const gammaMap={'CRITICAL':'var(--red)','HIGH':'var(--accent)','MEDIUM':'#f59e0b','LOW':'var(--green)'};
+  const gammaLabel=d.gamma_level||'—';
+  const gammaColor=gammaMap[gammaLabel]||'var(--muted)';
+  const gammaBadge=`<span style="display:inline-block;background:rgba(0,0,0,.3);border:1px solid ${gammaColor};border-radius:4px;padding:1px 8px;font-size:11px;color:${gammaColor};font-weight:600;margin-left:6px">γ ${gammaLabel}</span>`;
+
+  // ── Risk score ───────────────────────────────────────────────────────────────
+  const rs=sig.risk_score;
+  const rsColor=rs==null?'var(--muted)':rs>=58?'var(--red)':rs>=32?'var(--accent)':'var(--green)';
+  const rsLabel=rs==null?'—':rs>=58?'EXIT zone':rs>=32?'WATCH zone':'HOLD zone';
+  const riskScoreBar=rs!=null?`
+    <div style="margin-top:8px">
+      <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:2px">
+        <span style="color:var(--muted)">Risk score</span>
+        <span style="color:${rsColor};font-weight:600">${Math.round(rs)}/100 · ${rsLabel}</span>
+      </div>
+      <div style="position:relative;background:rgba(255,255,255,.08);border-radius:4px;height:6px;overflow:hidden">
+        <div style="position:absolute;height:100%;width:33%;left:0;background:rgba(34,197,94,.25)"></div>
+        <div style="position:absolute;height:100%;width:23%;left:33%;background:rgba(245,158,11,.25)"></div>
+        <div style="position:absolute;height:100%;width:44%;left:56%;background:rgba(239,68,68,.25)"></div>
+        <div style="position:absolute;height:100%;width:3px;left:${Math.min(Math.round(rs),99)}%;background:${rsColor};border-radius:2px;transition:left .5s"></div>
+      </div>
+    </div>`:'';
+
+  // ── Risk factors list ────────────────────────────────────────────────────────
+  const factors=(sig.factors||[]);
+  const impactOrder={CRIT:0,HIGH:1,MED:2,LOW:3,POSITIVE:4};
+  const sortedFactors=[...factors].sort((a,b)=>(impactOrder[a.impact]??5)-(impactOrder[b.impact]??5));
+  const factorsHtml=sortedFactors.length?sortedFactors.map(f=>{
+    const fc=_colorMap[f.color]||'var(--muted)';
+    const impactDot=f.impact==='POSITIVE'?'↑':f.impact==='CRIT'?'⚠':f.impact==='HIGH'?'●':f.impact==='MED'?'◐':'○';
+    return `<div style="display:flex;justify-content:space-between;align-items:baseline;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.04)">
+      <span style="font-size:11px;color:${fc};font-weight:600">${impactDot} ${f.name}</span>
+      <span style="font-size:10px;color:var(--muted);text-align:right;max-width:55%;line-height:1.3">${f.desc}</span>
+    </div>`;
+  }).join(''):`<div style="font-size:11px;color:var(--muted)">No risk factors computed.</div>`;
+
+  const tgtInr=d.profit_at_target_inr!=null?fmtInr(d.profit_at_target_inr):'—';
+  const stopInr=d.loss_at_stop_inr!=null?fmtInr(d.loss_at_stop_inr):'—';
+  const tgtPts=d.profit_target_pts!=null?fmt(d.profit_target_pts,0)+' pts':'—';
+  const stopPts=d.stop_loss_pts!=null?fmt(d.stop_loss_pts,0)+' pts':'—';
+
+  const spotDiff=d.current_spot!=null&&d.entry_spot!=null?(d.current_spot-d.entry_spot):null;
+  const spotDiffStr=spotDiff!=null?`${spotDiff>=0?'+':''}${fmt(spotDiff,0)}`:'—';
+  const spotColor=spotDiff==null?'var(--muted)':Math.abs(spotDiff)<150?'var(--green)':'var(--accent)';
+  const closeCostInr=d.current_val_inr!=null?fmtInr(d.current_val_inr):'—';
+  const ts=d.data_ts?`${d.data_ts.slice(11,19)} IST · ${markSrc}`:'—';
+
+  const greekRow=(d.net_delta!=null)?`
+    <div style="display:flex;gap:14px;margin-top:8px;font-size:11px;flex-wrap:wrap">
+      <span style="color:var(--muted)">Δ <b style="color:#fff">${fmt(d.net_delta,3)}</b></span>
+      <span style="color:var(--muted)">Γ <b style="color:#fff">${fmt(d.net_gamma,5)}</b></span>
+      <span style="color:var(--muted)">ν <b style="color:#fff">${fmt(d.net_vega,1)}</b></span>
+      ${d.net_theta!=null?`<span style="color:var(--muted)">θ <b style="color:var(--green)">${fmt(d.net_theta,1)} pts/d</b></span>`:''}
+    </div>`:'<div style="font-size:10px;color:var(--muted);margin-top:6px">Greeks available after next scheduled mark</div>';
+
+  panel.innerHTML=`
+  <div style="display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:14px;align-items:start">
+
+    <!-- col 1: signal + P&L + PoP -->
+    <div>
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
+        <div style="display:inline-block;background:${sigBg};border:1px solid ${sigColor};border-radius:6px;padding:5px 14px">
+          <span style="font-size:17px;font-weight:700;color:${sigColor}">${sig.signal}</span>
+        </div>
+        ${gammaBadge}
+      </div>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:10px;line-height:1.5">${sig.reason}</div>
+      <div style="font-size:26px;font-weight:700;color:${pnlColor}">${pnlSign}${fmtInr(pnlInr)}</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:2px">${pnlSign}${fmt(d.mtm_pts,1)} pts &nbsp;·&nbsp; ${pctCap>=0?pctCap:pctCap}% of credit captured</div>
+      <div style="margin-top:6px;font-size:11px;color:var(--muted)">Cost to close: <b style="color:#fff">${closeCostInr}</b></div>
+      ${popBar}
+      ${greekRow}
+      <div style="margin-top:10px;font-size:10px;color:var(--muted)">⟳ auto-refresh 60s · ${ts}</div>
+    </div>
+
+    <!-- col 2: progress bars + thresholds + risk score -->
+    <div>
+      <div style="margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px">
+          <span style="color:var(--muted)">Credit captured</span>
+          <span style="color:var(--green)">${pctCap}% / 75% target</span>
+        </div>
+        <div style="background:rgba(255,255,255,.08);border-radius:4px;height:7px;overflow:hidden">
+          <div style="height:100%;width:${Math.min(Math.max(pctCap,0),100)}%;background:${pctCap>=75?'var(--green)':'var(--accent)'};border-radius:4px;transition:width .4s"></div>
+        </div>
+      </div>
+      <div style="margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px">
+          <span style="color:var(--muted)">Stop-loss consumed</span>
+          <span style="color:${pctStop>=70?'var(--red)':'var(--muted)'}">${pctStop}%</span>
+        </div>
+        <div style="background:rgba(255,255,255,.08);border-radius:4px;height:7px;overflow:hidden">
+          <div style="height:100%;width:${Math.min(pctStop,100)}%;background:${pctStop>=70?'var(--red)':'rgba(239,68,68,.4)'};border-radius:4px;transition:width .4s"></div>
+        </div>
+      </div>
+      <div style="margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px">
+          <span style="color:var(--muted)">Time elapsed</span>
+          <span>${pctElap}% · ${dteTxt}</span>
+        </div>
+        <div style="background:rgba(255,255,255,.08);border-radius:4px;height:5px;overflow:hidden">
+          <div style="height:100%;width:${Math.min(pctElap,100)}%;background:rgba(148,163,184,.4);border-radius:4px;transition:width .4s"></div>
+        </div>
+      </div>
+      ${riskScoreBar}
+      <div style="margin-top:12px;font-size:11px;line-height:2.0">
+        <div><span style="color:var(--muted)">Profit target: </span><b style="color:var(--green)">${tgtInr}</b> <span style="color:var(--muted)">(${tgtPts})</span></div>
+        <div><span style="color:var(--muted)">Stop loss: </span><b style="color:var(--red)">${stopInr}</b> <span style="color:var(--muted)">(${stopPts} loss)</span></div>
+        <div><span style="color:var(--muted)">Breakevens: </span><b>${d.be_lower!=null?fmt(d.be_lower,0):'—'} / ${d.be_upper!=null?fmt(d.be_upper,0):'—'}</b></div>
+      </div>
+      <div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <button class="btn" style="background:var(--red);font-size:11px;padding:4px 12px" onclick="stopLiveRefresh();showCloseModal(${d.position_id},${d.entry_credit||entryCr||0},${d.max_loss_pts||maxLoss||0},${d.n_lots||lots||1})">Close Position</button>
+        <span style="font-size:10px;color:var(--muted)">Entry cr: <input type="number" id="fix-cr-${d.position_id}" value="${d.entry_credit||entryCr||0}" step="0.5" style="width:60px;background:var(--surface);border:1px solid var(--border);color:#fff;border-radius:3px;padding:1px 4px;font-size:10px"/> pts
+          <button class="btn sec" style="padding:1px 7px;font-size:10px" onclick="fixEntryCr(${d.position_id})">Fix</button>
+        </span>
+      </div>
+    </div>
+
+    <!-- col 3: risk factors + market context -->
+    <div>
+      <div style="font-size:11px;font-weight:600;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.05em">Risk Factors</div>
+      <div style="margin-bottom:12px">${factorsHtml}</div>
+      <div style="font-size:11px;font-weight:600;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.05em;margin-top:8px">Market</div>
+      <div style="font-size:11px;line-height:2.0">
+        <div><span style="color:var(--muted)">Spot: </span><b>${d.current_spot!=null?fmt(d.current_spot,0):'—'}</b> <span style="color:${spotColor};">(${spotDiffStr} vs entry)</span></div>
+        <div><span style="color:var(--muted)">VIX: </span><b>${d.current_vix!=null?fmt(d.current_vix,1)+'%':'—'}</b>
+          ${d.current_vix&&d.rv_20?`<span style="color:var(--muted)"> · RV </span><b>${fmt(d.rv_20,1)}%</b>`:''}
+        </div>
+        <div><span style="color:var(--muted)">VRP: </span><b style="color:${(d.vrp_pts||0)>0?'var(--green)':'var(--red)'}">${d.vrp_pts!=null?(d.vrp_pts>=0?'+':'')+fmt(d.vrp_pts,1)+' vp':'—'}</b></div>
+        <div><span style="color:var(--muted)">Regime: </span><b>${d.regime||'—'}</b></div>
+      </div>
+    </div>
+
+  </div>`;
+}
+
+async function fixEntryCr(posId){
+  const inp=el(`fix-cr-${posId}`);
+  if(!inp) return;
+  const val=parseFloat(inp.value);
+  if(!val||val<=0) return;
+  try{
+    await api(`/api/positions/${posId}`,{
+      method:'PATCH',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({entry_credit:val}),
+    });
+    // Re-fetch live data immediately with corrected credit
+    fetchAndRenderLive(posId, val, null, null);
+  }catch(e){alert('Update failed: '+e.message);}
+}
+
+function showCloseModal(posId, entryCr, maxLoss, lots){
+  _closingPosId=posId;
+  el('close-pos-id').textContent=`#${posId}`;
+  el('close-debit').value='0';
+  el('close-spot').value='';
+  el('close-date').value=_todayISO();
+  el('close-reason').value='expiry';
+  el('close-status').innerHTML='';
+  _updateClosePnl(entryCr, maxLoss, lots);
+  el('close-debit').oninput=()=>_updateClosePnl(entryCr,maxLoss,lots);
+  const m=el('close-modal'); m.style.display='flex';
+}
+function hideCloseModal(){ el('close-modal').style.display='none'; _closingPosId=null; }
+function _updateClosePnl(cr,ml,lots){
+  const debit=parseFloat(el('close-debit').value)||0;
+  const gross=(cr-debit)*lots*65;
+  const ls=lots*65;
+  el('close-pnl-preview').innerHTML=`Gross P&L: <b style="color:var(--${gross>=0?'green':'red'})">${gross>=0?'+':''}₹${Math.abs(gross).toLocaleString('en-IN',{maximumFractionDigits:0})}</b> &nbsp;(${(cr-debit).toFixed(1)} pts × ${ls} qty)`;
+}
+async function submitClose(){
+  if(!_closingPosId) return;
+  const btn=el('close-submit-btn'), status=el('close-status');
+  const debit=parseFloat(el('close-debit').value)||0;
+  const spot=parseFloat(el('close-spot').value)||null;
+  const reason=el('close-reason').value;
+  const dateVal=el('close-date').value;
+  btn.disabled=true; btn.textContent='Closing…';
+  try{
+    // Need entry_credit to compute realized_pnl — fetch the position
+    const pos=await api(`/api/positions/${_closingPosId}`);
+    const cr=pos.entry_credit||0;
+    const lots=pos.n_lots||1;
+    const ls=65;
+    const grossPts=cr-debit;
+    const grossInr=grossPts*lots*ls;
+    await api(`/api/positions/${_closingPosId}`,{
+      method:'PATCH',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        status:'closed',
+        closed_ist:dateVal?dateVal+'T15:30:00+05:30':new Date().toISOString(),
+        exit_debit:debit,
+        exit_spot:spot,
+        exit_reason:reason,
+        realized_pnl:grossInr,
+        net_pnl:grossInr,
+      }),
+    });
+    status.innerHTML=`<span style="color:var(--green)">✓ Closed — gross P&L ${grossPts>=0?'+':''}${grossPts.toFixed(1)} pts</span>`;
+    setTimeout(()=>{ hideCloseModal(); loadPositions(); loadJournal(); }, 1200);
+  }catch(ex){
+    status.innerHTML=`<span style="color:var(--red)">Error: ${ex.message}</span>`;
+  }finally{ btn.disabled=false; btn.textContent='✓ Confirm Close'; }
+}
+
+async function loadJournal(){
+  try{
+    const d = await api('/api/positions');
+    const rows=(Array.isArray(d)?d:(d.positions||d||[])).filter(p=>p.status==='closed');
+    if(!rows.length){el('journal-body').innerHTML='<tr><td colspan="9" class="empty">No closed trades yet</td></tr>';return;}
+    el('journal-body').innerHTML=rows.slice().reverse().map(t=>{
+      const netPnl=t.net_pnl||t.realized_pnl;
+      const grossPts=t.entry_credit!=null&&t.exit_debit!=null?(t.entry_credit-t.exit_debit):null;
+      const sn=(t.strategy||t.strategy_name||'—').replace('iron_','').replace('_',' ').toUpperCase();
+      return `<tr>
+        <td style="color:var(--muted);font-size:11px">${t.entry_date||(t.opened_ist||'').slice(0,10)||'—'}</td>
+        <td>${t.expiry||'—'}</td>
+        <td style="font-weight:600">${sn}</td>
+        <td>${t.n_lots||'—'}</td>
+        <td style="color:var(--green)">${t.entry_credit!=null?fmt(t.entry_credit,1)+' pts':'—'}</td>
+        <td style="color:var(--${(t.exit_debit||0)>0?'red':'muted'})">${t.exit_debit!=null?fmt(t.exit_debit,1)+' pts':'0 (expired)'}</td>
+        <td style="color:var(--${(grossPts||0)>=0?'green':'red'})">${grossPts!=null?(grossPts>=0?'+':'')+fmt(grossPts,1)+' pts':'—'}</td>
+        <td style="color:var(--${(netPnl||0)>=0?'green':'red'})">${netPnl!=null?(netPnl>=0?'+':'')+fmtInr(netPnl):'—'}</td>
+        <td style="font-size:11px;color:var(--muted)">${t.exit_reason||'—'}</td>
+      </tr>`;
+    }).join('');
+  }catch(e){console.error('journal',e);}
+}
+
+// ── backtest ───────────────────────────────────────
+async function runBacktest(){
+  const btn=el('bt-run-btn'), status=el('bt-status');
+  btn.disabled=true; btn.textContent='Running…';
+  status.innerHTML='<span class="spin"></span> Computing monthly cycles…';
+  // Collect selected strategies from multi-select
+  const stratSel=el('bt-strategies');
+  const strategies=Array.from(stratSel.selectedOptions).map(o=>o.value);
+  const body={
+    capital:parseFloat(el('bt-capital').value)||5000000,
+    risk_per_trade:parseFloat(el('bt-risk').value)||0.1,
+    wing_frac:parseFloat(el('bt-wing').value)||0.06,
+    assumed_vix:parseFloat(el('bt-vix').value)/100||0.167,
+    strategies:strategies.length?strategies:['iron_fly','iron_condor'],
+    apply_gates:el('bt-gates').value==='true',
+    simulate_exits:el('bt-exits').value==='true',
+    profit_target_frac:parseFloat(el('bt-pt').value)||0.25,
+  };
+  const s=el('bt-start').value.trim(), e2=el('bt-end').value.trim();
+  if(s) body.start_date=s;
+  if(e2) body.end_date=e2;
+  try{
+    const d=await api('/api/backtest/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(d.status==='no_data'){status.innerHTML='<span style="color:var(--yellow)">No OHLC data. Fetch data first via ⚙ Seed Data or EOD job.</span>';return;}
+    const m=d.metrics||{};
+    setText('bt-n', m.n_trades||0);
+    setText('bt-wr', m.win_rate!=null?fmt(m.win_rate*100,1)+'%':'—');
+    const pnlEl=el('bt-pnl'); pnlEl.textContent=fmtInr(m.total_pnl_inr); pnlEl.className='sv '+(m.total_pnl_inr>=0?'g':'r');
+    setText('bt-ann', m.annualized_return_pct!=null?(sign(m.annualized_return_pct)+fmt(m.annualized_return_pct,1)+'%'):'—');
+    setText('bt-dd', m.max_drawdown_pct!=null?fmt(m.max_drawdown_pct,1)+'%':'—');
+    setText('bt-sharpe', m.sharpe_ratio!=null?fmt(m.sharpe_ratio,2):'—');
+    const bestEl=el('bt-best'); bestEl.textContent=m.best_trade_pts!=null?sign(m.best_trade_pts)+fmt(m.best_trade_pts,0)+' pts':'—';
+    const worstEl=el('bt-worst'); worstEl.textContent=m.worst_trade_pts!=null?sign(m.worst_trade_pts)+fmt(m.worst_trade_pts,0)+' pts':'—';
+    // Show all trades; style skipped ones dimly
+    const _skips=new Set(['skip_budget','skip_no_data','skip_gates']);
+    const trades=(d.trades||[]);
+    const regimeColors={R1:'var(--green)',R2:'var(--yellow)',R3:'var(--orange)',R4:'var(--red)',R5:'#ff6b6b',R6:'#c084fc',R7:'var(--muted)',R8:'var(--accent)'};
+    const stratColors={'iron_fly':'var(--green)','iron_condor':'var(--accent)','iron_fly_narrow':'#86efac','iron_condor_tight':'#93c5fd'};
+    const exitLabels={'expiry':'EXPIRY','profit_target':'✓ PROFIT TGT','stop_loss':'✗ STOP LOSS','time_weighted':'⏱ TIME-WT','skip_budget':'SKIP (budget)','skip_gates':'SKIP (gates)','skip_no_data':'SKIP (data)'};
+    const exitColors={'expiry':'var(--muted)','profit_target':'var(--green)','stop_loss':'var(--red)','time_weighted':'var(--yellow)','skip_budget':'var(--muted)','skip_gates':'var(--muted)','skip_no_data':'var(--muted)'};
+    el('bt-trades').innerHTML=trades.length?trades.map(t=>{
+      const isSkip=_skips.has(t.exit_type);
+      const rc=regimeColors[t.regime]||'var(--muted)';
+      const sc=stratColors[t.strategy_name]||'var(--accent)';
+      const ec=exitColors[t.exit_type]||'var(--muted)';
+      const el_=exitLabels[t.exit_type]||t.exit_type;
+      const sn=(t.strategy_name||'iron_fly').replace('iron_','').replace('_',' ').toUpperCase();
+      const rowStyle=isSkip?'opacity:0.45':'';
+      return `<tr style="${rowStyle}">
+        <td>${t.entry_date}</td><td>${t.expiry_date}</td>
+        <td><span style="color:${sc};font-weight:700;font-size:11px">${sn}</span></td>
+        <td><span style="color:${rc};font-weight:700">${t.regime||'—'}</span></td>
+        <td style="color:var(--muted);font-size:10px">${t.sigma_source||'—'}</td>
+        <td>${fmt(t.spot_entry,0)}</td><td>${fmt(t.K,0)}</td><td>${fmt(t.Ku,0)}</td><td>${fmt(t.Kd,0)}</td>
+        <td>${t.dte_cal||'—'}</td><td>${t.credit_pts?fmt(t.credit_pts,1):'—'}</td>
+        <td style="color:var(--red)">${t.max_loss_pts?fmt(t.max_loss_pts,1):'—'}</td>
+        <td>${isSkip?'—':t.n_lots}</td>
+        <td style="color:var(--${(t.gross_pnl_pts||0)>=0?'green':'red'})">${isSkip?'—':sign(t.gross_pnl_pts)+fmt(t.gross_pnl_pts,0)}</td>
+        <td style="color:var(--${(t.net_pnl_inr||0)>=0?'green':'red'})">${isSkip?'—':sign(t.net_pnl_inr)+fmtInr(t.net_pnl_inr)}</td>
+        <td style="color:var(--${(t.cum_pnl_inr||0)>=0?'green':'red'})">${isSkip?'—':sign(t.cum_pnl_inr)+fmtInr(t.cum_pnl_inr)}</td>
+        <td style="color:${ec};font-size:11px;font-weight:600">${el_}</td>
+      </tr>`;
+    }).join(''):'<tr><td colspan="17" class="empty">No trades</td></tr>';
+    const execCount=(d.trades||[]).filter(t=>!_skips.has(t.exit_type)).length;
+    const skipCount=(d.trades||[]).length-execCount;
+    status.innerHTML=`<span style="color:var(--green)">✓ Done — run ID ${d.run_id} · ${execCount} executed · ${skipCount} skipped (gates/budget)</span>`;
+  }catch(ex){status.innerHTML=`<span style="color:var(--red)">Error: ${ex.message}</span>`;}
+  finally{btn.disabled=false; btn.textContent='▶ Run Backtest';}
+}
+
+// ── risk + killswitch ──────────────────────────────
+
+function _recomputePortfolioDisplay(capitalAtRiskInr){
+  // Uses current _CAPITAL and _RISK_BUDGET_PCT globals
+  const budget   = _CAPITAL * _RISK_BUDGET_PCT / 100;
+  const used     = capitalAtRiskInr || 0;
+  const usedPct  = _CAPITAL > 0 ? (used / _CAPITAL * 100) : 0;
+  const budgetPct= _CAPITAL > 0 ? (used / budget * 100)   : 0;
+  const remaining= Math.max(0, budget - used);
+  const overBudget = used > budget;
+
+  setText('r-budget',  fmtInr(budget)+` (${fmt(_RISK_BUDGET_PCT,1)}% of ₹${(_CAPITAL/1e5).toFixed(1)}L)`);
+  setText('r-atrisk',  fmtInr(used));
+  const pctEl=el('r-pct');
+  if(pctEl){ pctEl.textContent=fmt(budgetPct,1)+'%'; pctEl.className='v '+(overBudget?'r':'g'); }
+  setText('r-remain',  fmtInr(remaining));
+  setBar('r-bar', Math.min(budgetPct, 200)); // allow bar to fill >100% if over budget
+  const barVal=el('r-bar-val'); if(barVal) barVal.textContent=fmt(budgetPct,1)+'%';
+  el('r-over-budget').style.display=overBudget?'flex':'none';
+}
+
+async function loadPortfolio(){
+  try{
+    const d=await api('/api/killswitch/portfolio');
+    // Lot size always comes from backend (NSE regulatory, not user-editable)
+    if(d.lot_size) _LOT_SIZE = d.lot_size;
+    const lsEl=el('r-lotsize-display');
+    if(lsEl) lsEl.innerHTML=`${_LOT_SIZE} <span style="font-size:10px">(from config)</span>`;
+
+    // Only use backend capital/risk if user hasn't set their own values
+    const hasLocalCapital  = localStorage.getItem('irondesk_capital')   !== null;
+    const hasLocalRiskPct  = localStorage.getItem('irondesk_risk_pct')  !== null;
+    if(!hasLocalCapital)  _CAPITAL         = d.capital         || _CAPITAL;
+    if(!hasLocalRiskPct)  _RISK_BUDGET_PCT = d.risk_budget_pct || _RISK_BUDGET_PCT;
+
+    // Populate inputs (only if empty / first load)
+    const capInp=el('inp-capital'), riskInp=el('inp-risk-pct');
+    if(capInp  && !capInp.value)  capInp.value  = _CAPITAL;
+    if(riskInp && !riskInp.value) riskInp.value = _RISK_BUDGET_PCT;
+
+    setText('r-npos', d.open_positions||0);
+    _recomputePortfolioDisplay(d.capital_at_risk_inr);
+  }catch(e){console.error('portfolio',e);}
+}
+
+function applyRiskSettings(){
+  const capVal  = parseFloat(el('inp-capital').value);
+  const riskVal = parseFloat(el('inp-risk-pct').value);
+  const status  = el('r-settings-status');
+
+  if(!capVal || capVal <= 0){ status.innerHTML='<span style="color:var(--red)">Capital must be > 0</span>'; return; }
+  if(!riskVal || riskVal <= 0){ status.innerHTML='<span style="color:var(--red)">Risk % must be > 0</span>'; return; }
+
+  _CAPITAL         = capVal;
+  _RISK_BUDGET_PCT = riskVal;
+  localStorage.setItem('irondesk_capital',  _CAPITAL);
+  localStorage.setItem('irondesk_risk_pct', _RISK_BUDGET_PCT);
+
+  // Re-render everywhere that uses these globals
+  _recomputePortfolioDisplay(null); // we don't have fresh live data — re-fetch
+  renderDashboardTicket();
+  if(el('page-ticket').classList.contains('active')) renderFullTicket();
+
+  const budget = _CAPITAL * _RISK_BUDGET_PCT / 100;
+  status.innerHTML=`<span style="color:var(--green)">✓ Applied — budget ${fmtInr(budget)} (${fmt(_RISK_BUDGET_PCT,1)}% of ${fmtInr(_CAPITAL)})</span>`;
+
+  // Reload live portfolio numbers with new settings applied
+  loadPortfolio();
+}
+
+async function loadKS(){
+  try{
+    const d=await api('/api/killswitch');
+    ksState=d;
+    const active=d.active;
+    setText('ks-status', active?'🔴 ACTIVE':'🟢 Inactive');
+    setText('ks-reason', d.reason||'—');
+    setText('ks-triggered', d.triggered_ist?d.triggered_ist.slice(0,19).replace('T',' '):'—');
+    setText('ks-reset', d.reset_ist?d.reset_ist.slice(0,19).replace('T',' '):'—');
+    el('ks-activate-section').style.display=active?'none':'block';
+    el('ks-reset-section').style.display=active?'block':'none';
+    // KS config
+    const cfg=await api('/api/health');
+  }catch(e){console.error('ks',e);}
+  // load config from settings via a separate call if available
+  try{
+    // Use /api/health to infer config (killswitch fields surfaced there)
+    // For now show static defaults from config.toml
+    setText('ksc-dd','8% drawdown');
+    setText('ksc-streak','3 consecutive losses');
+    setText('ksc-daily','4% daily loss');
+    setText('ksc-stale','15 minutes');
+    setText('ksc-ivsolver','10% fail rate');
+    setText('ksc-weekend','0.8× weight max');
+  }catch(e){}
+}
+
+async function activateKS(){
+  const reason=el('ks-act-reason').value||'Manual activation';
+  if(!confirm(`Activate killswitch? This will block all recommendations.\n\nReason: ${reason}`)) return;
+  try{
+    await api('/api/killswitch/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason})});
+    await loadKS(); await loadHealth();
+  }catch(ex){alert('Error: '+ex.message);}
+}
+
+async function resetKS(){
+  const conf=el('ks-confirm-str').value.trim();
+  try{
+    const r=await api('/api/killswitch/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmation:conf})});
+    if(r.status==='reset'){ await loadKS(); await loadHealth(); }
+    else alert(r.message||'Reset failed');
+  }catch(ex){alert('Error: '+(ex.message||'Confirmation string mismatch'));}
+}
+
+// ── refresh all ────────────────────────────────────
+async function runSeed(){
+  const btn=el('seed-btn');
+  btn.disabled=true; btn.textContent='⏳ Seeding…';
+  try{
+    const d=await api('/api/admin/seed',{method:'POST'});
+    btn.textContent=`✓ ${d.ohlc_total} OHLC, ${d.feature_snapshots_total} feat`;
+    await refreshAll();
+    setTimeout(()=>{ btn.textContent='⚙ Seed Data'; btn.disabled=false; }, 4000);
+  }catch(ex){
+    btn.textContent='✗ Seed failed';
+    setTimeout(()=>{ btn.textContent='⚙ Seed Data'; btn.disabled=false; }, 3000);
+  }
+}
+
+async function refreshAll(){
+  el('dot').className='dot stale';
+  await Promise.all([loadHealth(), loadChain(), loadFeatures(), loadPortfolio(), loadStrategyScore(), loadPositions()]);
+  renderFullTicket();
+}
+
+// ── init ───────────────────────────────────────────
+refreshAll();
+setInterval(refreshAll, 5*60*1000);
+// Spot/VIX refresh — every 30 s, independent of the full chain refresh
+// so the displayed spot stays current even when chain snapshots are stale.
+setInterval(loadLiveSpot, 30*1000);
+window.addEventListener('resize', ()=>{ if(chainSnap) renderPayoff(); });
+</script>
+</body>
+</html>

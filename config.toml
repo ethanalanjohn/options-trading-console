@@ -1,0 +1,115 @@
+[broker]
+primary = "nse_scrape"           # "dhan" | "upstox" | "nse_scrape"
+dhan_access_token = ""
+dhan_client_id = ""
+upstox_access_token = ""
+nifty_security_id = "13"         # Dhan internal ID for NIFTY 50
+
+[symbols]
+symbol = "NIFTY"
+
+[schedule]
+timezone = "Asia/Kolkata"
+# Regular snapshots (HH:MM, IST)
+regular_times = [
+    "09:20","09:35","10:05","10:35","11:05","11:35",
+    "12:05","12:35","13:05","13:35","14:05","14:35",
+    "15:05","15:15","15:25"
+]
+# On expiry Tuesday, add every-10-min from 13:00 to 14:50
+expiry_extra_start = "13:00"
+expiry_extra_end   = "14:50"
+expiry_extra_interval_min = 10
+eod_time   = "16:00"            # daily EOD: bhavcopy + feature recompute
+weekly_refit_time = "10:00"     # Sunday: WEEKEND_WEIGHT refit
+
+[quant]
+r = 0.065
+q = 0.013
+weekend_weight = 0.45           # calibrated; refit monthly (see calibration table)
+smile_model = "spline"          # "spline" | "svi"
+solver_iv_lo = 0.01
+solver_iv_hi = 3.0
+max_spread_pct_atm  = 0.06
+max_spread_pct_wing = 0.12
+min_option_price = 0.5
+
+[features]
+iv_rank_window  = 252
+rv_window       = 20
+ema_short       = 20
+ema_long        = 50
+adx_period      = 14
+
+[regimes]
+r1_iv_percentile_min  = 55
+r1_vrp_min            = 1.5
+r1_range_score_min    = 0.6
+r1_adx_max            = 20
+r1_ts_slope_max       = 0.02
+r2_iv_percentile_max  = 30
+r2_vrp_max            = 0.5
+r2_range_score_min    = 0.6
+r5_iv_chg_1d_min      = 12.0
+r5_ts_slope_min       = 0.05
+r5_rr_25_z_min        = 1.5
+r6_event_flag_min     = 0.5
+
+[risk]
+capital                    = 500000
+lot_size                   = 65        # NSE NIFTY lot size effective Jan 2026
+risk_per_trade             = 0.02
+vega_budget_per_lakh       = -1200.0
+delta_limit_per_lakh       = 0.5
+margin_utilization_max     = 0.60
+max_concurrent_positions   = 3
+kelly_min_trades           = 30
+
+[exits]
+iron_fly_target_frac          = 0.50
+iron_condor_target_frac_short = 0.50
+iron_condor_target_frac_long  = 0.40
+credit_spread_target_frac     = 0.50
+debit_spread_target_frac      = 0.65
+time_weighted_profit_min      = 0.60
+time_weighted_time_max        = 0.50
+remaining_value_floor         = 0.25
+loss_multiple_fly             = 2.0
+loss_multiple_spread          = 1.5
+time_stop_hour                = 14
+time_stop_minute              = 45
+
+[costs]
+brokerage_per_order    = 20.0
+stt_rate               = 0.001
+stt_exercise_rate      = 0.00125
+exchange_txn_rate      = 0.0003503
+sebi_fee_per_crore     = 10.0
+gst_rate               = 0.18
+stamp_duty_rate        = 0.00003
+
+[liquidity]
+atm_oi_min          = 100000
+wing_oi_min         = 25000
+atm_volume_min      = 10000
+wing_volume_min     = 2000
+atm_spread_max_pct  = 0.04
+wing_spread_max_pct = 0.10
+wing_spread_max_abs = 3.0
+atm_depth_min_lots  = 5
+wing_depth_min_lots = 3
+
+[killswitch]
+drawdown_trigger_pct         = 8.0
+loss_streak_n                = 3
+daily_loss_pct               = 4.0
+data_staleness_min           = 15
+model_disagreement_threshold = 0.20
+weekend_weight_max           = 0.8
+iv_solver_fail_rate_max      = 0.10
+confirmation_string          = "I understand the risks and confirm reset"
+
+[ui]
+paper_mode     = true
+port_api       = 8420
+port_frontend  = 5173
