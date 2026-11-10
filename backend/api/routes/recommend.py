@@ -62,7 +62,10 @@ def get_recommendation(
 
     # Realized vol, trend and ADX all come from daily bars; refuse to rank
     # short-vol trades on a VRP computed from out-of-date history.
-    ds = data_status(db, symbol, cfg.killswitch.data_staleness_min)
+    # Chain freshness is measured on this contract's snapshot, the same row
+    # `data_age` describes, so the trade layer and the explicit staleness
+    # gate below never disagree about which chain is being judged.
+    ds = data_status(db, symbol, cfg.killswitch.data_staleness_min, snap=snap)
     if ds["ohlc_blocking"]:
         return {
             "status":       "stale_inputs",
@@ -72,6 +75,12 @@ def get_recommendation(
             "snap_ts":      snap.ts_ist,
             "expiry":       snap.expiry,
             "data_age_min": round(data_age, 1),
+            "decision": {
+                "final": "NO_TRADE", "tradeable": False, "structure": None,
+                "considered": [], "reasons_for": [],
+                "reasons_against": [f"data: {ds['blocked_reason']}"],
+                "execution": "PAPER_ONLY",
+            },
             "top":          None,
             "ranked":       [],
         }
@@ -85,10 +94,18 @@ def get_recommendation(
     ks = db.query(KillswitchState).order_by(KillswitchState.id.desc()).first()
     killswitch_active = bool(ks and ks.active)
 
+    # The portfolio layer needs the live book: open/paper positions (expired
+    # ones excluded from capital at risk) and the kill switch.
+    from backend.api.routes.killswitch import _portfolio_summary
+    portfolio = _portfolio_summary(db, cfg.risk.lot_size)
+    portfolio["killswitch_active"] = killswitch_active
+
     rec = build_recommendation(
         snap, rows, features, cfg,
         killswitch_active=killswitch_active,
         data_age_minutes=data_age,
+        data_status=ds,
+        portfolio=portfolio,
     )
 
     return {
@@ -103,6 +120,9 @@ def get_recommendation(
         "vrp":               rec.vrp,
         "regime":            rec.regime,
         "regime_confidence": rec.regime_confidence,
+        # GREEN / AMBER (top's eligibility) or the NO_TRADE aggregate with
+        # the reasons of the best three by rank.
+        "decision":          rec.decision,
         "top":               rec.top,
         "ranked":            rec.ranked,
     }

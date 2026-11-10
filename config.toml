@@ -55,6 +55,18 @@ r5_ts_slope_min       = 0.05
 r5_rr_25_z_min        = 1.5
 r6_event_flag_min     = 0.5
 
+[eligibility]
+# Market-suitability + portfolio thresholds for quant/eligibility.py.
+# Short-gamma structures (fly, condor, credit spreads) by regime label:
+short_gamma_red_regimes       = ["R4", "R5", "R6"]
+short_gamma_amber_regimes     = ["R3", "R7", "R8"]
+short_gamma_green_regimes     = ["R1", "R2"]
+short_gamma_vrp_min_vol_pts   = 0.0     # IV−RV spread must be strictly above this (vol pts)
+regime_confidence_amber_below = 0.5
+directional_amber_regimes     = ["R7"]
+long_gamma_vrp_rich_vol_pts   = 2.0     # buying vol this far above realised is RED
+# portfolio_budget_frac = 0.06          # default: risk_per_trade × max_concurrent_positions
+
 [risk]
 capital                    = 500000
 lot_size                   = 65        # NSE NIFTY lot size effective Jan 2026

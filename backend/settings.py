@@ -75,6 +75,27 @@ class RegimesSettings(BaseModel):
     r6_event_flag_min: float = 0.5
 
 
+class EligibilitySettings(BaseModel):
+    """Thresholds for quant/eligibility.py (market suitability + portfolio layers).
+
+    Regime lists are matched against the stored regime label (R1–R8).  VRP
+    thresholds are in vol points (the stored `vrp` column ×100).
+    """
+    # short-gamma / short-vega structures (iron fly, iron condor, credit spreads)
+    short_gamma_red_regimes: list[str] = Field(default_factory=lambda: ["R4", "R5", "R6"])
+    short_gamma_amber_regimes: list[str] = Field(default_factory=lambda: ["R3", "R7", "R8"])
+    short_gamma_green_regimes: list[str] = Field(default_factory=lambda: ["R1", "R2"])
+    short_gamma_vrp_min_vol_pts: float = 0.0        # VRP must be strictly above this
+    regime_confidence_amber_below: float = 0.5      # AMBER when the classifier is unsure
+    # directional structures (credit/debit verticals)
+    directional_amber_regimes: list[str] = Field(default_factory=lambda: ["R7"])
+    # long-gamma structures (straddles/strangles bought)
+    long_gamma_vrp_rich_vol_pts: float = 2.0        # RED when paying this much over realised
+    # portfolio layer: total open capital-at-risk allowed, as a fraction of
+    # capital.  None → risk_per_trade × max_concurrent_positions.
+    portfolio_budget_frac: Optional[float] = None
+
+
 class RiskSettings(BaseModel):
     capital: float = 500_000.0
     lot_size: int = 65
@@ -147,6 +168,7 @@ class Settings(BaseModel):
     quant: QuantSettings = Field(default_factory=QuantSettings)
     features: FeaturesSettings = Field(default_factory=FeaturesSettings)
     regimes: RegimesSettings = Field(default_factory=RegimesSettings)
+    eligibility: EligibilitySettings = Field(default_factory=EligibilitySettings)
     risk: RiskSettings = Field(default_factory=RiskSettings)
     exits: ExitsSettings = Field(default_factory=ExitsSettings)
     costs: CostsSettings = Field(default_factory=CostsSettings)

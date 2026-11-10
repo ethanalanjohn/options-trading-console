@@ -32,6 +32,8 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
+from .definitions import to_vol_points
+
 log = logging.getLogger(__name__)
 
 
@@ -140,7 +142,7 @@ def _pricing_state(f: dict) -> dict[str, float]:
     When percentile/rank are None (common early in the session), VRP alone
     drives the classification.
     """
-    vrp_vp  = _get(f, 'vrp',           0.0) * 100.0   # decimal → vol points
+    vrp_vp  = to_vol_points(_get(f, 'vrp', 0.0))        # canonical decimal → vol points
     iv_pct  = _get(f, 'iv_percentile', 50.0)            # 0–100; 50 = neutral
     iv_rank = _get(f, 'iv_rank',       50.0)            # 0–100; 50 = neutral
 

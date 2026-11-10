@@ -230,6 +230,29 @@ def _load_past_features_df(session, snap: SnapModel, lookback_days: int = 600) -
     ])
 
 
+def iv_change_1d_pct(iv_atm: Optional[float], past_df: pd.DataFrame,
+                     data_date: str) -> Optional[float]:
+    """% change of ATM IV vs the previous session's close in the same tenor
+    series (the last row of `past_df`).  None when there is no prior close,
+    or when it is more than 5 calendar days back.
+
+    The only definition of this input: the pipeline uses it when it stores
+    the regime and /api/features/regime uses it when it re-classifies.
+    """
+    if iv_atm is None or past_df is None or past_df.empty:
+        return None
+    last = past_df.iloc[-1]
+    try:
+        gap = (dt.date.fromisoformat(str(data_date)[:10])
+               - dt.date.fromisoformat(str(last["date"]))).days
+    except (TypeError, ValueError):
+        return None
+    prev = last.get("iv_atm")
+    if gap <= 5 and prev is not None and not pd.isna(prev) and float(prev) > 1e-10:
+        return (float(iv_atm) / float(prev) - 1.0) * 100.0
+    return None
+
+
 def _compute_and_persist_features(
     snapshot_id: int,
     snap: SnapModel,
@@ -265,17 +288,7 @@ def _compute_and_persist_features(
         log.error("Feature computation failed for snap=%d: %s", snapshot_id, exc)
         return
 
-    # iv_chg_1d: % change vs the previous session's closing ATM IV (same tenor
-    # series).  Left unset if that close is more than 5 days back.
-    iv_chg_1d = None
-    if feats.get("iv_atm") is not None and not past_df.empty:
-        last = past_df.iloc[-1]
-        try:
-            gap = (dt.date.fromisoformat(str(snap.ts_ist)[:10]) - dt.date.fromisoformat(last["date"])).days
-        except ValueError:
-            gap = 99
-        if gap <= 5 and last["iv_atm"] is not None and last["iv_atm"] > 1e-10:
-            iv_chg_1d = (feats["iv_atm"] / last["iv_atm"] - 1.0) * 100.0
+    iv_chg_1d = iv_change_1d_pct(feats.get("iv_atm"), past_df, str(snap.ts_ist)[:10])
 
     if regimes_cfg is not None:
         regime, confidence, _dist = classify_regime(feats, regimes_cfg, iv_chg_1d=iv_chg_1d)

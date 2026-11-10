@@ -1,15 +1,23 @@
 """
-quant/recommender.py — apply hard gates, score, rank, and emit a Recommendation.
+quant/recommender.py — score, rank, then decide eligibility, and emit a Recommendation.
 
 Entry point: build_recommendation(snap, rows, features, cfg, ...)
+
+Ranking and permission are separate questions.  The composite score orders
+the candidates; quant/eligibility.py then decides, layer by layer, whether
+each one may be traded at all.  "top" is the best-ranked candidate whose
+decision is GREEN or AMBER; when none is, the status is `no_trade` and the
+reasons of the best few are aggregated so the UI can say why.
 """
 from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from typing import Optional
 
+from .eligibility import EligibilityDecision, evaluate as evaluate_eligibility, no_trade
 from .enumerator import EvaluatedCandidate, enumerate_candidates, candidate_to_dict
 from .scorer import CandidateScore, score_candidate
+from .strategies import risk_profile_of
 
 log = logging.getLogger(__name__)
 
@@ -24,7 +32,7 @@ _DISCLAIMER = (
 
 @dataclass
 class Recommendation:
-    status: str                            # ok | no_candidates | killswitch | stale
+    status: str                            # ok | no_trade | no_candidates | killswitch | stale
     message: str
     top: Optional[dict]
     ranked: list[dict]
@@ -35,12 +43,31 @@ class Recommendation:
     vrp: Optional[float] = None
     regime: Optional[str] = None
     regime_confidence: Optional[float] = None
+    # The one answer: top's eligibility decision (GREEN/AMBER) or the
+    # NO_TRADE aggregate.  None only when nothing was enumerated.
+    decision: Optional[dict] = None
 
 
 # ── hard gate ──────────────────────────────────────────────────────────────────
 
 def _gate(ec: EvaluatedCandidate, lot_size: int) -> str:
-    """Return empty string if the candidate passes all hard gates, else a reason."""
+    """Return empty string if the candidate passes all hard gates, else a reason.
+
+    The defined-risk gate reads the candidate's numeric payoff classification
+    (risk_profile.max_loss_kind), never its name: any structure whose expiry
+    payoff keeps losing beyond its outermost strike is refused outright.
+    """
+    rp = risk_profile_of(ec.candidate)
+    if rp.max_loss_kind != "defined":
+        side = {
+            "unlimited_upside":   "on the upside",
+            "unlimited_downside": "on the downside",
+            "unlimited_both":     "on both sides",
+        }.get(rp.max_loss_kind, "")
+        return (
+            f"undefined risk: expiry payoff loss is uncapped {side} "
+            f"({rp.max_loss_kind}) — only contractually capped structures are recommended"
+        )
     if ec.candidate.max_loss <= 0:
         return "max_loss ≤ 0 pts (degenerate strategy)"
     if ec.n_lots < 1:
@@ -63,14 +90,20 @@ def build_recommendation(
     *,
     killswitch_active: bool = False,
     data_age_minutes: float = 0.0,
+    data_status: Optional[dict] = None,
+    portfolio: Optional[dict] = None,
 ) -> Recommendation:
     """
-    Gate → enumerate → score → rank → return top recommendation.
+    Enumerate → score → rank → decide eligibility → return top recommendation.
 
-    snap     — ChainSnapshot ORM row (or compatible namespace)
-    rows     — ChainRow list
-    features — FeatureSnapshot ORM row, or None
-    cfg      — Settings object
+    snap        — ChainSnapshot ORM row (or compatible namespace)
+    rows        — ChainRow list
+    features    — FeatureSnapshot ORM row, or None
+    cfg         — Settings object
+    data_status — api.common.data_status() dict; None = "not blocked" (the
+                  explicit staleness check below still applies)
+    portfolio   — killswitch._portfolio_summary() dict (open positions and
+                  capital at risk); None = empty book
     """
     snap_id  = getattr(snap, "id", None)
     snap_ts  = str(getattr(snap, "ts_ist", ""))
@@ -114,22 +147,31 @@ def build_recommendation(
             vrp=vrp, regime=regime, regime_confidence=regime_confidence,
         )
 
-    # ── score + gate each candidate ──────────────────────────────────────────
-    scored: list[tuple[CandidateScore, EvaluatedCandidate]] = []
+    # ── score each candidate, then decide its eligibility ────────────────────
+    ds = data_status if data_status is not None else {"blocked": False}
+    book = dict(portfolio or {})
+    book.setdefault("killswitch_active", killswitch_active)
+
+    scored: list[tuple[CandidateScore, EvaluatedCandidate, EligibilityDecision]] = []
     for ec in evaluated:
         sc = score_candidate(ec, vrp=vrp, regime=regime)
-        reason = _gate(ec, lot_size)
-        if reason:
-            sc.gated = False
-            sc.gate_reason = reason
-        scored.append((sc, ec))
+        dec = evaluate_eligibility(
+            ec, features=features, data_status=ds, portfolio=book, cfg=cfg,
+            composite=sc.composite,
+        )
+        # Legacy fields, now derived from the decision: `gated` is "may be
+        # traded" (GREEN or AMBER); `gate_reason` lists what blocks it.
+        sc.gated = dec.tradeable
+        sc.gate_reason = "" if dec.tradeable else "; ".join(dec.reasons_against)
+        scored.append((sc, ec, dec))
 
-    # Sort: gated-pass first (composite desc), then gated-fail (composite desc)
+    # Sort: tradeable first (composite desc), then blocked (composite desc)
     scored.sort(key=lambda t: (not t[0].gated, -t[0].composite))
 
     # ── build ranked output ──────────────────────────────────────────────────
     ranked = []
-    for sc, ec in scored:
+    decisions: list[EligibilityDecision] = []
+    for sc, ec, dec in scored:
         d = candidate_to_dict(ec)
         d["score"] = {
             "composite":    round(sc.composite, 1),
@@ -139,31 +181,36 @@ def build_recommendation(
             "rr_score":     round(sc.rr_score, 1),
             "delta_score":  round(sc.delta_score, 1),
         }
-        d["gated"]      = sc.gated
+        d["gated"]       = sc.gated
         d["gate_reason"] = sc.gate_reason
+        d["eligibility"] = dec.to_dict()
         ranked.append(d)
+        decisions.append(dec)
 
     top_list = [d for d in ranked if d["gated"]]
     top      = top_list[0] if top_list else None
 
     if top:
         status  = "ok"
+        decision = dict(top["eligibility"])
+        decision["structure"] = top["name"]
+        decision["execution"] = "PAPER_ONLY"
         message = (
-            f"Recommended: {top['name']}  "
+            f"{decision['final']}: {top['name']}  "
             f"credit {top['net_credit']:.0f} pts  "
             f"max_loss {top['max_loss']:.0f} pts  "
             f"lots {top['n_lots']}  "
             f"score {top['score']['composite']:.1f}/100"
         )
+        if decision["final"] == "AMBER":
+            message += "  — AMBER: " + "; ".join(decision["reasons_against"])
     else:
-        budget = cfg.risk.capital * cfg.risk.risk_per_trade
-        status  = "no_candidates"
-        message = (
-            "No candidates passed the sizing gate. "
-            f"Current budget: ₹{cfg.risk.capital:,.0f} × "
-            f"{cfg.risk.risk_per_trade:.0%} = ₹{budget:,.0f}. "
-            "Increase capital, widen risk_per_trade, or wait for narrower wings."
-        )
+        # Aggregate the reasons of the best three *by rank* (composite desc),
+        # not by the blocked-last sort above.
+        by_rank = sorted(decisions, key=lambda d: -(d.ranking.detail.get("composite") or 0))
+        decision = no_trade(by_rank, top_n=3)
+        status  = "no_trade"
+        message = "NO TRADE — " + "; ".join(decision["reasons_against"])
 
     return Recommendation(
         status=status,
@@ -176,4 +223,5 @@ def build_recommendation(
         vrp=vrp,
         regime=regime,
         regime_confidence=regime_confidence,
+        decision=decision,
     )

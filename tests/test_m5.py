@@ -381,24 +381,30 @@ class TestRecommender:
         )
         assert rec.status == "no_candidates"
 
-    def test_valid_chain_ok_or_no_candidates(self):
+    def test_valid_chain_without_features_is_no_trade(self):
+        # No feature snapshot → no IV−RV evidence → every candidate is RED:
+        # the chain is still ranked, but nothing is tradeable.
         rec = build_recommendation(
             _make_snap(), _standard_rows(), None, _make_cfg(),
             killswitch_active=False, data_age_minutes=0,
         )
-        assert rec.status in ("ok", "no_candidates")
+        assert rec.status == "no_trade"
+        assert rec.top is None
+        assert rec.decision["final"] == "NO_TRADE"
         assert isinstance(rec.ranked, list)
         assert len(rec.ranked) > 0
 
     def test_large_capital_gets_ok_status(self):
         # ₹5M capital, 2% risk → ₹100k budget → iron_fly_6pct n_lots=1
         rec = build_recommendation(
-            _make_snap(), _standard_rows(), None,
+            _make_snap(), _standard_rows(),
+            _make_features(vrp=0.025, regime="R1", confidence=0.75),
             _make_cfg(capital=5_000_000, risk_per_trade=0.02),
             killswitch_active=False, data_age_minutes=0,
         )
         assert rec.status == "ok"
         assert rec.top is not None
+        assert rec.decision["final"] in ("GREEN", "AMBER")
 
     def test_features_vrp_and_regime_propagate(self):
         rec = build_recommendation(

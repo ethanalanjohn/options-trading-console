@@ -27,7 +27,9 @@ from typing import Optional
 import numpy as np
 
 from .black76 import call_price, put_price
+from .definitions import iv_rv_spread, to_vol_points
 from .costs import compute_round_trip_cost
+from .risk_profile import classify_structure, sizing_max_loss
 
 log = logging.getLogger(__name__)
 
@@ -243,6 +245,22 @@ def _terminal_pnl_general(
     return _terminal_pnl(spot_exit, K, Ku, Kd, credit)
 
 
+def _structure_max_loss(Ksc: float, Ksp: float, Ku: float, Kd: float, credit: float) -> float:
+    """
+    Max loss of the short call-spread + short put-spread structure (iron fly
+    when Ksc == Ksp), taken numerically from its expiry payoff rather than
+    from one wing's width — so uneven wings after strike snapping are sized
+    on the wider side.
+    """
+    legs = [
+        {"strike": Ksc, "opt_type": "CE", "action": "sell"},
+        {"strike": Ku,  "opt_type": "CE", "action": "buy"},
+        {"strike": Ksp, "opt_type": "PE", "action": "sell"},
+        {"strike": Kd,  "opt_type": "PE", "action": "buy"},
+    ]
+    return sizing_max_loss(classify_structure(legs, credit))
+
+
 def _bs_current_value(
     strategy_name: str,
     spot: float, K: float, Ksc: float, Ksp: float,
@@ -268,7 +286,7 @@ def _strategy_gates(
     name: str, vrp: float, iv_percentile: float, dte_cal: int, regime: str,
 ) -> bool:
     """Return True if the strategy passes all playbook hard gates."""
-    vrp_pts = vrp * 100   # convert to vol percentage points
+    vrp_pts = to_vol_points(vrp)   # canonical decimal → vol points
     if name == "iron_fly":
         return (
             regime in {"R1", "R7"}
@@ -288,7 +306,7 @@ def _strategy_gates(
 
 def _strategy_score(name: str, vrp: float, iv_percentile: float, regime: str) -> float:
     """Score for strategy ranking (higher = preferred)."""
-    vrp_pts = vrp * 100
+    vrp_pts = to_vol_points(vrp)
     if name == "iron_fly":
         regime_bonus = 15 if regime == "R1" else 5
         return vrp_pts * 2.0 + regime_bonus
@@ -387,7 +405,7 @@ def _ohlc_regime(
     if n < 20:
         return "R7"
 
-    vrp = sigma - rv
+    vrp = iv_rv_spread(sigma, rv)   # same definition as the live `vrp` column
 
     # ADX-14
     try:
@@ -580,7 +598,7 @@ def run_backtest(
             sigma_source = f"VIX {cfg.assumed_vix * 100:.1f}%"
 
         regime = _ohlc_regime(prev_closes, prev_highs, prev_lows, sigma, rv)
-        vrp    = sigma - rv
+        vrp    = iv_rv_spread(sigma, rv)
 
         # Rolling iv_percentile (walk-forward, no lookahead)
         if len(sigma_history) >= 6:
@@ -605,7 +623,7 @@ def run_backtest(
                 if Ku_s <= K_atm or Kd_s >= K_atm:
                     continue
                 credit_s  = _bs_iron_fly_credit(spot_entry, K_atm, Ku_s, Kd_s, T, cfg.r, cfg.q, sigma)
-                max_loss_s = (Ku_s - K_atm) - credit_s
+                max_loss_s = _structure_max_loss(K_atm, K_atm, Ku_s, Kd_s, credit_s)
 
             elif strat_name == "iron_condor":
                 Ksc_s = _snap(spot_entry * (1 + cfg.short_frac),       cfg.strike_step)
@@ -617,7 +635,7 @@ def run_backtest(
                 credit_s   = _bs_iron_condor_credit(
                     spot_entry, Ksc_s, Ksp_s, Ku_s, Kd_s, T, cfg.r, cfg.q, sigma
                 )
-                max_loss_s = (Ku_s - Ksc_s) - credit_s
+                max_loss_s = _structure_max_loss(Ksc_s, Ksp_s, Ku_s, Kd_s, credit_s)
             else:
                 continue
 

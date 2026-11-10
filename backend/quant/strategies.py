@@ -1,9 +1,14 @@
 """
-quant/strategies.py — 14 defined-risk strategy builders.
+quant/strategies.py — 14 strategy builders.
 
 Each builder takes (snap, rows, cfg) and returns a StrategyCandidate or None
-if the required strikes / prices are unavailable.  All strategies have finite,
-contractually-capped max loss — naked shorts are never emitted.
+if the required strikes / prices are unavailable.  Whether a candidate is
+defined-risk is NOT taken from its name: every candidate carries a
+`risk_profile` derived numerically from its expiry payoff
+(quant/risk_profile.py), and the recommender gates on that.  Thirteen of the
+fourteen builders are contractually capped; the jade lizard carries a naked
+short put and is classified `unlimited_downside`, so it is scored for context
+but never recommended.
 
 Strategy list
 ─────────────
@@ -32,6 +37,8 @@ from typing import Optional
 
 import numpy as np
 
+from .risk_profile import RiskProfile, classify_structure, sizing_max_loss
+
 log = logging.getLogger(__name__)
 
 
@@ -51,8 +58,8 @@ class StrategyCandidate:
     legs: list[Leg]
     # pricing (in index points)
     net_credit: float        # positive = net credit received; negative = net debit
-    max_profit: float        # always positive
-    max_loss: float          # always positive (capped = finite)
+    max_profit: float        # payoff peak (for unbounded long-vol: peak within ±50 % of spot)
+    max_loss: float          # sizing loss: contractual cap, else theoretical bound, else inf
     be_lower: Optional[float]
     be_upper: Optional[float]
     # net greeks (per lot)
@@ -65,6 +72,19 @@ class StrategyCandidate:
     premium_type: str = "credit"  # credit | debit
     # per-leg prices (for display / cost model)
     leg_prices: list[float] = field(default_factory=list)
+    # numeric payoff classification (None only for hand-built candidates;
+    # use `risk_profile_of()` to obtain one lazily)
+    risk_profile: Optional[RiskProfile] = None
+
+
+def risk_profile_of(cand: "StrategyCandidate", spot: Optional[float] = None) -> RiskProfile:
+    """Return the candidate's payoff classification, computing it if absent."""
+    if cand.risk_profile is None:
+        cand.risk_profile = classify_structure(
+            cand.legs, cand.net_credit,
+            spot=spot or (sum(l.strike for l in cand.legs) / len(cand.legs) if cand.legs else None),
+        )
+    return cand.risk_profile
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
@@ -119,6 +139,8 @@ def _evaluate(
     net_credit = 0.0
     net_delta = net_gamma = net_vega = net_theta = 0.0
     leg_prices: list[float] = []
+    leg_gammas: list[Optional[float]] = []
+    leg_vegas:  list[Optional[float]] = []
 
     for leg in legs:
         row = row_map.get((leg.strike, leg.opt_type))
@@ -140,29 +162,33 @@ def _evaluate(
         net_gamma += g_sign * float(row.gamma or 0.0) * leg.qty
         net_vega  += g_sign * float(row.vega  or 0.0) * leg.qty
         net_theta += g_sign * float(row.theta or 0.0) * leg.qty
+        leg_gammas.append(float(row.gamma) if row.gamma is not None else None)
+        leg_vegas.append(float(row.vega) if row.vega is not None else None)
 
     spot = float(snap.spot or 24000.0)
-    # Scan ±50 % around spot; always include the actual strikes so the peak
-    # payoff (at exactly ATM for an iron fly) is never missed by grid gaps.
-    scan_base = np.linspace(spot * 0.50, spot * 1.50, 500)
-    key_spots = np.array(sorted({l.strike for l in legs}), dtype=float)
-    scan = np.unique(np.concatenate([scan_base, key_spots]))
-    payoffs = np.array([_terminal_pnl(s, legs, net_credit) for s in scan])
 
-    max_profit = float(np.max(payoffs))
-    max_loss   = float(-np.min(payoffs))
+    # Numeric payoff classification: max loss, breakevens, defined-risk flag.
+    rp = classify_structure(
+        legs, net_credit, spot=spot,
+        leg_gammas=leg_gammas, leg_vegas=leg_vegas,
+    )
+    max_loss = sizing_max_loss(rp)
 
-    # Breakevens: sign changes in payoff profile
-    be_lower = be_upper = None
-    for i in range(len(scan) - 1):
-        if payoffs[i] * payoffs[i + 1] <= 0 and payoffs[i] != payoffs[i + 1]:
-            be = float(
-                scan[i] - payoffs[i] * (scan[i + 1] - scan[i]) / (payoffs[i + 1] - payoffs[i])
-            )
-            if be <= spot:
-                be_lower = be
-            else:
-                be_upper = be
+    if rp.max_profit is not None:
+        max_profit = float(rp.max_profit)
+    else:
+        # Unbounded upside (long straddle / strangle): report the peak within
+        # ±50 % of spot, as before, so the reward/risk score has a number.
+        scan_base = np.linspace(spot * 0.50, spot * 1.50, 500)
+        key_spots = np.array(sorted({l.strike for l in legs}), dtype=float)
+        scan = np.unique(np.concatenate([scan_base, key_spots]))
+        max_profit = float(max(_terminal_pnl(s, legs, net_credit) for s in scan))
+
+    # Nearest breakeven on each side of spot
+    below = [b for b in rp.breakevens if b <= spot]
+    above = [b for b in rp.breakevens if b > spot]
+    be_lower = max(below) if below else None
+    be_upper = min(above) if above else None
 
     # Direction from net delta
     if net_delta > 0.05:
@@ -189,6 +215,7 @@ def _evaluate(
         direction=direction,
         premium_type=premium_type,
         leg_prices=leg_prices,
+        risk_profile=rp,
     )
 
 

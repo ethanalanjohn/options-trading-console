@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from .realized import yang_zhang
-from .black76 import call_price as _b76c, put_price as _b76p
+from .definitions import iv_rv_spread, expected_move_vix, expected_move_model
 
 log = logging.getLogger(__name__)
 
@@ -257,9 +257,9 @@ def compute_features(
     else:
         f["rv_20"] = None
 
-    # VRP and its z-score
-    if iv_atm is not None and f["rv_20"] is not None:
-        vrp = iv_atm - f["rv_20"]
+    # IV−RV spread (column `vrp`) and its z-score — see definitions.py
+    vrp = iv_rv_spread(iv_atm, f["rv_20"])
+    if vrp is not None:
         f["vrp"] = vrp
         if not past_feat_df.empty and "vrp" in past_feat_df.columns:
             past_vrp = past_feat_df["vrp"].dropna().values
@@ -332,22 +332,11 @@ def compute_features(
 
     # ── expected move ──────────────────────────────────────────────────────────
 
-    # VIX is annualised over calendar time, so calendar days go over 365
-    # (dividing calendar days by 252 overstated the move by ~20%).
-    if spot > 0 and iv_vix is not None and dte_cal > 0:
-        f["em"] = float(spot * iv_vix * np.sqrt(dte_cal / 365.0))
-    else:
-        f["em"] = None
-
+    # Both formulas live in definitions.py so the route, the docs and the
+    # tooltip describe exactly what is stored here.
+    f["em"]          = expected_move_vix(spot, india_vix_pct, dte_cal)
     f["em_straddle"] = _straddle_price(rows, F)
-
-    if iv_atm is not None and F > 0 and dte_eff > 0:
-        try:
-            f["em_model"] = float(_b76c(F, F, dte_eff, r, iv_atm) + _b76p(F, F, dte_eff, r, iv_atm))
-        except Exception:
-            f["em_model"] = None
-    else:
-        f["em_model"] = None
+    f["em_model"]    = expected_move_model(F, dte_eff, r, iv_atm)
 
     # ── OI / sentiment ─────────────────────────────────────────────────────────
 

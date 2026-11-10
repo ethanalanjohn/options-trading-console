@@ -94,16 +94,28 @@ def snapshot_market_age_s(ts_ist: Optional[str], now: Optional[dt.datetime] = No
 
 
 def data_status(db: Session, symbol: str, staleness_limit_min: float,
-                now: Optional[dt.datetime] = None) -> dict:
-    """Freshness of the two inputs every number depends on: chains and daily bars."""
+                now: Optional[dt.datetime] = None,
+                snap: Optional[SnapModel] = None) -> dict:
+    """Freshness of the two inputs every number depends on: chains and daily bars.
+
+    `snap` is the chain the caller is actually describing (the primary
+    snapshot of the requested expiry).  When given, chain freshness is
+    measured from *that* row.  Without it the newest ok snapshot of any
+    contract is used, which is right for the feed-level health view but
+    wrong for a per-expiry view: a days-old chain for a far expiry must
+    not inherit the weekly's freshness and be passed to the trade layer
+    as live.
+    """
     now = now or now_ist()
 
-    last_ok = (
-        db.query(SnapModel)
-        .filter(SnapModel.symbol == symbol, SnapModel.status == "ok")
-        .order_by(SnapModel.ts_ist.desc(), SnapModel.id.desc())
-        .first()
-    )
+    last_ok = snap
+    if last_ok is None:
+        last_ok = (
+            db.query(SnapModel)
+            .filter(SnapModel.symbol == symbol, SnapModel.status == "ok")
+            .order_by(SnapModel.ts_ist.desc(), SnapModel.id.desc())
+            .first()
+        )
     chain_age = snapshot_market_age_s(last_ok.ts_ist, now) if last_ok else None
     chain_stale = chain_age is None or chain_age > staleness_limit_min * 60
 
@@ -124,7 +136,13 @@ def data_status(db: Session, symbol: str, staleness_limit_min: float,
 
     reason = None
     if chain_stale:
-        reason = "data stale" if last_ok else "no chain data"
+        if last_ok is None:
+            reason = "no chain data"
+        elif chain_age is None:
+            reason = "data stale"
+        else:
+            reason = (f"data stale ({last_ok.expiry} chain from {last_ok.ts_ist} "
+                      f"is {chain_age / 60:.0f} min of market time old)")
     elif ohlc_blocking:
         reason = (
             "no daily price history" if behind is None

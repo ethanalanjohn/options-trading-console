@@ -78,6 +78,8 @@ a{color:var(--accent);text-decoration:none}
 .stat .sl{font-size:10px;color:var(--muted);margin-bottom:3px}
 .stat .sv{font-size:18px;font-weight:700}
 .stat .ss{font-size:11px;color:var(--muted);margin-top:2px}
+.info{cursor:help;opacity:.55;font-size:10px;margin-left:3px}
+[title] .info,.k[title],.stat[title]{cursor:help}
 .stat .sv.g{color:var(--green)}
 .stat .sv.r{color:var(--red)}
 .stat .sv.a{color:var(--accent)}
@@ -203,8 +205,8 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
 
   <div class="grid4" style="margin-bottom:14px">
     <div class="stat"><div class="sl">Nifty Spot</div><div class="sv a" id="d-spot">—</div><div class="ss" id="d-snap-ts">—</div></div>
-    <div class="stat"><div class="sl">India VIX</div><div class="sv" id="d-vix">—</div><div class="ss" id="d-vix-ctx">Long-run avg 16.7%</div></div>
-    <div class="stat"><div class="sl">VRP (Implied − Realized)</div><div class="sv" id="d-vrp">—</div><div class="ss">+ve = implied rich → edge exists</div></div>
+    <div class="stat" id="t-vix"><div class="sl">India VIX <span class="info">ⓘ</span></div><div class="sv" id="d-vix">—</div><div class="ss" id="d-vix-ctx">Long-run avg 16.7%</div></div>
+    <div class="stat" id="t-vrp"><div class="sl">IV−RV spread (ATM IV − 20d RV) <span class="info">ⓘ</span></div><div class="sv" id="d-vrp">—</div><div class="ss" id="d-vrp-sub">+ve = implied rich → edge exists</div></div>
     <div class="stat"><div class="sl">Regime</div><div class="sv" id="d-regime">—</div><div class="ss" id="d-regime-sub">—</div></div>
   </div>
 
@@ -222,12 +224,12 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
       <div class="kv" id="d-snap-kv">
         <span class="k">Expiry</span><span class="v a" id="d-expiry">—</span>
         <span class="k">DTE (calendar)</span><span class="v" id="d-dte">—</span>
-        <span class="k">Implied 1m move</span><span class="v" id="d-impl">—</span>
-        <span class="k">ATM IV</span><span class="v" id="d-ivatm">—</span>
-        <span class="k">Realized vol (21d)</span><span class="v" id="d-rv">—</span>
-        <span class="k">IV Percentile</span><span class="v" id="d-ivpct">—</span>
-        <span class="k">Term slope (1m−2m)</span><span class="v" id="d-ts">—</span>
-        <span class="k">PCR (OI)</span><span class="v" id="d-pcr">—</span>
+        <span class="k" id="k-impl">Expected move (VIX, 1σ) <span class="info">ⓘ</span></span><span class="v" id="d-impl">—</span>
+        <span class="k" id="k-ivatm">ATM IV <span class="info">ⓘ</span></span><span class="v" id="d-ivatm">—</span>
+        <span class="k" id="k-rv">Realised vol (20d Yang-Zhang) <span class="info">ⓘ</span></span><span class="v" id="d-rv">—</span>
+        <span class="k" id="k-ivpct">IV percentile (252d) <span class="info">ⓘ</span></span><span class="v" id="d-ivpct">—</span>
+        <span class="k" id="k-ts">Term slope (ATM IV − VIX) <span class="info">ⓘ</span></span><span class="v" id="d-ts">—</span>
+        <span class="k" id="k-pcr">PCR (OI) <span class="info">ⓘ</span></span><span class="v" id="d-pcr">—</span>
       </div>
       <hr/>
       <div class="gauge-row"><span class="gauge-label">VIX</span><div class="gauge-track"><div class="gauge-fill" id="g-vix" style="background:var(--accent)"></div></div><span class="gauge-val" id="gv-vix">—</span></div>
@@ -341,13 +343,13 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
         <span class="k">% of capital</span><span class="v" id="sz-pct">—</span>
       </div>
       <hr/>
-      <div class="card-title" style="margin-top:8px">VRP Context</div>
+      <div class="card-title" style="margin-top:8px">IV−RV Context <span class="badge-sm" id="ctx-ts"></span></div>
       <div class="kv">
-        <span class="k">Today VIX</span><span class="v a" id="ctx-vix">—</span>
-        <span class="k">Trailing realized</span><span class="v" id="ctx-rv">—</span>
-        <span class="k">VRP (edge)</span><span class="v" id="ctx-vrp">—</span>
-        <span class="k">Long-run VRP avg</span><span class="v muted">+2.4 vol pts</span>
-        <span class="k">Implied > realized</span><span class="v muted">~79% of days</span>
+        <span class="k" id="k-ctx-vix">Today VIX <span class="info">ⓘ</span></span><span class="v a" id="ctx-vix">—</span>
+        <span class="k" id="k-ctx-rv">Realised vol (20d Yang-Zhang) <span class="info">ⓘ</span></span><span class="v" id="ctx-rv">—</span>
+        <span class="k" id="k-ctx-vrp">IV−RV spread (ATM IV − 20d RV) <span class="info">ⓘ</span></span><span class="v" id="ctx-vrp">—</span>
+        <span class="k" title="Not measured by this app. A commonly quoted long-run average of implied minus realised vol for index options, kept only as a reference point. It is not in /api/definitions.">Long-run IV−RV, literature <span class="info">ⓘ</span></span><span class="v muted">≈ +2.4 vol pts (not from this data)</span>
+        <span class="k" title="Not measured by this app. Literature figure for how often index implied vol exceeds subsequent realised vol.">Implied &gt; realised, literature <span class="info">ⓘ</span></span><span class="v muted">≈ 79% of days (not from this data)</span>
       </div>
     </div>
 
@@ -586,7 +588,7 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
           style="background:var(--surface2);border:1px solid var(--border);border-radius:5px;padding:5px 8px;color:var(--text);font-family:var(--font);font-size:13px;width:100%"
           placeholder="10"/>
         <label style="color:var(--muted);font-size:12px">Lot size</label>
-        <span style="color:var(--muted);font-size:13px" id="r-lotsize-display">65 <span style="font-size:10px">(from config)</span></span>
+        <span style="color:var(--muted);font-size:13px" id="r-lotsize-display">— <span style="font-size:10px">(from config)</span></span>
       </div>
       <button class="btn" onclick="applyRiskSettings()" style="width:100%;margin-bottom:14px">Apply Settings</button>
       <div id="r-settings-status" style="font-size:11px;margin-bottom:10px"></div>
@@ -656,7 +658,9 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
 let chainSnap = null, featSnap = null, recSnap = null, ksState = null;
 let stratScore = null;
 let _selectedDashboardExpiry = null;
-let _LOT_SIZE = 65;
+// NSE lot size is set only from /api/killswitch/portfolio (loadPortfolio); nothing
+// on this page may assume a number for it.
+let _LOT_SIZE = null;
 // Capital and risk % — loaded from localStorage first, then backend as fallback
 let _CAPITAL         = parseFloat(localStorage.getItem('irondesk_capital'))      || 500000;
 let _RISK_BUDGET_PCT = parseFloat(localStorage.getItem('irondesk_risk_pct'))     || 10;
@@ -671,6 +675,31 @@ const fmtPct = (n,d=1) => n==null?'—':fmt(n*100,d)+'%';
 const fmtInr = (n,d=0) => n==null?'—':'₹'+fmt(n,d);
 const sign = n => n>=0?'+':'';
 const cls = n => n==null?'':n>=0?'g':'r';
+const fmtTs = ts => ts ? String(ts).slice(0,16).replace('T',' ')+' IST' : '';
+// The ONE way an IV−RV spread (the backend's `vrp`, decimal vol) is shown:
+// signed, two decimals, in vol points.  Dashboard, Regime, Strategy and the
+// positions panel all go through here so they can never disagree on units.
+const fmtVolPts = v => v==null||isNaN(v) ? '—' : (v>=0?'+':'')+fmt(v*100,2)+' vol pts';
+
+// ── metric definitions (/api/definitions) → ⓘ tooltips ──────────────────
+let _DEFS = null;
+async function loadDefinitions(){
+  try{ const d = await api('/api/definitions'); _DEFS = d.metrics || {}; }
+  catch(e){ _DEFS = {}; }
+}
+function defTip(name, asOf){
+  const d = _DEFS && _DEFS[name];
+  if(!d) return '';
+  const lines = [d.label,
+    'formula: '+d.formula,
+    'window: '+d.window,
+    'annualisation: '+d.annualisation,
+    'units: '+d.units];
+  if(d.notes) lines.push('note: '+d.notes);
+  if(asOf) lines.push('as of: '+fmtTs(asOf));
+  return lines.join('\n');
+}
+function setTip(id, name, asOf){ const e=el(id); if(e) e.title=defTip(name, asOf); }
 
 async function api(path, opts={}) {
   const r = await fetch(path, opts);
@@ -831,11 +860,10 @@ function renderDashboardSnap(){
   setText('d-expiry', d.expiry||'—');
   const dte = d.dte_cal != null ? Math.round(d.dte_cal) : null;
   setText('d-dte', dte!=null ? dte+' days' : '—');
-  if(d.india_vix && d.dte_cal){
-    const pct = d.india_vix/100*Math.sqrt(d.dte_cal/252);
-    setText('d-impl', '±'+fmt(pct*d.spot,0)+' pts (±'+fmt(pct*100,1)+'%)');
-  }
+  // Expected move comes from /api/features (`em`), see renderDashboardRV —
+  // the page used to compute its own with sqrt(dte/252) and disagreed with it.
   setBar('g-vix', (d.india_vix||0)/40*100);
+  setTip('t-vix', 'india_vix', d.ts_ist);
   el('gv-vix').textContent = d.india_vix?fmt(d.india_vix,1)+'%':'—';
 }
 
@@ -887,8 +915,11 @@ async function loadStrategyScore(){
     stratScore = await api('/api/strategy/score');
     if(stratScore.error) return;
     renderStrategySelector();
-    // Re-render dashboard tickets so recommendation badge updates
+    // Re-render everything that shows the decision so no view disagrees:
+    // dashboard tickets, the Ticket tab's log row and the Regime action line.
     renderDashboardTicket();
+    if(el('full-ticket') && chainSnap?.spot) renderFullTicket();
+    refreshRegimeAction();
   }catch(e){ console.error('strategy/score',e); }
 }
 
@@ -908,40 +939,54 @@ function renderDashboardRV(){
   const f = featSnap;
   if(!f) return;
   const rv = f.rv_20;
-  const vix = chainSnap?.india_vix;
-  const vrp = f.vrp;
+  const vrp = f.vrp;            // iv_atm − rv_20, decimal — the only VRP on this page
+  const asOf = f.as_of || f.ts_ist;
 
   setText('d-ivatm', f.iv_atm!=null ? fmt(f.iv_atm*100,1)+'%' : '—');
   setText('d-rv', rv!=null ? fmt(rv*100,1)+'%' : '—');
   setText('d-ivpct', f.iv_percentile!=null ? fmt(f.iv_percentile,0) : '—');
-  setText('d-ts', f.ts_slope!=null ? (f.ts_slope>=0?'+':'')+fmt(f.ts_slope*100,2)+' vol pts/mo' : '—');
+  setText('d-ts', f.ts_slope!=null ? fmtVolPts(f.ts_slope) : '—');
   setText('d-pcr', f.pcr_oi!=null ? fmt(f.pcr_oi,2) : '—');
-
-  // VRP stat tile
-  const vrpEl = el('d-vrp');
-  if(vrp!=null){
-    vrpEl.textContent = (vrp>=0?'+':'')+fmt(vrp*100,1)+' vol pts';
-    vrpEl.className = 'sv '+(vrp>=0.01?'g':vrp<=-0.005?'r':'y');
+  // Expected move: the stored `em` (spot × VIX × sqrt(dte_cal/365)).
+  if(f.em!=null && f.spot){
+    setText('d-impl', '±'+fmt(f.em,0)+' pts (±'+fmt(f.em/f.spot*100,1)+'%)');
+  } else {
+    setText('d-impl', '—');
   }
+
+  // IV−RV spread tile — same value, label, unit and timestamp as the Regime
+  // and Strategy tabs.  (A second formula, VIX − RV, used to overwrite this
+  // tile a few lines later; it is gone.)
+  const vrpEl = el('d-vrp');
+  vrpEl.textContent = fmtVolPts(vrp);
+  vrpEl.className = 'sv '+(vrp==null?'':vrp>=0.01?'g':vrp<=-0.005?'r':'y');
+  const sub = el('d-vrp-sub');
+  if(sub) sub.textContent = (vrp==null ? 'needs ATM IV and 20d RV' : '+ve = implied rich → edge exists')
+                          + (asOf ? ' · as of '+fmtTs(asOf) : '');
 
   // Gauge bars
   if(rv!=null){ setBar('g-rv',(rv*100)/40*100); el('gv-rv').textContent=fmt(rv*100,1)+'%'; }
   if(f.iv_percentile!=null){ setBar('g-ivpct',f.iv_percentile); el('gv-ivpct').textContent=fmt(f.iv_percentile,0); }
 
-  // VIX context
-  setText('ctx-vix', vix!=null?fmt(vix,1)+'%':'—');
+  // Ticket-tab context: VIX from the same feature snapshot, same spread value
+  setText('ctx-vix', f.india_vix!=null?fmt(f.india_vix,1)+'%':'—');
   setText('ctx-rv', rv!=null?fmt(rv*100,1)+'%':'—');
   const ctxVrp = el('ctx-vrp');
-  if(vrp!=null){
-    ctxVrp.textContent=(vrp>=0?'+':'')+fmt(vrp*100,1)+' vol pts';
-    ctxVrp.className='v '+(vrp>=0?'g':'r');
-  }
-  const egVrp = el('d-vrp');
-  if(vix!=null && rv!=null){
-    const v=vix-rv*100;
-    egVrp.textContent=(v>=0?'+':'')+fmt(v,1)+' vol pts';
-    egVrp.className='sv '+(v>=0?'g':'r');
-  }
+  ctxVrp.textContent = fmtVolPts(vrp);
+  ctxVrp.className = 'v '+(vrp==null?'':vrp>=0?'g':'r');
+  const ctxTs = el('ctx-ts'); if(ctxTs) ctxTs.textContent = asOf ? fmtTs(asOf) : '';
+
+  // ⓘ tooltips: formula + window + as-of, straight from /api/definitions
+  setTip('t-vrp', 'vrp', asOf);
+  setTip('k-ivatm', 'iv_atm', asOf);
+  setTip('k-rv', 'rv_20', asOf);
+  setTip('k-ivpct', 'iv_percentile', asOf);
+  setTip('k-ts', 'ts_slope', asOf);
+  setTip('k-pcr', 'pcr_oi', asOf);
+  setTip('k-impl', 'em', asOf);
+  setTip('k-ctx-vix', 'india_vix', asOf);
+  setTip('k-ctx-rv', 'rv_20', asOf);
+  setTip('k-ctx-vrp', 'vrp', asOf);
 }
 
 async function renderRegimePanel(){
@@ -1012,7 +1057,7 @@ async function renderRegimePanel(){
     <div style="margin-bottom:8px">${distBars}</div>
     ${layerGrid}
     <div class="regime-desc" style="margin-top:10px">${meta.desc}</div>
-    <div class="regime-action"><strong>Action:</strong> ${meta.action}</div>
+    <div class="regime-action" id="regime-action-line">${regimeActionHtml(meta)}</div>
   `;
 
   // all regime pills — show probability from distribution
@@ -1029,37 +1074,46 @@ async function renderRegimePanel(){
 function renderFeatVec(){
   const f = featSnap;
   if(!f||f.status==='no_data') return;
-  if(f.ts_ist) el('feat-ts').textContent = f.ts_ist.slice(0,16).replace('T',' ')+' IST';
+  const asOf = f.as_of || f.ts_ist;
+  if(asOf) el('feat-ts').textContent = fmtTs(asOf)+(f.definitions_version?' · defs v'+f.definitions_version:'');
+  // [label, value, definition key]
   const items = [
-    ['IV ATM',   f.iv_atm!=null?fmt(f.iv_atm*100,1)+'%':'—'],
-    ['IV Rank',  f.iv_rank!=null?fmt(f.iv_rank,0):'—'],
-    ['IV Pct',   f.iv_percentile!=null?fmt(f.iv_percentile,0):'—'],
-    ['RV 20d',   f.rv_20!=null?fmt(f.rv_20*100,1)+'%':'—'],
-    ['VRP',      f.vrp!=null?(f.vrp>=0?'+':'')+fmt(f.vrp*100,2)+' vp':'—'],
-    ['VRP-z',    f.vrp_z!=null?fmt(f.vrp_z,2)+'σ':'—'],
-    ['TS Slope', f.ts_slope!=null?(f.ts_slope>=0?'+':'')+fmt(f.ts_slope*100,2)+' vp':'—'],
-    ['RR 25Δ',   f.rr_25!=null?fmt(f.rr_25*100,2)+'%':'—'],
-    ['BF 25Δ',   f.bf_25!=null?fmt(f.bf_25*100,2)+'%':'—'],
-    ['RR-z',     f.rr_25_z!=null?fmt(f.rr_25_z,2)+'σ':'—'],
-    ['ADX 14',   f.adx_14!=null?fmt(f.adx_14,1):'—'],
-    ['Eff Ratio',f.eff_ratio!=null?fmt(f.eff_ratio,2):'—'],
-    ['Range Sc', f.range_score!=null?fmt(f.range_score,2):'—'],
-    ['Ret-z 20', f.ret_z_20!=null?fmt(f.ret_z_20,2)+'σ':'—'],
-    ['EMA Align',f.ema_align!=null?f.ema_align>0?'▲ Bull':'▼ Bear':'—'],
-    ['EM (VIX)', f.em!=null?'±'+fmt(f.em,0)+' pts':'—'],
-    ['EM Straddle',f.em_straddle!=null?'±'+fmt(f.em_straddle,0)+' pts':'—'],
-    ['Call Wall',f.oi_call_wall!=null?fmt(f.oi_call_wall,0):'—'],
-    ['Put Wall', f.oi_put_wall!=null?fmt(f.oi_put_wall,0):'—'],
-    ['PCR OI',   f.pcr_oi!=null?fmt(f.pcr_oi,2):'—'],
-    ['Pin Score',f.pin_score!=null?fmt(f.pin_score,2):'—'],
-    ['Event Flag',f.event_flag!=null?f.event_flag>0?'⚡ YES':'—':'—'],
+    ['IV ATM',   f.iv_atm!=null?fmt(f.iv_atm*100,1)+'%':'—', 'iv_atm'],
+    ['IV Rank',  f.iv_rank!=null?fmt(f.iv_rank,0):'—', 'iv_rank'],
+    ['IV Pct',   f.iv_percentile!=null?fmt(f.iv_percentile,0):'—', 'iv_percentile'],
+    ['RV 20d YZ',f.rv_20!=null?fmt(f.rv_20*100,1)+'%':'—', 'rv_20'],
+    ['IV−RV spread', fmtVolPts(f.vrp), 'vrp'],
+    ['IV−RV z',  f.vrp_z!=null?fmt(f.vrp_z,2)+'σ':'—', 'vrp_z'],
+    ['TS Slope', f.ts_slope!=null?fmtVolPts(f.ts_slope):'—', 'ts_slope'],
+    ['RR 25Δ',   f.rr_25!=null?fmt(f.rr_25*100,2)+'%':'—', 'rr_25'],
+    ['BF 25Δ',   f.bf_25!=null?fmt(f.bf_25*100,2)+'%':'—', 'bf_25'],
+    ['RR-z',     f.rr_25_z!=null?fmt(f.rr_25_z,2)+'σ':'—', 'rr_25_z'],
+    ['ADX 14',   f.adx_14!=null?fmt(f.adx_14,1):'—', 'adx_14'],
+    ['Eff Ratio',f.eff_ratio!=null?fmt(f.eff_ratio,2):'—', 'eff_ratio'],
+    ['Range Sc', f.range_score!=null?fmt(f.range_score,2):'—', 'range_score'],
+    ['Ret-z 20', f.ret_z_20!=null?fmt(f.ret_z_20,2)+'σ':'—', 'ret_z_20'],
+    ['EMA Align',f.ema_align!=null?f.ema_align>0?'▲ Bull':'▼ Bear':'—', 'ema_align'],
+    ['EM (VIX)', f.em!=null?'±'+fmt(f.em,0)+' pts':'—', 'em'],
+    ['EM Straddle',f.em_straddle!=null?'±'+fmt(f.em_straddle,0)+' pts':'—', 'em_straddle'],
+    ['EM Model', f.em_model!=null?'±'+fmt(f.em_model,0)+' pts':'—', 'em_model'],
+    ['Call Wall',f.oi_call_wall!=null?fmt(f.oi_call_wall,0):'—', 'oi_call_wall'],
+    ['Put Wall', f.oi_put_wall!=null?fmt(f.oi_put_wall,0):'—', 'oi_put_wall'],
+    ['PCR OI',   f.pcr_oi!=null?fmt(f.pcr_oi,2):'—', 'pcr_oi'],
+    ['Pin Score',f.pin_score!=null?fmt(f.pin_score,2):'—', 'pin_score'],
+    ['Event Flag',f.event_flag!=null?f.event_flag>0?'⚡ YES':'—':'—', 'event_flag'],
   ];
-  el('feat-vec').innerHTML = items.map(([n,v])=>`
-    <div class="feat-item"><span class="fn">${n}</span><span class="fv">${v}</span></div>
-  `).join('');
+  const esc = t => String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  el('feat-vec').innerHTML = items.map(([n,v,key])=>{
+    const tip = key ? defTip(key, asOf) : '';
+    return `<div class="feat-item"${tip?` title="${esc(tip)}"`:''}><span class="fn">${n}${tip?' <span class="info">ⓘ</span>':''}</span><span class="fv">${v}</span></div>`;
+  }).join('');
 }
 
-// ── Black-Scholes helpers (for BS fallback when monthly chain not in DB) ──────
+// ── Black-Scholes helpers ─────────────────────────────────────────────────────
+// Used ONLY for the iron-condor fallback when the chain has too few OTM
+// strikes to price one.  Anything built here is an estimate and is labelled
+// "estimate (client-side BS)" together with the inputs it used; nothing
+// priced here is ever logged as a trade.
 function _normCDF(x){
   const t=1/(1+0.2316419*Math.abs(x));
   const d=0.3989423*Math.exp(-x*x/2);
@@ -1073,20 +1127,6 @@ function _bsPrice(S,K,T,r,q,sigma,isCall){
   if(isCall) return S*Math.exp(-q*T)*_normCDF(d1)-K*Math.exp(-r*T)*_normCDF(d2);
   return K*Math.exp(-r*T)*_normCDF(-d2)-S*Math.exp(-q*T)*_normCDF(-d1);
 }
-function buildTicketFromBS(spot, vix, dteCal, expiry){
-  const sigma=vix/100, T=dteCal/365, r=0.065, q=0.013, wFrac=0.06;
-  const K=Math.round(spot/50)*50;
-  const wingUp=Math.round(spot*(1+wFrac)/50)*50;
-  const wingDn=Math.round(spot*(1-wFrac)/50)*50;
-  const sellCe=_bsPrice(spot,K,T,r,q,sigma,true);
-  const sellPe=_bsPrice(spot,K,T,r,q,sigma,false);
-  const buyCe =_bsPrice(spot,wingUp,T,r,q,sigma,true);
-  const buyPe =_bsPrice(spot,wingDn,T,r,q,sigma,false);
-  const credit=sellCe+sellPe-buyCe-buyPe;
-  const maxLoss=(wingUp-K)-credit;
-  return {atm:K,wingUp,wingDn,sellCe,sellPe,buyCe,buyPe,credit,maxLoss,expiry,spot,dteCal,source:'bs'};
-}
-
 // ── multi-expiry state ────────────────────────────
 let allChainSnaps = {};   // { expiry_str: chainSnapData }
 let selectedExpiry = null; // which expiry is chosen for logging
@@ -1121,6 +1161,7 @@ function buildTicketFromChain(snapData){
 // ── iron condor BS fallback ────────────────────────
 function buildCondorFromBS(spot, vix, dteCal, expiry){
   const sigma=vix/100, T=dteCal/365, r=0.065, q=0.013, sFrac=0.02, wFrac=0.05;
+  const bsInputs=`S=${fmt(spot,0)}, σ=VIX ${fmt(vix,1)}%, T=${dteCal}/365, r=6.5%, q=1.3%`;
   const sc=Math.round(spot*(1+sFrac)/50)*50;
   const lc=Math.round(spot*(1+wFrac)/50)*50;
   const sp=Math.round(spot*(1-sFrac)/50)*50;
@@ -1132,7 +1173,7 @@ function buildCondorFromBS(spot, vix, dteCal, expiry){
   const buyPe =_bsPrice(spot,lp,T,r,q,sigma,false);
   const credit=sellCe+sellPe-buyCe-buyPe;
   const maxLoss=(lc-sc)-credit;
-  return {sc,sp,lc,lp,atm,sellCe,sellPe,buyCe,buyPe,credit,maxLoss,expiry,spot,dteCal,source:'bs',type:'condor'};
+  return {sc,sp,lc,lp,atm,sellCe,sellPe,buyCe,buyPe,credit,maxLoss,expiry,spot,dteCal,source:'bs',bsInputs,type:'condor'};
 }
 
 // ── iron condor from chain ─────────────────────────
@@ -1172,6 +1213,7 @@ function buildCondorFromChain(snapData){
 function _condorTicketCard(t, isRecommended){
   if(!t) return '<div class="empty">No condor data — not enough OTM strikes</div>';
   const ls    = _LOT_SIZE;
+  if(!ls) return '<div class="empty">Lot size not loaded (/api/killswitch/portfolio) — refresh</div>';
   const budget= _CAPITAL * _RISK_BUDGET_PCT / 100;
   const mlInr = t.maxLoss * ls;
   const sugLots=mlInr>0 ? Math.floor(budget/mlInr) : 0;
@@ -1182,21 +1224,26 @@ function _condorTicketCard(t, isRecommended){
   const recBadge=isRecommended
     ? '<span style="background:var(--accent);color:#000;font-size:9px;padding:2px 7px;border-radius:8px;font-weight:700;margin-left:6px">RECOMMENDED</span>':''
   const srcLabel=isBs
-    ? '<span style="color:var(--yellow);font-size:10px">⚡ BS estimate — no live chain yet</span>'
+    ? `<span style="color:var(--yellow);font-size:10px" title="Not a market price. Flat-vol Black-Scholes computed in the browser with ${t.bsInputs||'VIX as σ'}. The backend never prices tickets this way.">⚡ estimate (client-side BS: ${t.bsInputs||'VIX σ, T=dte/365'})</span>`
     : '<span style="color:var(--green);font-size:10px">● live chain data</span>';
-  const fillLabel=isBs?'BS':'';
   const lotsWarn=sugLots<1?'<span style="font-size:10px;color:var(--yellow)">⚠ 1 lot exceeds budget</span>':'';
   const expId='condor_'+(t.expiry||'x').replace(/-/g,'');
   const beUp=t.sc+t.credit, beDn=t.sp-t.credit;
+  const dec = ticketDecision('iron_condor');
+  const canLog = !dec || decisionTradeable(dec);
+  const decNote = dec && stratScore?.expiry && t.expiry && stratScore.expiry!==t.expiry
+    ? `<div style="font-size:10px;color:var(--dim)">decision evaluated on the ${stratScore.expiry.slice(5)} chain</div>` : '';
   return `
     <div style="border:1px solid ${isRecommended?'var(--accent)':'var(--border)'};border-radius:7px;padding:12px;background:var(--surface2)">
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
         <span style="font-weight:700;font-size:13px">${expStr} expiry</span>
         <span style="color:var(--muted);font-size:11px">${dte} cal days</span>
         ${recBadge}
+        ${decisionBadge(dec)}
         <div style="flex:1"></div>
         ${srcLabel}
       </div>
+      ${dec ? `<div style="margin:-2px 0 8px">${decisionReasonsHtml(dec)}${decNote}</div>` : ''}
       ${legHtml('SELL',`${t.expiry||''} ${t.sc} CE`,t.sellCe,isBs?'BS':'bid')}
       ${legHtml('SELL',`${t.expiry||''} ${t.sp} PE`,t.sellPe,isBs?'BS':'bid')}
       ${legHtml('BUY', `${t.expiry||''} ${t.lc} CE`,t.buyCe, isBs?'BS':'ask')}
@@ -1212,13 +1259,97 @@ function _condorTicketCard(t, isRecommended){
       <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <button class="btn ${isRecommended?'':'sec'}" id="${expId}-log-btn"
           onclick="quickLogTrade('condor','${t.expiry}')"
-          style="padding:5px 14px;font-size:12px;${isRecommended?'background:var(--accent);color:#000;':''}">
-          Log condor trade
+          ${canLog?'':'disabled'} title="${canLog?'':escHtml((DECISION_STYLE[dec.final]||{}).label+' — not eligible')}"
+          style="padding:5px 14px;font-size:12px;${canLog?(isRecommended?'background:var(--accent);color:#000;':''):'background:var(--surface);color:var(--dim);cursor:not-allowed;opacity:.6'}">
+          ${canLog ? 'Log condor trade' : `${(DECISION_STYLE[dec.final]||{}).label} — not eligible`}
         </button>
         ${lotsWarn}
         <span id="${expId}-log-status" style="font-size:11px"></span>
       </div>
     </div>`;
+}
+
+// ── eligibility decision (one source: /api/strategy/score → decision / eligibility) ──
+// The selector badge, the ticket "Log" buttons and the Regime tab's action
+// line all derive from the same field so they can never disagree.
+const DECISION_STYLE = {
+  GREEN:    {color:'var(--green)',  bg:'rgba(63,185,80,.14)',   label:'GREEN'},
+  AMBER:    {color:'var(--yellow)', bg:'rgba(210,153,34,.14)',  label:'AMBER'},
+  RED:      {color:'var(--red)',    bg:'rgba(248,81,73,.14)',   label:'RED'},
+  NO_TRADE: {color:'var(--red)',    bg:'rgba(248,81,73,.14)',   label:'NO TRADE'},
+};
+const escHtml = t => String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+function overallDecision(){ return stratScore && !stratScore.error ? stratScore.decision || null : null; }
+
+// Decision for one structure ('iron_fly' | 'iron_condor'): its own layer
+// verdicts, but NO TRADE overrides everything when nothing is tradeable.
+function ticketDecision(structure){
+  const overall = overallDecision();
+  if(!overall) return null;
+  const e = stratScore.eligibility?.[structure] || null;
+  if(overall.final==='NO_TRADE'){
+    return {final:'NO_TRADE', structure, reasons_against:(e?.reasons_against?.length ? e.reasons_against : overall.reasons_against)||[], reasons_for:e?.reasons_for||[]};
+  }
+  if(e) return {final:e.final, structure, reasons_against:e.reasons_against||[], reasons_for:e.reasons_for||[]};
+  return null;
+}
+
+function decisionBadge(d, size){
+  if(!d) return '';
+  const s = DECISION_STYLE[d.final] || DECISION_STYLE.RED;
+  const fs = size==='lg' ? '13px' : '10px';
+  return `<span style="display:inline-block;background:${s.color};color:#000;font-size:${fs};padding:2px 8px;border-radius:8px;font-weight:700;letter-spacing:.04em;white-space:nowrap">${s.label}</span>`;
+}
+
+// Reasons are always visible — never behind a tooltip.
+function decisionReasonsHtml(d){
+  if(!d) return '';
+  const s = DECISION_STYLE[d.final] || DECISION_STYLE.RED;
+  const against = d.reasons_against||[];
+  if(!against.length) return `<div style="font-size:11px;color:var(--green);margin-top:6px">✓ no objections on any layer</div>`;
+  return `<ul style="margin:6px 0 0 0;padding-left:16px;font-size:11px;color:${s.color};line-height:1.5">${against.map(r=>`<li>${escHtml(r)}</li>`).join('')}</ul>`;
+}
+
+function decisionTradeable(d){ return !!d && (d.final==='GREEN' || d.final==='AMBER'); }
+
+// Returns true if logging may proceed (AMBER asks first); explains otherwise.
+function confirmLogAllowed(structure){
+  const d = ticketDecision(structure);
+  if(!d){
+    return confirm('No eligibility decision loaded yet (strategy score not fetched).\nLog this trade anyway?');
+  }
+  if(!decisionTradeable(d)){
+    alert(`${DECISION_STYLE[d.final].label}: this trade is not eligible.\n\n• ${(d.reasons_against||[]).join('\n• ')}`);
+    return false;
+  }
+  if(d.final==='AMBER'){
+    return confirm(`AMBER — tradeable with caveats:\n\n• ${(d.reasons_against||[]).join('\n• ')}\n\nLog this trade anyway?`);
+  }
+  return true;
+}
+
+// Regime tab action line: NO TRADE / the decision wins over the static regime text.
+function regimeActionHtml(meta){
+  const d = overallDecision();
+  if(!d) return `<strong>Action:</strong> ${meta.action}`;
+  const s = DECISION_STYLE[d.final] || DECISION_STYLE.RED;
+  const struct = d.structure ? ({iron_fly:'Iron Fly', iron_condor:'Iron Condor'}[d.structure]||d.structure) : '';
+  const head = d.final==='NO_TRADE'
+    ? `<strong style="color:${s.color}">✗ NO TRADE</strong> — no structure passes eligibility this snapshot.`
+    : d.final==='RED'
+      ? `<strong style="color:${s.color}">✗ RED</strong> — ${escHtml(struct)} is not eligible.`
+      : `<strong style="color:${s.color}">${d.final==='GREEN'?'✓':'⚠'} ${s.label}</strong> — ${escHtml(struct)} is eligible${d.final==='AMBER'?' with caveats':''} (paper only).`;
+  const why = (d.reasons_against||[]).length
+    ? `<div style="font-size:11px;color:${s.color};margin-top:4px">Why: ${d.reasons_against.map(escHtml).join(' · ')}</div>` : '';
+  return `${head}${why}<div style="font-size:10px;color:var(--dim);margin-top:4px">Regime note: ${meta.action}</div>`;
+}
+
+function refreshRegimeAction(){
+  const line = el('regime-action-line');
+  if(!line || !featSnap) return;
+  const meta = REGIME_META[featSnap.regime||'R7']||REGIME_META['R7'];
+  line.innerHTML = regimeActionHtml(meta);
 }
 
 // ── strategy selector card ─────────────────────────
@@ -1230,8 +1361,13 @@ function renderStrategySelector(){
   const maxScore = Math.max(scores.iron_fly, scores.iron_condor, scores.short_strangle, 1);
   const recLabel = {iron_fly:'Iron Fly', iron_condor:'Iron Condor', short_strangle:'Short Strangle'}[recommendation]||recommendation;
   const recIsfly = recommendation==='iron_fly';
+  // Undefined-risk badge comes from the backend's payoff classification
+  // (stratScore.risk[name] = max_loss_kind); older responses fall back to the flag.
+  const riskKinds = stratScore.risk || {};
+  const undefinedRisk=(stratKey, fallback)=> riskKinds[stratKey] ? riskKinds[stratKey]!=='defined' : fallback;
 
   const scoreBar=(stratKey, label, isRec, isUndefined)=>{
+    isUndefined = undefinedRisk(stratKey, isUndefined);
     const score=scores[stratKey]||0;
     const pct=Math.round(score/maxScore*100);
     const col=isUndefined?'var(--dim)':isRec?'var(--green)':'var(--accent)';
@@ -1247,12 +1383,13 @@ function renderStrategySelector(){
     </div>`;
   };
 
-  const compRow=(label, flyV, condorV)=>{
+  const esc = t => String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  const compRow=(label, flyV, condorV, tip)=>{
     const pf=Math.round((flyV||0)*100), pc=Math.round((condorV||0)*100);
     const fc=flyV>0.6?'var(--green)':flyV>0.3?'var(--yellow)':'var(--red)';
     const cc=condorV>0.6?'var(--green)':condorV>0.3?'var(--yellow)':'var(--red)';
     return `<tr>
-      <td style="padding:3px 6px;color:var(--muted);font-size:11px">${label}</td>
+      <td style="padding:3px 6px;color:var(--muted);font-size:11px"${tip?` title="${esc(tip)}"`:''}>${label}${tip?' <span class="info">ⓘ</span>':''}</td>
       <td style="padding:3px 8px;text-align:center;color:${fc};font-weight:700;font-size:11px">${pf}%</td>
       <td style="padding:3px 8px;text-align:center;color:${cc};font-weight:700;font-size:11px">${pc}%</td>
     </tr>`;
@@ -1260,25 +1397,52 @@ function renderStrategySelector(){
 
   const flyCmp=components?.iron_fly||{}, cCmp=components?.iron_condor||{};
   const m=metrics||{};
+  // metrics.vrp_vp is the stored feature row's vrp ×100 — identical to the
+  // dashboard tile and the Regime tab, so show it the same way, with its own
+  // data time (features_as_of), which can lag ts_ist when the newest chain
+  // has no features yet.
+  const featAsOf = stratScore.features_as_of || stratScore.ts_ist;
 
   // Scores only rank fly vs condor; surface anything that undermines them.
   const warns=[];
   if(stratScore.inputs_ok===false) warns.push(`Inputs not trustworthy: ${stratScore.inputs_warning||'data stale'} — do not act on these scores.`);
-  if(['R5','R6','R4'].includes(stratScore.regime)) warns.push(`Regime ${stratScore.regime} is adverse for selling volatility — the score ranks structures, it does not say "sell now".`);
   const warnHtml=warns.map(w=>`<div style="margin-bottom:8px;padding:6px 10px;border:1px solid var(--yellow);border-radius:6px;color:var(--yellow);font-size:11px">⚠ ${w}</div>`).join('');
+
+  // The decision (GREEN / AMBER / RED / NO TRADE) is separate from the ranking:
+  // the bars say which structure fits best, the decision says whether to trade.
+  const dec = overallDecision();
+  const decStyle = dec ? (DECISION_STYLE[dec.final]||DECISION_STYLE.RED) : null;
+  const decStruct = dec?.structure ? ({iron_fly:'Iron Fly', iron_condor:'Iron Condor'}[dec.structure]||dec.structure) : null;
+  const perStructure = ['iron_fly','iron_condor'].map(k=>{
+    const e = ticketDecision(k); if(!e) return '';
+    const lbl = {iron_fly:'Iron Fly', iron_condor:'Iron Condor'}[k];
+    return `<div style="margin-top:6px"><span style="font-size:11px;color:var(--muted);margin-right:6px">${lbl}</span>${decisionBadge(e)}${decisionReasonsHtml(e)}</div>`;
+  }).join('');
+  const decisionHtml = dec ? `
+    <div style="margin-top:10px;padding:8px 12px;border-radius:6px;background:${decStyle.bg};border:1px solid ${decStyle.color}">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">Decision</span>
+        ${decisionBadge(dec,'lg')}
+        <span style="font-weight:700;font-size:13px;color:${decStyle.color}">${dec.final==='NO_TRADE' ? 'Nothing is eligible this snapshot' : escHtml(decStruct||'')}</span>
+        <span style="color:var(--dim);font-size:10px">paper only</span>
+      </div>
+      ${dec.final==='NO_TRADE' ? decisionReasonsHtml(dec) : ''}
+      ${perStructure}
+    </div>` : `<div style="margin-top:10px;font-size:11px;color:var(--yellow)">⚠ No eligibility decision in this response — reload after the server restarts.</div>`;
+
   el_s.innerHTML=warnHtml+`
     <div style="display:grid;grid-template-columns:1fr auto;gap:20px;align-items:start">
       <div>
         ${scoreBar('iron_fly',   'Iron Fly',       recIsfly,  false)}
-        ${scoreBar('iron_condor','Iron Condor',     !recIsfly, false)}
-        ${scoreBar('short_strangle','Short Strangle',false,   true)}
-        <div style="margin-top:10px;padding:8px 12px;border-radius:6px;
-          background:rgba(${recIsfly?'63,185,80':'88,166,255'},.12);
-          border:1px solid ${recIsfly?'var(--green)':'var(--accent)'}">
-          <span style="font-weight:700;font-size:13px;color:${recIsfly?'var(--green)':'var(--accent)'}">✓ ${recLabel}</span>
-          <span style="color:var(--muted);font-size:11px;margin-left:10px">Confidence: ${confidence}%</span>
+        ${scoreBar('iron_condor','Iron Condor',     recommendation==='iron_condor', false)}
+        ${scoreBar('short_strangle','Short Strangle',recommendation==='short_strangle', true)}
+        <div style="margin-top:10px;padding:6px 12px;border-radius:6px;border:1px solid var(--border)">
+          <span style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-right:8px">Best fit (ranking only)</span>
+          <span style="font-weight:700;font-size:12px;color:${recIsfly?'var(--green)':'var(--accent)'}">${recLabel}</span>
+          <span style="color:var(--muted);font-size:11px;margin-left:10px">score ${confidence}/100</span>
           <span style="color:var(--dim);font-size:10px;margin-left:10px">${recIsfly?'ATM straddle + ±6% wings':'±2% OTM strangle + ±5% wings'}</span>
         </div>
+        ${decisionHtml}
         <div style="margin-top:6px;font-size:10px;color:var(--dim)">
           Short Strangle is scored for reference only — undefined max-loss, never recommended.
         </div>
@@ -1292,13 +1456,14 @@ function renderStrategySelector(){
             <th style="padding:2px 8px;text-align:center;font-weight:400">Condor</th>
           </tr></thead>
           <tbody>
-            ${compRow(`VRP (${fmt(m.vrp_vp||0,1)} vp)`,     flyCmp.vrp,   cCmp.vrp)}
-            ${compRow(`ADX (${fmt(m.adx||0,0)})`,            flyCmp.adx,   cCmp.adx)}
-            ${compRow(`Eff Ratio (${fmt(m.eff_ratio||0,2)})`,flyCmp.range, cCmp.range)}
-            ${compRow(`Pin (${fmt(m.pin_score||0,2)})`,      flyCmp.pin,   cCmp.pin)}
-            ${compRow(`DTE (${fmt(m.dte||0,0)}d)`,           flyCmp.dte,   cCmp.dte)}
+            ${compRow(`IV−RV spread (${fmtVolPts(m.vrp_vp!=null?m.vrp_vp/100:null)})`, flyCmp.vrp, cCmp.vrp, defTip('vrp', featAsOf))}
+            ${compRow(`ADX (${fmt(m.adx||0,0)})`,            flyCmp.adx,   cCmp.adx,   defTip('adx_14', featAsOf))}
+            ${compRow(`Eff Ratio (${fmt(m.eff_ratio||0,2)})`,flyCmp.range, cCmp.range, defTip('eff_ratio', featAsOf))}
+            ${compRow(`Pin (${fmt(m.pin_score||0,2)})`,      flyCmp.pin,   cCmp.pin,   defTip('pin_score', featAsOf))}
+            ${compRow(`DTE (${fmt(m.dte||0,0)}d)`,           flyCmp.dte,   cCmp.dte,   defTip('dte_cal', featAsOf))}
           </tbody>
         </table>
+        <div style="font-size:10px;color:var(--dim);margin-top:4px">features as of ${fmtTs(featAsOf)||'—'}</div>
       </div>
     </div>`;
 }
@@ -1306,6 +1471,7 @@ function renderStrategySelector(){
 function _ticketCard(t, snap, isRecommended){
   if(!t) return '<div class="empty">No data</div>';
   const ls     = _LOT_SIZE;
+  if(!ls) return '<div class="empty">Lot size not loaded (/api/killswitch/portfolio) — refresh</div>';
   const budget = _CAPITAL * _RISK_BUDGET_PCT / 100;
   const mlInr  = t.maxLoss * ls;
   const sugLots= mlInr > 0 ? Math.floor(budget / mlInr) : 0;
@@ -1313,8 +1479,8 @@ function _ticketCard(t, snap, isRecommended){
   const crRatio= t.maxLoss > 0 ? (t.credit/t.maxLoss*100).toFixed(0) : '—';
   const dte    = t.dteCal ? Math.round(t.dteCal) : '?';
   const annCr  = t.dteCal && t.dteCal > 0 ? (t.credit / t.maxLoss * 100 * 365/t.dteCal).toFixed(0) : '—';
-  const isBs   = t.source==='bs' || (snap && snap.source==='bs_estimate');
-  const srcLabel = isBs ? '<span style="color:var(--yellow);font-size:10px">⚡ BS estimate — no live chain yet</span>'
+  const isBs   = t.source==='bs';
+  const srcLabel = isBs ? '<span style="color:var(--yellow);font-size:10px">⚡ estimate (client-side BS)</span>'
                         : '<span style="color:var(--green);font-size:10px">● live chain data</span>';
   const expStr = t.expiry ? t.expiry.slice(5).replace('-','-') : '?';
   const recBadge = isRecommended
@@ -1322,15 +1488,22 @@ function _ticketCard(t, snap, isRecommended){
   const lotsWarn = sugLots < 1
     ? '<span style="font-size:10px;color:var(--yellow)">⚠ 1 lot exceeds budget</span>' : '';
   const expId = t.expiry ? t.expiry.replace(/-/g,'') : 'x';
+  // Eligibility is evaluated on the primary snapshot; it gates every expiry's button.
+  const dec = ticketDecision('iron_fly');
+  const canLog = !dec || decisionTradeable(dec);
+  const decNote = dec && stratScore?.expiry && t.expiry && stratScore.expiry!==t.expiry
+    ? `<div style="font-size:10px;color:var(--dim)">decision evaluated on the ${stratScore.expiry.slice(5)} chain</div>` : '';
   return `
     <div style="border:1px solid ${isRecommended?'var(--green)':'var(--border)'};border-radius:7px;padding:12px;background:var(--surface2)">
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
         <span style="font-weight:700;font-size:13px">${expStr} expiry</span>
         <span style="color:var(--muted);font-size:11px">${dte} cal days</span>
         ${recBadge}
+        ${decisionBadge(dec)}
         <div style="flex:1"></div>
         ${srcLabel}
       </div>
+      ${dec ? `<div style="margin:-2px 0 8px">${decisionReasonsHtml(dec)}${decNote}</div>` : ''}
       ${legHtml('SELL',`${t.expiry||''} ${t.atm} CE`,t.sellCe,isBs?'BS':'bid')}
       ${legHtml('SELL',`${t.expiry||''} ${t.atm} PE`,t.sellPe,isBs?'BS':'bid')}
       ${legHtml('BUY', `${t.expiry||''} ${t.wingUp||'—'} CE`,t.buyCe,isBs?'BS':'ask')}
@@ -1345,8 +1518,9 @@ function _ticketCard(t, snap, isRecommended){
       </div>
       <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <button class="btn" id="dash-log-btn-${expId}" onclick="quickLogTrade('dashboard','${t.expiry}')"
-          style="background:${isRecommended?'var(--green)':'var(--accent)'};color:#000;padding:5px 14px;font-size:12px">
-          Log this trade (${lotsTxt})
+          ${canLog?'':'disabled'} title="${canLog?'':escHtml((DECISION_STYLE[dec.final]||{}).label+' — not eligible')}"
+          style="background:${canLog?(isRecommended?'var(--green)':'var(--accent)'):'var(--surface)'};color:${canLog?'#000':'var(--dim)'};padding:5px 14px;font-size:12px;${canLog?'':'cursor:not-allowed;opacity:.6'}">
+          ${canLog ? `Log this trade (${lotsTxt})` : `${(DECISION_STYLE[dec.final]||{}).label} — not eligible`}
         </button>
         ${lotsWarn}
         <span id="dash-log-status-${expId}" style="font-size:11px"></span>
@@ -1393,7 +1567,7 @@ function renderDashboardTicket(){
   const rec = stratScore?.recommendation || 'iron_fly';
 
   // Iron Fly
-  const flyT = targetSnap._bs_ticket || buildTicketFromChain(targetSnap);
+  const flyT = buildTicketFromChain(targetSnap);
   const flyHtml = flyT && flyT.credit>0
     ? _ticketCard(flyT, targetSnap, rec==='iron_fly')
     : '<div class="empty" style="padding:20px">No fly data</div>';
@@ -1453,7 +1627,7 @@ function renderFullTicket(){
   if(!chainSnap||!chainSnap.spot){ fullEl.innerHTML='<div class="empty">No chain data — click Refresh or wait for the next scheduled tick</div>'; return; }
 
   const tickets = (entries.length ? entries : [[chainSnap.expiry, chainSnap]])
-    .map(([exp, snap])=>{ const t=snap._bs_ticket||buildTicketFromChain(snap); return {exp,snap,t,dte:snap.dte_cal||0}; })
+    .map(([exp, snap])=>{ const t=buildTicketFromChain(snap); return {exp,snap,t,dte:snap.dte_cal||0}; })
     .filter(x=>x.t && x.t.credit>0 && x.t.maxLoss>0);
 
   if(!tickets.length){ fullEl.innerHTML='<div class="empty">No valid tickets</div>'; return; }
@@ -1472,6 +1646,7 @@ function renderFullTicket(){
   // Update sizing panel with recommended ticket
   const recTicket = tickets.find(x=>x.exp===recExp)?.t || tickets[0].t;
   const ls = _LOT_SIZE;
+  if(!ls){ setText('sz-mllot','lot size not loaded'); return; }
   const budget = _CAPITAL * _RISK_BUDGET_PCT / 100;
   const mlInr  = recTicket.maxLoss * ls;
   const lots   = mlInr > 0 ? Math.floor(budget / mlInr) : 0;
@@ -1487,12 +1662,16 @@ function renderFullTicket(){
   const tickLogEl = el('ticket-log-row');
   if(tickLogEl){
     const lotsLabel = `${Math.max(1,lots)} lot${Math.max(1,lots)>1?'s':''}`;
+    const dec = ticketDecision('iron_fly');
+    const canLog = !dec || decisionTradeable(dec);
     tickLogEl.innerHTML = `<button class="btn" id="ticket-log-btn"
-      onclick="quickLogTrade('ticket','${recExp}')"
-      style="background:var(--green);color:#000">
-      Log RECOMMENDED (${recExp} · ${lotsLabel})
+      onclick="quickLogTrade('ticket','${recExp}')" ${canLog?'':'disabled'}
+      style="${canLog?'background:var(--green);color:#000':'background:var(--surface);color:var(--dim);cursor:not-allowed;opacity:.6'}">
+      ${canLog ? `Log RECOMMENDED (${recExp} · ${lotsLabel})` : `${(DECISION_STYLE[dec.final]||{}).label} — not eligible`}
     </button>
-    <span id="ticket-log-status" style="font-size:11px;color:var(--muted);margin-left:10px"></span>`;
+    ${decisionBadge(dec)}
+    <span id="ticket-log-status" style="font-size:11px;color:var(--muted);margin-left:10px"></span>
+    ${dec ? decisionReasonsHtml(dec) : ''}`;
   }
   renderPayoff();
 }
@@ -1580,7 +1759,7 @@ function _posLogPreview(){
   const ml=parseFloat(el('pos-maxloss').value)||0;
   const lots=parseInt(el('pos-lots').value)||1;
   const ls=_LOT_SIZE;
-  if(cr>0&&ml>0){
+  if(cr>0&&ml>0&&ls){
     const capRisk=(ml*lots*ls).toLocaleString('en-IN',{maximumFractionDigits:0});
     const crInr=(cr*lots*ls).toLocaleString('en-IN',{maximumFractionDigits:0});
     const ratio=(cr/ml*100).toFixed(0);
@@ -1617,7 +1796,7 @@ async function quickLogTrade(source, expiry){
   let t;
   if(expiry && allChainSnaps[expiry]){
     const snap = allChainSnaps[expiry];
-    t = snap._bs_ticket || buildTicketFromChain(snap);
+    t = buildTicketFromChain(snap);
   } else {
     t = buildTicketFromChain();
   }
@@ -1626,7 +1805,12 @@ async function quickLogTrade(source, expiry){
     return;
   }
 
+  // Eligibility gate: RED / NO TRADE never logs; AMBER asks first.
+  // (Every source here journals an iron fly — see the legs below.)
+  if(!confirmLogAllowed('iron_fly')) return;
+
   const ls     = _LOT_SIZE;
+  if(!ls){ alert('Lot size not loaded from the server — refresh the page first.'); return; }
   const budget = _CAPITAL * _RISK_BUDGET_PCT / 100;
   const mlInr  = t.maxLoss * ls;
   const sugLots= mlInr > 0 ? Math.floor(budget / mlInr) : 0;
@@ -1727,9 +1911,9 @@ async function loadPositions(){
     const d = await api('/api/positions');
     const rows=(Array.isArray(d)?d:(d.positions||[])).filter(p=>p.status!=='closed');
     if(!rows.length){el('pos-body').innerHTML='<tr><td colspan="12" class="empty">No open positions — log a trade above</td></tr>';return;}
-    const ls=_LOT_SIZE||65;
+    const ls=_LOT_SIZE;
     el('pos-body').innerHTML=rows.map(p=>{
-      const capRisk=p.max_loss_pts&&p.n_lots?(p.max_loss_pts*p.n_lots*ls).toLocaleString('en-IN',{maximumFractionDigits:0}):'—';
+      const capRisk=p.max_loss_pts&&p.n_lots&&ls?(p.max_loss_pts*p.n_lots*ls).toLocaleString('en-IN',{maximumFractionDigits:0}):'—';
       const statusColor=p.status==='open'?'green':p.status==='paper'?'accent':'muted';
       const sn=(p.strategy||p.strategy_name||'—').replace('iron_','').replace('_',' ').toUpperCase();
       return `<tr id="pos-row-${p.id}">
@@ -1802,7 +1986,7 @@ async function fetchAndRenderLive(posId, entryCr, maxLoss, lots){
 }
 
 function renderLivePanel(panel, d, entryCr, maxLoss, lots){
-  const ls=_LOT_SIZE||65;
+  const ls=d.lot_size||_LOT_SIZE;
   const pnlInr=d.pnl_inr||0;
   const pnlSign=pnlInr>=0?'+':'';
   const pnlColor=pnlInr>=0?'var(--green)':'var(--red)';
@@ -1834,7 +2018,7 @@ function renderLivePanel(panel, d, entryCr, maxLoss, lots){
       <div style="background:rgba(255,255,255,.08);border-radius:4px;height:7px;overflow:hidden">
         <div style="height:100%;width:${Math.min(popPct,100)}%;background:${popColor};border-radius:4px;transition:width .5s"></div>
       </div>
-      <div style="font-size:10px;color:var(--muted);margin-top:2px">P(${fmt(d.be_lower||0,0)} ≤ NIFTY ≤ ${fmt(d.be_upper||0,0)}) at expiry · log-normal model</div>
+      <div style="font-size:10px;color:var(--muted);margin-top:2px" title="${(defTip('pop', d.data_ts)||'').replace(/"/g,'&quot;')}">P(${fmt(d.be_lower||0,0)} ≤ NIFTY ≤ ${fmt(d.be_upper||0,0)}) at expiry · lognormal, σ = VIX ${fmt(d.current_vix,1)}%, T = ${d.current_dte}/365 <span class="info">ⓘ</span></div>
     </div>`:'';
 
   // ── Gamma badge ─────────────────────────────────────────────────────────────
@@ -1966,7 +2150,7 @@ function renderLivePanel(panel, d, entryCr, maxLoss, lots){
         <div><span style="color:var(--muted)">VIX: </span><b>${d.current_vix!=null?fmt(d.current_vix,1)+'%':'—'}</b>
           ${d.current_vix&&d.rv_20?`<span style="color:var(--muted)"> · RV </span><b>${fmt(d.rv_20,1)}%</b>`:''}
         </div>
-        <div><span style="color:var(--muted)">VRP: </span><b style="color:${(d.vrp_pts||0)>0?'var(--green)':'var(--red)'}">${d.vrp_pts!=null?(d.vrp_pts>=0?'+':'')+fmt(d.vrp_pts,1)+' vp':'—'}</b></div>
+        <div title="${(defTip('vrp', d.features_as_of)||'').replace(/"/g,'&quot;')}"><span style="color:var(--muted)">IV−RV spread: </span><b style="color:${(d.vrp_pts||0)>0?'var(--green)':'var(--red)'}">${fmtVolPts(d.vrp_pts!=null?d.vrp_pts/100:null)}</b>${d.features_as_of?`<span style="color:var(--dim)"> · ${fmtTs(d.features_as_of)}</span>`:''}</div>
         <div><span style="color:var(--muted)">Regime: </span><b>${d.regime||'—'}</b></div>
       </div>
     </div>
@@ -2024,8 +2208,9 @@ function showCloseModal(posId, entryCr, maxLoss, lots){
 function hideCloseModal(){ el('close-modal').style.display='none'; _closingPosId=null; }
 function _updateClosePnl(cr,ml,lots){
   const debit=parseFloat(el('close-debit').value)||0;
-  const gross=(cr-debit)*lots*(_LOT_SIZE||65);
-  const ls=lots*(_LOT_SIZE||65);
+  if(!_LOT_SIZE){ el('close-pnl-preview').innerHTML='<span style="color:var(--yellow)">Lot size not loaded from the server — reload the page before closing.</span>'; return; }
+  const gross=(cr-debit)*lots*_LOT_SIZE;
+  const ls=lots*_LOT_SIZE;
   el('close-pnl-preview').innerHTML=`Gross P&L: <b style="color:var(--${gross>=0?'green':'red'})">${gross>=0?'+':''}₹${Math.abs(gross).toLocaleString('en-IN',{maximumFractionDigits:0})}</b> &nbsp;(${(cr-debit).toFixed(1)} pts × ${ls} qty)`;
 }
 async function submitClose(){
@@ -2046,7 +2231,8 @@ async function submitClose(){
     const pos=await api(`/api/positions/${_closingPosId}`);
     const cr=pos.entry_credit||0;
     const lots=pos.n_lots||1;
-    const ls=_LOT_SIZE||65;
+    const ls=_LOT_SIZE;
+    if(!ls){ status.innerHTML='<span style="color:var(--red)">Lot size not loaded from the server — reload the page and try again.</span>'; btn.disabled=false; btn.textContent='✓ Confirm Close'; return; }
     const grossPts=cr-debit;
     const grossInr=grossPts*lots*ls;
     await api(`/api/positions/${_closingPosId}`,{
@@ -2295,7 +2481,10 @@ async function runSeed(){
 
 async function refreshAll(){
   el('dot').className='dot stale';
-  await Promise.all([loadHealth(), loadChain(), loadFeatures(), loadPortfolio(), loadStrategyScore(), loadPositions()]);
+  // Lot size first: every ₹ figure on the page multiplies by it.  Metric
+  // definitions once: the ⓘ tooltips are built from them.
+  await Promise.all([loadPortfolio(), _DEFS ? Promise.resolve() : loadDefinitions()]);
+  await Promise.all([loadHealth(), loadChain(), loadFeatures(), loadStrategyScore(), loadPositions()]);
   renderFullTicket();
 }
 

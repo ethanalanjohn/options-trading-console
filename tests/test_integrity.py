@@ -493,6 +493,22 @@ class TestPrimarySnapshotAndStatus:
         ds = data_status(db, "NIFTY", 15, ist(2026, 11, 9, 13, 1))
         assert ds["chain_stale"] is True
 
+    def test_data_status_judges_the_snapshot_it_is_given(self, db):
+        """Per-expiry views pass their own snapshot: a days-old monthly chain
+        must not inherit the weekly's freshness."""
+        from backend.api.common import data_status, primary_snapshot
+        _snap_with_feat(db, "2026-11-09T13:55:00+05:30", "2026-11-17", 8, 0.15)
+        old = _snap_with_feat(db, "2026-11-04T13:55:00+05:30", "2026-11-24", 20, 0.14)
+        db.add(DailyOHLC(symbol="NIFTY", date="2026-11-06", open=1, high=2, low=1, close=2))
+        db.flush()
+        now = ist(2026, 11, 9, 14, 0)
+        assert data_status(db, "NIFTY", 15, now)["chain_stale"] is False        # feed-level: fresh
+        ds = data_status(db, "NIFTY", 15, now, snap=primary_snapshot(db, "NIFTY", "2026-11-24"))
+        assert ds["last_ok_snapshot"].id == old.id
+        assert ds["chain_stale"] is True and ds["blocked"] is True
+        assert ds["chain_market_age_s"] > 3 * 375 * 60                          # > 3 sessions
+        assert ds["blocked_reason"].startswith("data stale") and "2026-11-24" in ds["blocked_reason"]
+
 
 class TestExpiredPosition:
     def test_intrinsic_value_of_iron_fly(self):

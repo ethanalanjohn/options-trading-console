@@ -19,10 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-import math
-
-from scipy.stats import norm as _norm
-
+from backend.quant.definitions import pop_lognormal, to_vol_points
 from backend.db.session import get_db
 from backend.db.models import (
     Position,
@@ -448,21 +445,13 @@ def _reconstruct_wings(entry_credit: float, max_loss_pts: float, atm: float):
 
 def _compute_pop(spot: float, be_lower: float, be_upper: float,
                  dte_rem: float, vix_pct: float) -> Optional[float]:
+    """Probability of expiring within [be_lower, be_upper].
+
+    The formula lives in quant/definitions.py (`pop`): zero-drift lognormal,
+    σ = India VIX, T = calendar days / 365.  Rounded to 3 dp for display.
     """
-    Probability of expiring within [be_lower, be_upper] under a log-normal model.
-    Uses current VIX as the annualised vol proxy.
-    """
-    try:
-        if not all(v > 0 for v in [spot, be_lower, be_upper, dte_rem, vix_pct]):
-            return None
-        T     = dte_rem / 365.0
-        sigma = vix_pct / 100.0
-        sqT   = math.sqrt(T)
-        d_up  = math.log(be_upper / spot) / (sigma * sqT)
-        d_dn  = math.log(be_lower / spot) / (sigma * sqT)
-        return round(float(_norm.cdf(d_up) - _norm.cdf(d_dn)), 3)
-    except Exception:
-        return None
+    p = pop_lognormal(spot, be_lower, be_upper, dte_rem, vix_pct)
+    return None if p is None else round(p, 3)
 
 
 def _gamma_level(dte_rem: float, spot: Optional[float],
@@ -886,10 +875,12 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
     # ── market context + regime ───────────────────────────────────────────────
     from backend.api.common import primary_snapshot, features_for
     feat = features_for(db, primary_snapshot(db, sym))
+    feat_snap = db.get(SnapModel, feat.snapshot_id) if feat else None
+    features_as_of = feat_snap.ts_ist if feat_snap else None
     regime  = feat.regime  if feat else None
     vrp_raw = feat.vrp     if feat else None   # stored as decimal (e.g. 0.024)
     rv_20   = feat.rv_20   if feat else None
-    vrp_vp  = round(vrp_raw * 100, 2) if vrp_raw is not None else None  # → vol points
+    vrp_vp  = round(to_vol_points(vrp_raw), 2) if vrp_raw is not None else None  # → vol points
 
     # ── probability of profit & gamma level ──────────────────────────────────
     pop         = _compute_pop(current_spot, be_lower, be_upper, current_dte, current_vix)
@@ -988,6 +979,7 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
         # context
         "regime":              regime,
         "vrp_pts":             vrp_vp,
+        "features_as_of":      features_as_of,
         "rv_20":               round(rv_20 * 100, 1) if rv_20 is not None else None,
         "pct_elapsed":         round(pct_elapsed, 3) if pct_elapsed is not None else None,
         # signal
