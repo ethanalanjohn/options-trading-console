@@ -1,6 +1,13 @@
 """
 quant/black76.py — Black-76 option pricing and Greeks, vectorised over K.
 
+NUMERICAL KERNEL ONLY.  Application code must not import this module:
+`backend/quant/pricing.py` is the one pricing engine, applies the unit
+conventions (vega per vol point, theta per clock day, time-to-expiry clock,
+rate from settings, leg signs) and is what every consumer calls.  Only
+pricing.py and iv_solver.py (its root finder) import black76 — enforced by
+tests/test_pricing.py.
+
 Black-76 prices options on a forward F instead of the spot, using:
     d1 = [ln(F/K) + σ²T/2] / (σ√T)
     d2 = d1 − σ√T

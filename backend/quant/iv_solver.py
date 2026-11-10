@@ -19,7 +19,7 @@ from .black76 import price as b76_price, vega as b76_vega, call_delta, put_delta
 
 log = logging.getLogger(__name__)
 
-# Defaults (overridden from config in practice)
+# Defaults only; the engine (quant/pricing.py) passes [quant].solver_iv_lo/hi.
 _IV_LO   = 0.01
 _IV_HI   = 3.0
 _TOL     = 1e-6
@@ -83,7 +83,7 @@ def iv_from_mid(
 
     # --- 2. Newton-Raphson (fast path) ---
     try:
-        sig = _newton(F, K, T, r, mid, ot, tol=tol)
+        sig = _newton(F, K, T, r, mid, ot, tol=tol, lo=lo, hi=hi)
         if sig is not None:
             return sig
     except Exception:
@@ -101,10 +101,13 @@ def _newton(
     mid: float, opt_type: str,
     init_sigma: float = 0.3,
     tol: float = _TOL,
+    lo: float = _IV_LO,
+    hi: float = _IV_HI,
 ) -> Optional[float]:
-    """Newton-Raphson.  Returns None if delta is outside [0.05, 0.95] (unstable)."""
+    """Newton-Raphson, clamped to [lo, hi].  Returns None if delta is outside
+    [0.02, 0.98] (unstable) so Brent takes over."""
     ot = opt_type.upper()
-    sig = init_sigma
+    sig = min(max(init_sigma, lo), hi)
     for _ in range(_MAX_NEWTON):
         px  = float(b76_price(F, K, T, r, sig, ot))
         v   = float(b76_vega(F, K, T, r, sig))
@@ -112,7 +115,7 @@ def _newton(
             return None
         step = (px - mid) / v
         sig -= step
-        sig = max(_IV_LO, min(_IV_HI, sig))
+        sig = max(lo, min(hi, sig))
         if abs(step) < tol:
             # verify delta is in a stable region
             d = abs(float(call_delta(F, K, T, r, sig) if ot.startswith("C")
@@ -135,11 +138,14 @@ def batch_iv(
     min_price: float = 0.5,
     max_spread_pct_atm: float = 0.06,
     max_spread_pct_wing: float = 0.12,
+    lo: float = _IV_LO,
+    hi: float = _IV_HI,
 ) -> dict[tuple[float, str], Optional[float]]:
     """Solve IV for every (strike, opt_type) pair in one pass.
 
     Returns {(strike, opt_type): iv_or_None}.
     ATM strikes (within 3% of F) use the tighter spread filter.
+    `lo`/`hi` bound the solver ([quant].solver_iv_lo/hi via pricing.implied_vols).
     """
     result: dict[tuple[float, str], Optional[float]] = {}
     for strike in strikes:
@@ -155,5 +161,6 @@ def batch_iv(
                 bid=bid, ask=ask,
                 max_spread_pct=spread_pct,
                 min_price=min_price,
+                lo=lo, hi=hi,
             )
     return result

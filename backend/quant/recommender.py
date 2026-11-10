@@ -18,6 +18,7 @@ from .eligibility import EligibilityDecision, evaluate as evaluate_eligibility, 
 from .enumerator import EvaluatedCandidate, enumerate_candidates, candidate_to_dict
 from .scorer import CandidateScore, score_candidate
 from .strategies import risk_profile_of
+from .contracts import lot_size_for
 
 log = logging.getLogger(__name__)
 
@@ -108,7 +109,7 @@ def build_recommendation(
     snap_id  = getattr(snap, "id", None)
     snap_ts  = str(getattr(snap, "ts_ist", ""))
     spot     = float(getattr(snap, "spot", 0) or 0)
-    lot_size = cfg.risk.lot_size
+    lot_size = lot_size_for(getattr(snap, "symbol", None), snap_ts or None, cfg)
     stale_limit = getattr(getattr(cfg, "killswitch", None), "data_staleness_min", 60)
 
     # ── system-level gates ───────────────────────────────────────────────────

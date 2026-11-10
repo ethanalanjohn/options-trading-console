@@ -30,7 +30,7 @@ from sqlalchemy.orm import sessionmaker
 from backend.db.models import (
     ChainRow, ChainSnapshot as SnapModel, DailyOHLC, FeatureSnapshot,
 )
-from backend.feed.calendar import dte_effective
+from backend.quant import pricing
 from backend.feed.ohlc import fetch_daily_ohlc
 from backend.quant.pipeline import compute_quant_for_snapshot, _compute_and_persist_features
 from backend.settings import get_settings
@@ -42,6 +42,9 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="report what would change, write nothing")
     ap.add_argument("--limit", type=int, default=0, help="only process the newest N snapshots (testing)")
     ap.add_argument("--skip-ohlc", action="store_true")
+    ap.add_argument("--requant", action="store_true",
+                    help="re-solve forward/IV/greeks on every snapshot even when time-to-expiry "
+                         "is unchanged (use after a pricing-convention change, e.g. vega units)")
     args = ap.parse_args(argv)
 
     cfg = get_settings()
@@ -54,9 +57,10 @@ def main(argv=None) -> int:
 
     Session = sessionmaker(bind=engine, autoflush=False)
     quant_kw = dict(
-        r=cfg.quant.r, min_price=cfg.quant.min_option_price,
+        r=cfg.quant.r, q=cfg.quant.q, min_price=cfg.quant.min_option_price,
         max_spread_pct_atm=cfg.quant.max_spread_pct_atm,
         max_spread_pct_wing=cfg.quant.max_spread_pct_wing,
+        solver_iv_lo=cfg.quant.solver_iv_lo, solver_iv_hi=cfg.quant.solver_iv_hi,
         regimes_cfg=cfg.regimes, features_cfg=cfg.features,
     )
 
@@ -115,11 +119,16 @@ def main(argv=None) -> int:
         for n, sid in enumerate(ids, 1):
             snap = s.get(SnapModel, sid)
             try:
-                as_of = dt.date.fromisoformat(str(snap.ts_ist)[:10])
                 expiry = dt.date.fromisoformat(str(snap.expiry)[:10])
                 ww = snap.weekend_weight if snap.weekend_weight is not None else cfg.quant.weekend_weight
-                new_eff = dte_effective(as_of, expiry, ww)
+                # same stamp as main._stamp_and_persist: weighted trading time
+                # to the 15:30 expiry close including today's remaining session
+                new_eff = pricing.time_to_expiry(
+                    str(snap.ts_ist), expiry,
+                    convention=pricing.T_TRADING_WEIGHTED, weekend_weight=ww,
+                )
                 changed = snap.dte_eff is None or abs(new_eff - snap.dte_eff) > 1e-9
+                changed = changed or args.requant
                 if args.dry_run:
                     n_dte += changed
                     continue

@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session
 from backend.db.session import get_db
 from backend.db.models import Position
 from backend.settings import get_settings
+from backend.quant import contracts
+from backend.quant.contracts import ContractSpecError
 from backend.quant.journal import (
     position_to_trade_record,
     compute_journal_stats,
@@ -82,9 +84,19 @@ def get_journal(
         q = q.filter(Position.strategy == strategy)
     positions = q.order_by(Position.id.desc()).all()
 
-    cfg      = get_settings()
-    lot_size = cfg.risk.lot_size
-    return [_position_to_journal_entry(p, lot_size, cfg.costs) for p in positions]
+    cfg = get_settings()
+    from backend.api.routes.positions import _lot_size_of
+    out = []
+    for p in positions:
+        try:
+            out.append(_position_to_journal_entry(p, _lot_size_of(p, cfg), cfg.costs))
+        except ContractSpecError as exc:
+            # No lot size on file for this trade's entry date: list it, but
+            # with no rupee figures rather than figures from a guessed lot.
+            out.append({"id": p.id, "strategy": p.strategy, "symbol": p.symbol,
+                        "expiry": p.expiry, "status": p.status, "entry_date": p.entry_date,
+                        "spec_error": str(exc)})
+    return out
 
 
 @router.get("/journal/analytics")
@@ -102,11 +114,17 @@ def get_analytics(
         q = q.filter(Position.strategy == strategy)
     positions = q.order_by(Position.opened_ist.asc()).all()
 
-    cfg      = get_settings()
-    lot_size = cfg.risk.lot_size
+    cfg = get_settings()
+    from backend.api.routes.positions import _lot_size_of
 
     records = []
+    skipped: list[dict] = []
     for pos in positions:
+        try:
+            lot_size = _lot_size_of(pos, cfg)
+        except ContractSpecError as exc:
+            skipped.append({"id": pos.id, "reason": str(exc)})
+            continue
         r = position_to_trade_record(pos, lot_size, cfg.costs)
         if r is not None:
             records.append(r)
@@ -126,6 +144,8 @@ def get_analytics(
         "max_loss_streak": stats.max_loss_streak,
         "avg_holding_days": stats.avg_holding_days,
         "ir_est":          stats.ir_est,
+        # trades left out because no lot size is on file for their entry date
+        "skipped":         skipped,
     }
 
 
@@ -152,7 +172,10 @@ async def import_xlsx(
 
     try:
         from backend.quant.importer import parse_xlsx, import_trades
-        records = parse_xlsx(tmp_path, default_lot_size=cfg.risk.lot_size)
+        # Rows without a lot_size column get the primary symbol's lot size as
+        # of today (the import file does not say which contract terms applied);
+        # import_trades then prefers the dated spec for each row's entry date.
+        records = parse_xlsx(tmp_path, default_lot_size=contracts.lot_size_for(None, None, cfg))
         if not records:
             return {"inserted": 0, "message": "No data rows found in the uploaded file."}
 

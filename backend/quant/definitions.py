@@ -27,7 +27,7 @@ import math
 from dataclasses import dataclass, field, asdict
 from typing import Optional
 
-DEFINITIONS_VERSION = "1.0.0"
+DEFINITIONS_VERSION = "1.2.0"
 
 # Conventions shared by every definition below.
 _RV_BASIS = "252 trading days"
@@ -312,8 +312,129 @@ _DEFS: list[MetricDefinition] = [
        inputs=("expiry", "data_ts_ist", "holiday calendar", "quant.weekend_weight"),
        window="n/a", annualisation=_B76_BASIS,
        units="years (252 basis)", horizon="to expiry",
-       source_module="backend.feed.calendar.dte_effective",
-       notes="Expiry day counts in full; no intraday fraction. Used as T in every Black-76 call."),
+       source_module="backend.quant.pricing.time_to_expiry",
+       notes="Expiry day counts in full; the as-of day contributes the fraction of its "
+             "09:15–15:30 session still to run (0 at/after the close). Used as T in every "
+             "Black-76 call on chain data."),
+
+    # ── pricing engine (backend/quant/pricing.py) ───────────────────────────
+    # Every model price and Greek in the app comes from quant/pricing.py; the
+    # entries below are the conventions it applies (also pricing.CONVENTIONS).
+    _d(name="pricing_model", label="Option model",
+       formula="Black-76 on the forward: d1 = [ln(F/K) + σ²T/2]/(σ√T), d2 = d1 − σ√T; "
+               "C = e^{-rT}[F N(d1) − K N(d2)], P = e^{-rT}[K N(−d2) − F N(−d1)]",
+       inputs=("forward", "strike", "T", "r", "sigma", "opt_type"),
+       window="n/a", annualisation=_B76_BASIS,
+       units="index points per unit (1 lot = lot_size units)", horizon="to expiry",
+       source_module="backend.quant.pricing.price",
+       notes="Kernel in backend/quant/black76.py. Carry is inside F; no dividend term."),
+    _d(name="pricing_price", label="Model price",
+       formula="Black-76 price at the leg's σ; a structure's net premium = "
+               "Σ (+1 sell / −1 buy) × qty × price (= net credit = cost to close)",
+       inputs=("pricing_model",), window="n/a", annualisation="n/a",
+       units="index points per unit", horizon="to expiry",
+       source_module="backend.quant.pricing.price_legs",
+       notes="Chain tickets use quote fills (sell at bid, buy at ask), not the model."),
+    _d(name="pricing_delta", label="Delta",
+       formula="∂P/∂F: e^{-rT} N(d1) (call), −e^{-rT} N(−d1) (put)",
+       inputs=("pricing_model",), window="n/a", annualisation="n/a",
+       units="per 1 index point of the forward (|Δ| ≤ e^{-rT})", horizon="instantaneous",
+       source_module="backend.quant.pricing.price",
+       notes="Forward (discounted) delta, not spot delta: dF/dS = e^{(r−q)T}. "
+             "Net = Σ (+1 buy / −1 sell) × qty × delta; stored per unit on chain_row.delta."),
+    _d(name="pricing_gamma", label="Gamma",
+       formula="∂²P/∂F² = e^{-rT} n(d1) / (F σ √T)",
+       inputs=("pricing_model",), window="n/a", annualisation="n/a",
+       units="per 1 index point of the forward, per unit", horizon="instantaneous",
+       source_module="backend.quant.pricing.price",
+       notes="Same for calls and puts. Short structures have negative net gamma."),
+    _d(name="pricing_vega", label="Vega",
+       formula="∂P/∂σ per vol point = e^{-rT} F n(d1) √T / 100",
+       inputs=("pricing_model",), window="n/a", annualisation=_B76_BASIS,
+       units="index points per 1 vol point (σ → σ + 0.01), per unit", horizon="instantaneous",
+       source_module="backend.quant.pricing.price",
+       notes="chain_row.vega and every net_vega are per vol point (the kernel's per-1.00-vol "
+             "value ÷ 100). Position marks are × lot_size × n_lots → ₹ per vol point."),
+    _d(name="pricing_theta", label="Theta",
+       formula="∂P/∂t per day of the T clock = [r·P − e^{-rT} F n(d1) σ/(2√T)] / days_per_year",
+       inputs=("pricing_model", "dte_eff"), window="n/a", annualisation=_B76_BASIS,
+       units="index points per day, per unit; negative = decay for a long option",
+       horizon="next day",
+       source_module="backend.quant.pricing.price",
+       notes="On the default weighted-trading clock days_per_year = 252 and the value is per "
+             "trading day (a weekend step decays 0.45 × this). On the calendar clock (VIX-based "
+             "paths) days_per_year = 365, per calendar day. Position marks are × lot_size × "
+             "n_lots → ₹ per day."),
+    _d(name="pricing_rho", label="Rho",
+       formula="∂P/∂r with F held fixed = −T·P",
+       inputs=("pricing_model",), window="n/a", annualisation="n/a",
+       units="index points per 1.00 of rate, per unit", horizon="instantaneous",
+       source_module="backend.quant.pricing.price",
+       notes="Computed and returned by the engine; not stored on chain_row."),
+    _d(name="pricing_T", label="Time to expiry (T)",
+       formula="trading_weighted_252 (default): Σ_{d ∈ (as-of day, expiry]} "
+               "(1.0 trading | weekend_weight non-trading) / 252 + remaining session fraction of "
+               "the as-of day; calendar_act365: seconds to 15:30 IST on expiry / (365 × 86400)",
+       inputs=("data_ts_ist", "expiry", "holiday calendar", "quant.weekend_weight"),
+       window="n/a", annualisation="252 (trading clock) or 365 (calendar clock)",
+       units="years", horizon="to expiry",
+       source_module="backend.quant.pricing.time_to_expiry",
+       notes="The trading clock is what every stored IV/Greek lives on (= dte_eff). The "
+             "calendar clock is used wherever σ is a calendar-time vol: India VIX in PoP, the "
+             "positions model fallback, and the backtest's assumed VIX."),
+    _d(name="pricing_forward", label="Forward (F)",
+       formula="median over the 3 nearest-ATM strikes with both mids > 0 of "
+               "K + e^{rT}(C_mid − P_mid); fewer than 2 pairs → S·e^{(r−q)T}",
+       inputs=("chain_row.mid", "spot", "r", "q", "T"),
+       window="current snapshot", annualisation="n/a",
+       units="index points", horizon="to expiry",
+       source_module="backend.quant.pricing.forward",
+       notes="Stored as chain_snapshot.forward. The backtest and the positions model fallback "
+             "have no chain to read parity from and use the carry forward directly."),
+    _d(name="pricing_rate", label="Risk-free rate (r)",
+       formula="[quant].r from config.toml, stamped on chain_snapshot.r at capture",
+       inputs=("config.toml [quant].r",), window="n/a", annualisation="continuous, annual",
+       units="decimal (0.065 = 6.5%)", horizon="n/a",
+       source_module="backend.settings.QuantSettings",
+       notes="No literal rate anywhere in the pricing path; [quant].q enters only the carry forward."),
+    _d(name="pricing_iv", label="Implied vol (σ input)",
+       formula="root of Black-76 price(F, K, T, r, σ) − quote mid on [solver_iv_lo, solver_iv_hi]",
+       inputs=("chain_row.mid", "forward", "dte_eff", "r"),
+       window="current snapshot", annualisation=_B76_BASIS,
+       units="decimal annualised vol", horizon="to expiry",
+       source_module="backend.quant.pricing.implied_vol",
+       notes="Newton then Brent (quant/iv_solver.py). Filters: mid ≥ min_option_price, "
+             "spread/mid ≤ max_spread_pct_atm|wing."),
+    # ── contract specification (quant/contracts.py; GET /api/contracts) ────────
+    _d(name="contract_lot_size", label="Lot size",
+       formula="config.toml [[contracts.<SYMBOL>.history]].lot_size of the newest record with "
+               "effective_from ≤ as_of (entry date of a position, data date of a chain)",
+       inputs=("config.toml [contracts]", "as_of date"), window="n/a", annualisation="n/a",
+       units="units per lot (rupees per index point per lot = lot_size × multiplier)",
+       horizon="n/a", source_module="backend.quant.contracts.lot_size_for",
+       notes="A dated record, never a literal: no record covering the date → ContractSpecError. "
+             "[risk].lot_size is a deprecated alias (primary symbol, as of today)."),
+    _d(name="contract_strike_step", label="Strike step",
+       formula="config.toml [contracts] strike_step (dated); grid rounding = nearest multiple, "
+               "half-way up; chain-driven selection = nearest LISTED strike, ties to the lower",
+       inputs=("config.toml [contracts]",), window="n/a", annualisation="n/a",
+       units="index points", horizon="n/a",
+       source_module="backend.quant.contracts.round_to_strike / nearest_listed_strike",
+       notes="Only the backtest and the no-legs positions fallback round to the grid; every "
+             "chain-driven builder picks from the strikes the exchange lists."),
+    _d(name="contract_tick_size", label="Tick size",
+       formula="config.toml [contracts] tick_size (dated)", inputs=("config.toml [contracts]",),
+       window="n/a", annualisation="n/a", units="rupees per unit", horizon="n/a",
+       source_module="backend.quant.contracts.round_to_tick",
+       notes="Unset for NIFTY until confirmed; round_to_tick refuses while it is None. "
+             "Fills use raw bid/ask and are not tick-rounded."),
+    _d(name="contract_settlement", label="Settlement",
+       formula="[contracts] settlement_style (cash) · exercise_style (european) · settlement_time "
+               "(15:30 IST) on the expiry date; T = 0 after that instant",
+       inputs=("config.toml [contracts]",), window="n/a", annualisation="n/a",
+       units="n/a", horizon="expiry", source_module="backend.quant.contracts.settlement_datetime",
+       notes="Settled at the daily close print (NSE's last-30-minute weighted average is not "
+             "modelled). Expiry weekday ([contracts].expiry_weekday, Tuesday) feeds feed/calendar."),
 ]
 
 REGISTRY: dict[str, MetricDefinition] = {d.name: d for d in _DEFS}
@@ -363,10 +484,10 @@ def expected_move_model(forward: Optional[float], dte_eff: Optional[float],
         return None
     if forward <= 0 or dte_eff <= 0 or iv_atm <= 0:
         return None
-    from .black76 import call_price, put_price
+    from .pricing import value
     try:
         F, T = float(forward), float(dte_eff)
-        return float(call_price(F, F, T, r, iv_atm) + put_price(F, F, T, r, iv_atm))
+        return float(value(F, F, T, r, iv_atm, "CE") + value(F, F, T, r, iv_atm, "PE"))
     except Exception:
         return None
 

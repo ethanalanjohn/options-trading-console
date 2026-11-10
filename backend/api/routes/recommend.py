@@ -21,6 +21,7 @@ from backend.db.models import (
     FeatureSnapshot,
 )
 from backend.settings import get_settings
+from backend.quant.pricing import snapshot_pricing_meta
 from backend.quant.recommender import build_recommendation
 
 router = APIRouter()
@@ -97,7 +98,7 @@ def get_recommendation(
     # The portfolio layer needs the live book: open/paper positions (expired
     # ones excluded from capital at risk) and the kill switch.
     from backend.api.routes.killswitch import _portfolio_summary
-    portfolio = _portfolio_summary(db, cfg.risk.lot_size)
+    portfolio = _portfolio_summary(db)
     portfolio["killswitch_active"] = killswitch_active
 
     rec = build_recommendation(
@@ -125,4 +126,7 @@ def get_recommendation(
         "decision":          rec.decision,
         "top":               rec.top,
         "ranked":            rec.ranked,
+        # conventions behind top/ranked[].net_* (chain-row Black-76 greeks)
+        "pricing":           snapshot_pricing_meta(snap)
+                             | {"price_source": "chain fills: sell at bid, buy at ask"},
     }

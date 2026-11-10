@@ -47,11 +47,13 @@ from backend.db.models import (
 from backend.feed import build_feed, set_active_feed, get_active_feed
 from backend.feed.calendar import (
     is_trading_day, is_expiry_tuesday, is_nse_open_now,
-    nearest_expiry, resolve_expiry, dte_effective,
+    nearest_expiry, resolve_expiry,
     last_completed_session_date,
+    SESSION_CLOSE, CLOSING_PRINT_GRACE,
 )
 from backend.feed.base import ChainSnapshot
 from backend.feed.ohlc import clean_daily_bars, fetch_daily_ohlc
+from backend.quant import pricing
 from backend.settings import get_settings
 from backend.api.routes import health as health_routes
 from backend.api.routes import chain as chain_routes
@@ -62,6 +64,7 @@ from backend.api.routes import positions as positions_routes
 from backend.api.routes import journal as journal_routes
 from backend.api.routes import backtest as backtest_routes
 from backend.api.routes import killswitch as killswitch_routes
+from backend.api.routes import contracts as contracts_routes
 from backend.quant.pipeline import compute_quant_for_snapshot
 from backend.quant.playbook import mark_position
 from backend.db.models import DailyOHLC, Position, PositionMark
@@ -72,7 +75,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 IST = pytz.timezone("Asia/Kolkata")
 
 # The exchange keeps publishing for a few minutes after 15:30 (closing print).
-_CLOSE_GRACE = dt.time(15, 45)
+_CLOSE_GRACE = CLOSING_PRINT_GRACE
 # Never hit the feed for the same contract more often than this.
 _FETCH_MIN_INTERVAL_S = 30.0
 _EXPIRY_LIST_TTL_S = 3600.0
@@ -178,7 +181,7 @@ def write_snapshot(
 def _stamp_and_persist(snap: ChainSnapshot, now_ist: dt.datetime, settings) -> str:
     """Validate, time-stamp and store one fetched snapshot."""
     in_session = is_nse_open_now(now_ist) or (
-        is_trading_day(now_ist.date()) and dt.time(15, 30) < now_ist.time() <= _CLOSE_GRACE
+        is_trading_day(now_ist.date()) and SESSION_CLOSE < now_ist.time() <= _CLOSE_GRACE
     )
 
     # An "ok" snapshot must actually contain a priced chain and a spot.
@@ -229,7 +232,14 @@ def _stamp_and_persist(snap: ChainSnapshot, now_ist: dt.datetime, settings) -> s
     if dte_cal < 0:
         return "skipped:expired"
     snap.dte_cal = dte_cal
-    snap.dte_eff = dte_effective(as_of_date, snap.expiry, settings.quant.weekend_weight)
+    # Weighted trading time to the 15:30 expiry close, including the part of
+    # today's session still to run (so a 09:20 chain is not priced "as of the
+    # close", and an expiry-day chain keeps a positive T until 15:30).
+    snap.dte_eff = pricing.time_to_expiry(
+        as_of, snap.expiry,
+        convention=pricing.T_TRADING_WEIGHTED,
+        weekend_weight=settings.quant.weekend_weight,
+    )
     snap.weekend_weight = settings.quant.weekend_weight
     snap.r = settings.quant.r
 
@@ -259,8 +269,8 @@ def mark_open_positions(snap_id: int) -> int:
     against a chain for its own contract month.
     """
     import json as _json
+    from backend.quant.contracts import lot_size_for, ContractSpecError
     settings = get_settings()
-    lot_size = settings.risk.lot_size
     written = 0
 
     with get_session() as db:
@@ -293,6 +303,13 @@ def mark_open_positions(snap_id: int) -> int:
                     continue
                 entry_credit = pos.entry_credit or 0.0
                 stop_loss_pts = pos.stop_loss or (entry_credit * settings.exits.loss_multiple_fly)
+                # The lot size this position carries: its contract spec as of
+                # its entry date.  No record → no mark (never a guessed lot).
+                try:
+                    lot_size = lot_size_for(pos.symbol, pos.entry_date or (pos.opened_ist or "")[:10] or None, settings)
+                except ContractSpecError as exc:
+                    log.warning("position %d not marked: %s", pos.id, exc)
+                    continue
 
                 entry_dte = None
                 if pos.entry_snapshot_id:
@@ -414,9 +431,12 @@ def _persist_snapshot(snap: ChainSnapshot) -> int:
                 compute_quant_for_snapshot(
                     snap_id, db,
                     r=settings.quant.r,
+                    q=settings.quant.q,
                     min_price=settings.quant.min_option_price,
                     max_spread_pct_atm=settings.quant.max_spread_pct_atm,
                     max_spread_pct_wing=settings.quant.max_spread_pct_wing,
+                    solver_iv_lo=settings.quant.solver_iv_lo,
+                    solver_iv_hi=settings.quant.solver_iv_hi,
                     regimes_cfg=settings.regimes,
                     features_cfg=settings.features,
                 )
@@ -752,6 +772,7 @@ app.include_router(positions_routes.router,  prefix="/api", tags=["positions"])
 app.include_router(journal_routes.router,    prefix="/api", tags=["journal"])
 app.include_router(backtest_routes.router,   prefix="/api", tags=["backtest"])
 app.include_router(killswitch_routes.router, prefix="/api", tags=["killswitch"])
+app.include_router(contracts_routes.router,  prefix="/api", tags=["contracts"])
 
 
 _FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")
@@ -805,9 +826,12 @@ def admin_seed():
                 compute_quant_for_snapshot(
                     snap_row.id, db,
                     r=settings.quant.r,
+                    q=settings.quant.q,
                     min_price=settings.quant.min_option_price,
                     max_spread_pct_atm=settings.quant.max_spread_pct_atm,
                     max_spread_pct_wing=settings.quant.max_spread_pct_wing,
+                    solver_iv_lo=settings.quant.solver_iv_lo,
+                    solver_iv_hi=settings.quant.solver_iv_hi,
                     regimes_cfg=settings.regimes,
                     features_cfg=settings.features,
                 )

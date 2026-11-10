@@ -19,10 +19,8 @@ from backend.db.models import (
     ChainSnapshot as SnapModel, ChainRow,
     FeatureSnapshot as FeatSnap, DailyOHLC, EventCalendar,
 )
-from backend.quant.forward import forward_from_parity
-from backend.quant.iv_solver import batch_iv
+from backend.quant import pricing
 from backend.quant.smile import fit_smile, evaluate_smile
-from backend.quant.black76 import greeks as b76_greeks
 from backend.quant.features import compute_features
 from backend.quant.regime import classify_regime
 
@@ -33,14 +31,23 @@ def compute_quant_for_snapshot(
     snapshot_id: int,
     session,
     *,
-    r: float = 0.065,
-    min_price: float = 0.5,
-    max_spread_pct_atm: float = 0.06,
-    max_spread_pct_wing: float = 0.12,
+    r: Optional[float] = None,
+    q: Optional[float] = None,
+    min_price: Optional[float] = None,
+    max_spread_pct_atm: Optional[float] = None,
+    max_spread_pct_wing: Optional[float] = None,
     regimes_cfg=None,
     features_cfg=None,
+    solver_iv_lo: Optional[float] = None,
+    solver_iv_hi: Optional[float] = None,
 ) -> None:
-    """Read raw rows for `snapshot_id`, compute forward / IV / greeks, persist."""
+    """Read raw rows for `snapshot_id`, compute forward / IV / greeks, persist.
+
+    All pricing goes through `backend.quant.pricing` (Black-76 on the
+    forward, T = snap.dte_eff on the weighted-trading clock, vega per vol
+    point, theta per trading day).  Rate / dividend / solver bounds default
+    to [quant] in config.toml when not passed.
+    """
     snap: Optional[SnapModel] = session.get(SnapModel, snapshot_id)
     if snap is None or snap.status != "ok":
         return
@@ -49,6 +56,9 @@ def compute_quant_for_snapshot(
     spot = snap.spot
     if T is None or T <= 0 or spot is None:
         return
+    r = pricing.resolve_rate(r)
+    if q is None:
+        q = pricing.default_dividend_yield()
 
     rows: list[ChainRow] = (
         session.query(ChainRow)
@@ -77,22 +87,24 @@ def compute_quant_for_snapshot(
     ce_mids = {k: mids.get((k, "CE")) for k in strikes}
     pe_mids = {k: mids.get((k, "PE")) for k in strikes}
 
-    F = forward_from_parity(
-        strikes, ce_mids, pe_mids, r=r, T=T, spot=spot
-    )
+    fwd = pricing.forward(strikes, ce_mids, pe_mids, T=T, r=r, q=q, spot=spot)
+    F = fwd.forward
     if F is None or F <= 0:
-        F = spot  # fallback
+        F = spot  # no quotes and no spot-carry possible
     snap.forward = F
+    if fwd.source != "parity":
+        log.info("Snapshot %d: forward from %s (%d parity pairs)", snapshot_id, fwd.source, fwd.n_pairs)
 
     # ------------------------------------------------------------------
     # 2. Solve own IV for every strike × type
     # ------------------------------------------------------------------
-    iv_map = batch_iv(
+    iv_map = pricing.implied_vols(
         F, strikes, T, r, mids,
         bids=bids, asks=asks,
         min_price=min_price,
         max_spread_pct_atm=max_spread_pct_atm,
         max_spread_pct_wing=max_spread_pct_wing,
+        lo=solver_iv_lo, hi=solver_iv_hi,
     )
 
     # ------------------------------------------------------------------
@@ -120,11 +132,12 @@ def compute_quant_for_snapshot(
         iv_for_greeks = own_iv or s_iv
         if iv_for_greeks is not None and iv_for_greeks > 0:
             try:
-                g = b76_greeks(F, row.strike, T, r, iv_for_greeks, row.opt_type)
-                row.delta = g["delta"]
-                row.gamma = g["gamma"]
-                row.vega  = g["vega"]
-                row.theta = g["theta"]
+                g = pricing.price_option(F, row.strike, T, r, iv_for_greeks, row.opt_type,
+                                         t_convention=pricing.T_TRADING_WEIGHTED)
+                row.delta = g.delta
+                row.gamma = g.gamma
+                row.vega  = g.vega_per_volpt      # per vol point
+                row.theta = g.theta_per_day       # per weighted trading day
             except Exception as exc:
                 log.debug("Greeks failed for (%s, %s): %s", row.strike, row.opt_type, exc)
 
@@ -153,8 +166,9 @@ def compute_quant_for_snapshot(
 # (weekly) series; the rest are the "far" (monthly) series.  ATM IV is only
 # ever ranked against history from the same series.
 TENOR_SPLIT_DAYS = 12
-_SESSION_CLOSE_HHMM = "15:30"
-_LAST_INTRADAY_HHMM = "15:45"
+from backend.feed.calendar import SESSION_CLOSE as _SESSION_CLOSE, CLOSING_PRINT_GRACE as _GRACE
+_SESSION_CLOSE_HHMM = _SESSION_CLOSE.strftime("%H:%M")      # 15:30 — one definition (feed/calendar.py)
+_LAST_INTRADAY_HHMM = _GRACE.strftime("%H:%M")              # 15:45 closing-print grace
 
 
 def _load_ohlc_df(session, symbol: str, as_of_ts: Optional[str] = None) -> pd.DataFrame:

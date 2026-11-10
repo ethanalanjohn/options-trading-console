@@ -17,7 +17,7 @@ import numpy as np
 # _trapz was added in NumPy 2.0; np.trapz was removed in 2.0
 _trapz = getattr(np, "trapezoid", getattr(np, "trapz", None))
 
-from .black76 import call_price
+from .pricing import call_prices
 
 log = logging.getLogger(__name__)
 
@@ -50,10 +50,7 @@ def compute_rnd(
     # Clip to avoid solver blowup on degenerate IVs
     ivs = np.clip(ivs, 0.01, 3.0)
 
-    C_grid = np.array([
-        float(call_price(F, k, T, r, iv))
-        for k, iv in zip(K_grid, ivs)
-    ])
+    C_grid = np.asarray(call_prices(F, K_grid, T, r, ivs), dtype=float)
 
     # Numerical second derivative (Breeden-Litzenberger)
     dC2 = np.gradient(np.gradient(C_grid, K_grid), K_grid)

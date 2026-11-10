@@ -103,21 +103,17 @@ def compute_current_greeks(
     n_lots: int,
     lot_size: int,
 ) -> dict[str, float]:
-    """Net signed Greeks for the full position (n_lots × lot_size contracts)."""
-    net: dict[str, float] = {"delta": 0.0, "gamma": 0.0, "vega": 0.0, "theta": 0.0}
-    for leg in legs:
-        strike = float(leg["strike"])
-        opt_type = str(leg["opt_type"]).upper()
-        direction = str(leg["direction"]).lower()
-        row = rows_by_key.get((strike, opt_type))
-        if row is None:
-            continue
-        sign = -1 if direction == "sell" else 1
-        for greek in net:
-            v = getattr(row, greek, None)
-            if v is not None:
-                net[greek] += sign * float(v) * n_lots * lot_size
-    return net
+    """Net signed Greeks for the full position (n_lots × lot_size contracts).
+
+    Units follow quant/pricing: delta per index point of the forward, vega
+    per vol point, theta per weighted trading day — each × lot_size × n_lots
+    (so vega/theta are ₹ per vol point / per day for the whole position).
+    Position legs carry no qty (one contract per leg); the buy/sell sign is
+    applied by `pricing.aggregate_greeks`.
+    """
+    from .pricing import aggregate_greeks
+    agg = aggregate_greeks(legs, rows_by_key, scale=float(n_lots) * float(lot_size), use_qty=False)
+    return {g: agg[g] for g in ("delta", "gamma", "vega", "theta")}
 
 
 # ── strategy taxonomy for exit rules ──────────────────────────────────────────

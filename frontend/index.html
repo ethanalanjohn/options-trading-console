@@ -327,11 +327,12 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
     <div class="card">
       <div class="card-title">Greeks &amp; Sizing</div>
       <div class="kv" id="ticket-greeks">
-        <span class="k">Net Δ (delta)</span><span class="v" id="g-delta">—</span>
-        <span class="k">Net Γ (gamma)</span><span class="v" id="g-gamma">—</span>
-        <span class="k">Net V (vega)</span><span class="v" id="g-vega">—</span>
-        <span class="k">Net Θ (theta)</span><span class="v g" id="g-theta">—</span>
+        <span class="k">Net Δ (delta, per lot)</span><span class="v" id="g-delta">—</span>
+        <span class="k">Net Γ (gamma, per lot)</span><span class="v" id="g-gamma">—</span>
+        <span class="k">Net V (vega, pts / vol pt)</span><span class="v" id="g-vega">—</span>
+        <span class="k">Net Θ (theta, pts / trading day)</span><span class="v g" id="g-theta">—</span>
       </div>
+      <div id="g-meta" style="font-size:10px;color:var(--muted);margin-top:4px"></div>
       <hr/>
       <div class="card-title" style="margin-top:8px">Sizing</div>
       <div class="kv" id="ticket-sizing">
@@ -387,7 +388,7 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
         <input type="date" id="pos-entry-date"/>
       </div>
       <div class="form-row"><label>Spot at entry (₹)</label>
-        <input type="number" id="pos-spot" placeholder="e.g. 24180" step="50"/>
+        <input type="number" id="pos-spot" placeholder="e.g. 24180" data-step="strike_step"/>
       </div>
       <div class="form-row"><label>Net credit received (pts)</label>
         <input type="number" id="pos-credit" placeholder="e.g. 445" step="1"/>
@@ -437,7 +438,7 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
         <input type="number" id="close-debit" placeholder="0" min="0" step="1" value="0"/>
       </div>
       <div class="form-row"><label>Spot at exit (₹)</label>
-        <input type="number" id="close-spot" placeholder="e.g. 24300" step="50"/>
+        <input type="number" id="close-spot" placeholder="e.g. 24300" data-step="strike_step"/>
       </div>
       <div class="form-row"><label>Exit reason</label>
         <select id="close-reason">
@@ -661,6 +662,17 @@ let _selectedDashboardExpiry = null;
 // NSE lot size is set only from /api/killswitch/portfolio (loadPortfolio); nothing
 // on this page may assume a number for it.
 let _LOT_SIZE = null;
+// The contract spec (lot size, strike step, settlement, day-count clocks and the
+// [quant] pricing inputs) comes from /api/contracts (loadContracts).  No contract
+// fact is written as a number anywhere in this file; a builder that needs one
+// before it has loaded refuses instead of guessing.
+let _CONTRACT = null;
+function _contractField(name){ return _CONTRACT ? _CONTRACT[name] : null; }
+function _calendarDaysPerYear(){ return _CONTRACT && _CONTRACT.clocks ? _CONTRACT.clocks.calendar_act365 : null; }
+function _annualised(ratio, dteCal){
+  const dpy=_calendarDaysPerYear();
+  return (dpy && dteCal>0) ? ratio*dpy/dteCal : null;
+}
 // Capital and risk % — loaded from localStorage first, then backend as fallback
 let _CAPITAL         = parseFloat(localStorage.getItem('irondesk_capital'))      || 500000;
 let _RISK_BUDGET_PCT = parseFloat(localStorage.getItem('irondesk_risk_pct'))     || 10;
@@ -915,6 +927,7 @@ async function loadStrategyScore(){
     stratScore = await api('/api/strategy/score');
     if(stratScore.error) return;
     renderStrategySelector();
+    renderTicketGreeks();
     // Re-render everything that shows the decision so no view disagrees:
     // dashboard tickets, the Ticket tab's log row and the Regime action line.
     renderDashboardTicket();
@@ -947,7 +960,7 @@ function renderDashboardRV(){
   setText('d-ivpct', f.iv_percentile!=null ? fmt(f.iv_percentile,0) : '—');
   setText('d-ts', f.ts_slope!=null ? fmtVolPts(f.ts_slope) : '—');
   setText('d-pcr', f.pcr_oi!=null ? fmt(f.pcr_oi,2) : '—');
-  // Expected move: the stored `em` (spot × VIX × sqrt(dte_cal/365)).
+  // Expected move: the stored `em`, computed server-side (formula: /api/definitions → em).
   if(f.em!=null && f.spot){
     setText('d-impl', '±'+fmt(f.em,0)+' pts (±'+fmt(f.em/f.spot*100,1)+'%)');
   } else {
@@ -1160,13 +1173,19 @@ function buildTicketFromChain(snapData){
 
 // ── iron condor BS fallback ────────────────────────
 function buildCondorFromBS(spot, vix, dteCal, expiry){
-  const sigma=vix/100, T=dteCal/365, r=0.065, q=0.013, sFrac=0.02, wFrac=0.05;
-  const bsInputs=`S=${fmt(spot,0)}, σ=VIX ${fmt(vix,1)}%, T=${dteCal}/365, r=6.5%, q=1.3%`;
-  const sc=Math.round(spot*(1+sFrac)/50)*50;
-  const lc=Math.round(spot*(1+wFrac)/50)*50;
-  const sp=Math.round(spot*(1-sFrac)/50)*50;
-  const lp=Math.round(spot*(1-wFrac)/50)*50;
-  const atm=Math.round(spot/50)*50;
+  // Strike grid, day-count and r/q are contract / config facts served by
+  // /api/contracts; without them there is nothing honest to estimate from.
+  const step=_contractField('strike_step'), dpy=_calendarDaysPerYear();
+  const pin=_CONTRACT && _CONTRACT.pricing_inputs;
+  if(!(step>0) || !(dpy>0) || !pin || pin.r==null || pin.q==null || !(dteCal>0)) return null;
+  const sigma=vix/100, T=dteCal/dpy, r=pin.r, q=pin.q, sFrac=0.02, wFrac=0.05;
+  const bsInputs=`S=${fmt(spot,0)}, σ=VIX ${fmt(vix,1)}%, T=${dteCal}/${dpy}, r=${fmt(r*100,1)}%, q=${fmt(q*100,1)}%`;
+  const grid=x=>Math.floor(x/step+0.5)*step;   // = contracts.round_to_strike
+  const sc=grid(spot*(1+sFrac));
+  const lc=grid(spot*(1+wFrac));
+  const sp=grid(spot*(1-sFrac));
+  const lp=grid(spot*(1-wFrac));
+  const atm=grid(spot);
   const sellCe=_bsPrice(spot,sc,T,r,q,sigma,true);
   const sellPe=_bsPrice(spot,sp,T,r,q,sigma,false);
   const buyCe =_bsPrice(spot,lc,T,r,q,sigma,true);
@@ -1224,7 +1243,7 @@ function _condorTicketCard(t, isRecommended){
   const recBadge=isRecommended
     ? '<span style="background:var(--accent);color:#000;font-size:9px;padding:2px 7px;border-radius:8px;font-weight:700;margin-left:6px">RECOMMENDED</span>':''
   const srcLabel=isBs
-    ? `<span style="color:var(--yellow);font-size:10px" title="Not a market price. Flat-vol Black-Scholes computed in the browser with ${t.bsInputs||'VIX as σ'}. The backend never prices tickets this way.">⚡ estimate (client-side BS: ${t.bsInputs||'VIX σ, T=dte/365'})</span>`
+    ? `<span style="color:var(--yellow);font-size:10px" title="Not a market price. Flat-vol Black-Scholes computed in the browser with ${t.bsInputs||'VIX as σ'}. The backend never prices tickets this way.">⚡ estimate (client-side BS: ${t.bsInputs||'VIX σ'})</span>`
     : '<span style="color:var(--green);font-size:10px">● live chain data</span>';
   const lotsWarn=sugLots<1?'<span style="font-size:10px;color:var(--yellow)">⚠ 1 lot exceeds budget</span>':'';
   const expId='condor_'+(t.expiry||'x').replace(/-/g,'');
@@ -1478,7 +1497,8 @@ function _ticketCard(t, snap, isRecommended){
   const lotsTxt= sugLots > 0 ? `${sugLots} lot${sugLots>1?'s':''}` : '1 lot*';
   const crRatio= t.maxLoss > 0 ? (t.credit/t.maxLoss*100).toFixed(0) : '—';
   const dte    = t.dteCal ? Math.round(t.dteCal) : '?';
-  const annCr  = t.dteCal && t.dteCal > 0 ? (t.credit / t.maxLoss * 100 * 365/t.dteCal).toFixed(0) : '—';
+  const _ann   = _annualised(t.credit / t.maxLoss * 100, t.dteCal);   // calendar clock from /api/contracts
+  const annCr  = _ann!=null ? _ann.toFixed(0) : '—';
   const isBs   = t.source==='bs';
   const srcLabel = isBs ? '<span style="color:var(--yellow);font-size:10px">⚡ estimate (client-side BS)</span>'
                         : '<span style="color:var(--green);font-size:10px">● live chain data</span>';
@@ -1576,7 +1596,7 @@ function renderDashboardTicket(){
   let condorT = buildCondorFromChain(targetSnap);
   if((!condorT||condorT.credit<=0) && targetSnap.spot && (targetSnap.india_vix||chainSnap?.india_vix)){
     const vix = targetSnap.india_vix||chainSnap.india_vix;
-    condorT = buildCondorFromBS(targetSnap.spot, vix, targetSnap.dte_cal||30, targetSnap.expiry);
+    condorT = buildCondorFromBS(targetSnap.spot, vix, targetSnap.dte_cal, targetSnap.expiry);
   }
   const condorHtml = condorT && condorT.credit>0
     ? _condorTicketCard(condorT, rec==='iron_condor')
@@ -1616,6 +1636,26 @@ async function refreshChains(){
 function legHtml(action,desc,px,type){
   const cls=action==='SELL'?'sell':'buy';
   return `<div class="leg"><span class="la ${cls}">${action}</span><span class="ld">NIFTY ${desc}</span><span class="lp">${fmt(px,1)}</span><span class="lt">${type}</span></div>`;
+}
+
+// Ticket-tab net Greeks: the backend's fly ticket (chain-row Black-76 greeks,
+// per unit × qty, conventions in /api/definitions pricing_*). Nothing is
+// computed here.
+function renderTicketGreeks(){
+  const t = stratScore && stratScore.fly_ticket;
+  const pr = (t && t.pricing) || (stratScore && stratScore.pricing) || null;
+  const set = (id, v, dp) => { const e = el(id); if(e) e.textContent = (v==null) ? '—' : fmt(v, dp); };
+  if(!t){ set('g-delta'); set('g-gamma'); set('g-vega'); set('g-theta'); return; }
+  set('g-delta', t.net_delta, 3);
+  set('g-gamma', t.net_gamma, 6);
+  set('g-vega',  t.net_vega,  2);
+  set('g-theta', t.net_theta, 2);
+  setTip('g-delta', 'pricing_delta', pr && pr.as_of);
+  setTip('g-gamma', 'pricing_gamma', pr && pr.as_of);
+  setTip('g-vega',  'pricing_vega',  pr && pr.as_of);
+  setTip('g-theta', 'pricing_theta', pr && pr.as_of);
+  const m = el('g-meta');
+  if(m && pr) m.textContent = `${t.name} · ${pr.model} · IV: ${pr.iv_source.split(' (')[0]} · T: ${pr.t_convention} · as of ${pr.as_of ? fmtTs(pr.as_of) : '—'}`;
 }
 
 function renderFullTicket(){
@@ -2018,7 +2058,7 @@ function renderLivePanel(panel, d, entryCr, maxLoss, lots){
       <div style="background:rgba(255,255,255,.08);border-radius:4px;height:7px;overflow:hidden">
         <div style="height:100%;width:${Math.min(popPct,100)}%;background:${popColor};border-radius:4px;transition:width .5s"></div>
       </div>
-      <div style="font-size:10px;color:var(--muted);margin-top:2px" title="${(defTip('pop', d.data_ts)||'').replace(/"/g,'&quot;')}">P(${fmt(d.be_lower||0,0)} ≤ NIFTY ≤ ${fmt(d.be_upper||0,0)}) at expiry · lognormal, σ = VIX ${fmt(d.current_vix,1)}%, T = ${d.current_dte}/365 <span class="info">ⓘ</span></div>
+      <div style="font-size:10px;color:var(--muted);margin-top:2px" title="${(defTip('pop', d.data_ts)||'').replace(/"/g,'&quot;')}">P(${fmt(d.be_lower||0,0)} ≤ NIFTY ≤ ${fmt(d.be_upper||0,0)}) at expiry · lognormal, σ = VIX ${fmt(d.current_vix,1)}%, T = ${d.current_dte}/${(d.pricing&&d.pricing.days_per_year)||_calendarDaysPerYear()||'?'} <span class="info">ⓘ</span></div>
     </div>`:'';
 
   // ── Gamma badge ─────────────────────────────────────────────────────────────
@@ -2073,8 +2113,9 @@ function renderLivePanel(panel, d, entryCr, maxLoss, lots){
     <div style="display:flex;gap:14px;margin-top:8px;font-size:11px;flex-wrap:wrap">
       <span style="color:var(--muted)">Δ <b style="color:#fff">${fmt(d.net_delta,3)}</b></span>
       <span style="color:var(--muted)">Γ <b style="color:#fff">${fmt(d.net_gamma,5)}</b></span>
-      <span style="color:var(--muted)">ν <b style="color:#fff">${fmt(d.net_vega,1)}</b></span>
-      ${d.net_theta!=null?`<span style="color:var(--muted)">θ <b style="color:var(--green)">${fmt(d.net_theta,1)} pts/d</b></span>`:''}
+      <span style="color:var(--muted)">ν <b style="color:#fff">${fmt(d.net_vega,0)}</b> ₹/vol pt</span>
+      ${d.net_theta!=null?`<span style="color:var(--muted)">θ <b style="color:var(--green)">${fmt(d.net_theta,0)}</b> ₹/trading day</span>`:''}
+      <span style="color:var(--muted)" title="${(d.pricing&&_DEFS)?defTip('pricing_vega', d.pricing.greeks_as_of):''}">position greeks: chain Black-76 × lots × lot size${d.pricing&&d.pricing.greeks_as_of?` · as of ${fmtTs(d.pricing.greeks_as_of)}`:''}</span>
     </div>`:'<div style="font-size:10px;color:var(--muted);margin-top:6px">Greeks available after next scheduled mark</div>';
 
   panel.innerHTML=`
@@ -2370,13 +2411,30 @@ function _recomputePortfolioDisplay(capitalAtRiskInr){
   el('r-over-budget').style.display=overBudget?'flex':'none';
 }
 
+async function loadContracts(){
+  // The contract spec: GET /api/contracts (config.toml [contracts.<SYMBOL>]).
+  try{
+    const d=await api('/api/contracts');
+    const sym=d.primary_symbol, spec=d.symbols && d.symbols[sym];
+    if(!spec) return;
+    _CONTRACT={...spec, clocks:d.clocks, pricing_inputs:d.pricing_inputs, session_ist:d.session_ist, primary_symbol:sym};
+    if(spec.lot_size) _LOT_SIZE=spec.lot_size;
+    // numeric inputs step on the contract's strike grid
+    if(spec.strike_step>0) document.querySelectorAll('input[data-step="strike_step"]').forEach(i=>{ i.step=spec.strike_step; });
+  }catch(e){ console.warn('contracts', e); }
+}
+
 async function loadPortfolio(){
   try{
     const d=await api('/api/killswitch/portfolio');
     // Lot size always comes from backend (NSE regulatory, not user-editable)
     if(d.lot_size) _LOT_SIZE = d.lot_size;
+    if(d.contract && !_CONTRACT) _CONTRACT={...d.contract};
     const lsEl=el('r-lotsize-display');
-    if(lsEl) lsEl.innerHTML=`${_LOT_SIZE} <span style="font-size:10px">(from config)</span>`;
+    if(lsEl){
+      const eff=(d.contract&&d.contract.effective_from)?` · effective ${d.contract.effective_from}`:'';
+      lsEl.innerHTML=`${_LOT_SIZE} <span style="font-size:10px">(config.toml [contracts.${(d.contract&&d.contract.symbol)||'NIFTY'}]${eff})</span>`;
+    }
 
     // Only use backend capital/risk if user hasn't set their own values
     const hasLocalCapital  = localStorage.getItem('irondesk_capital')   !== null;
@@ -2483,7 +2541,7 @@ async function refreshAll(){
   el('dot').className='dot stale';
   // Lot size first: every ₹ figure on the page multiplies by it.  Metric
   // definitions once: the ⓘ tooltips are built from them.
-  await Promise.all([loadPortfolio(), _DEFS ? Promise.resolve() : loadDefinitions()]);
+  await Promise.all([loadContracts(), loadPortfolio(), _DEFS ? Promise.resolve() : loadDefinitions()]);
   await Promise.all([loadHealth(), loadChain(), loadFeatures(), loadStrategyScore(), loadPositions()]);
   renderFullTicket();
 }

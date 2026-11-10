@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from backend.db.session import get_db
 from backend.db.models import ChainSnapshot as SnapModel, ChainRow
 from backend.settings import get_settings
+from backend.quant.pricing import snapshot_pricing_meta
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -139,6 +140,8 @@ def get_chain(
         "source": snap.source,
         "status": snap.status,
         "latency_ms": snap.latency_ms,
+        # conventions behind legs[].iv_own/delta/gamma/vega/theta
+        "pricing": snapshot_pricing_meta(snap),
         "data_age_seconds": age_s,
         "market_age_seconds": market_age_s,
         "stale_warning": stale_warning,

@@ -2,8 +2,9 @@
 feed/calendar.py — NSE trading calendar and expiry resolution.
 
 Key market facts (verified Jul 2026):
-  - NIFTY weekly expiry: Tuesday (changed from Thursday on 1 Sep 2025)
-  - NIFTY monthly expiry: last Tuesday of the month
+  - NIFTY weekly expiry: Tuesday (changed from Thursday on 1 Sep 2025) —
+    read from config.toml [contracts.NIFTY].expiry_weekday, not hardcoded
+  - NIFTY monthly expiry: last expiry weekday of the month
   - Holiday rule: expiry shifts to the PREVIOUS trading day
   - BANKNIFTY: monthly only (no weeklies since Nov 2024), last Tuesday
 
@@ -161,22 +162,33 @@ def _last_weekday_of_month(year: int, month: int, weekday: int) -> date:
     return d
 
 
-def nifty_monthly_expiry(year: int, month: int) -> date:
-    """Last Tuesday of the month, rolling back to the previous trading day
-    if the natural Tuesday is a NSE holiday."""
-    d = _last_weekday_of_month(year, month, weekday=1)  # Tuesday = 1
+def expiry_weekday(symbol: Optional[str] = None) -> int:
+    """The contract's expiry weekday (Monday = 0) from config.toml
+    [contracts.<symbol>].expiry_weekday — Tuesday for NIFTY since Sep 2025.
+    Raises ContractSpecError when config does not state it."""
+    from backend.quant.contracts import expiry_weekday_for
+    return expiry_weekday_for(symbol)
+
+
+def nifty_monthly_expiry(year: int, month: int, weekday: Optional[int] = None) -> date:
+    """Last expiry weekday of the month (contract spec; Tuesday for NIFTY),
+    rolling back to the previous trading day if that day is a NSE holiday."""
+    wd = expiry_weekday() if weekday is None else int(weekday)
+    d = _last_weekday_of_month(year, month, weekday=wd)
     while not is_trading_day(d):
         d -= timedelta(days=1)
     return d
 
 
-def nifty_weekly_expiries_in_month(year: int, month: int) -> list[date]:
-    """All Tuesdays in (year, month), each resolved to the previous trading
-    day if the Tuesday itself is a holiday.  Returns a sorted list."""
+def nifty_weekly_expiries_in_month(year: int, month: int, weekday: Optional[int] = None) -> list[date]:
+    """All expiry weekdays (contract spec; Tuesdays for NIFTY) in (year,
+    month), each resolved to the previous trading day if the day itself is a
+    holiday.  Returns a sorted list."""
+    wd = expiry_weekday() if weekday is None else int(weekday)
     result: list[date] = []
     d = date(year, month, 1)
-    # advance to first Tuesday
-    while d.weekday() != 1:
+    # advance to the first expiry weekday
+    while d.weekday() != wd:
         d += timedelta(days=1)
     while d.month == month:
         exp = d
@@ -257,17 +269,18 @@ def nearest_expiry(
 # ---------------------------------------------------------------------------
 
 def is_expiry_tuesday(d: date) -> bool:
-    """True if d is a NIFTY expiry day (any weekly or monthly Tuesday expiry)."""
-    if d.weekday() != 1:                       # must be a Tuesday
-        # could still be a Monday rollback of a Tuesday holiday
-        pass
-    # check if d is any upcoming weekly expiry
+    """True if d is a NIFTY expiry day (any weekly or monthly expiry on the
+    contract's expiry weekday, or its holiday roll-back).  The name predates
+    the configurable weekday and is kept for the scheduler."""
     exps = nifty_weekly_expiries_in_month(d.year, d.month)
     return d in exps
 
 
 SESSION_OPEN = _dt.time(9, 15)
 SESSION_CLOSE = _dt.time(15, 30)
+# The exchange keeps publishing the closing print for a few minutes after the
+# close; rows stamped in (SESSION_CLOSE, CLOSING_PRINT_GRACE] are "the close".
+CLOSING_PRINT_GRACE = _dt.time(15, 45)
 
 
 def is_nse_open_now(now_ist) -> bool:  # type: ignore[valid-type]

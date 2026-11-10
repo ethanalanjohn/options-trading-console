@@ -9,6 +9,7 @@ GET  /api/killswitch/portfolio   — live portfolio risk snapshot
 from __future__ import annotations
 import datetime as dt
 import logging
+from typing import Optional
 
 import pytz
 from fastapi import APIRouter, Depends, HTTPException
@@ -18,6 +19,8 @@ from sqlalchemy.orm import Session
 from backend.db.session import get_db
 from backend.db.models import KillswitchState, Position
 from backend.settings import get_settings
+from backend.quant import contracts
+from backend.quant.contracts import ContractSpecError
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -36,27 +39,44 @@ def _get_or_create_ks(db: Session) -> KillswitchState:
     return ks
 
 
-def _portfolio_summary(db: Session, lot_size: int) -> dict:
-    """Aggregate open/paper positions into a portfolio risk snapshot."""
+def _portfolio_summary(db: Session, lot_size: Optional[int] = None) -> dict:
+    """Aggregate open/paper positions into a portfolio risk snapshot.
+
+    Each position is scaled by the lot size its contract spec gives for its
+    own symbol and entry date (`contracts.lot_size_for`).  `lot_size` is kept
+    only as the deprecated fallback for a position whose spec is not on file;
+    None means such a position is reported under `spec_errors` and excluded
+    from the capital-at-risk total instead of being guessed.
+    """
     positions = (
         db.query(Position)
         .filter(Position.status.in_(["open", "paper"]))
         .all()
     )
-    from backend.api.routes.positions import _is_expired
+    from backend.api.routes.positions import _is_expired, _lot_size_of
 
     total_max_loss = 0.0
     total_positions = 0
     expired_ids: list[int] = []
+    spec_errors: dict[int, str] = {}
+    lot_of: dict[int, Optional[int]] = {}
     for p in positions:
+        try:
+            lot_of[p.id] = _lot_size_of(p)
+        except ContractSpecError as exc:
+            if lot_size is not None:
+                lot_of[p.id] = int(lot_size)
+            else:
+                lot_of[p.id] = None
+                spec_errors[p.id] = str(exc)
         # An expired contract has already settled: it still needs closing in
         # the journal, but it is no longer capital at risk.
-        if _is_expired(p.expiry):
+        if _is_expired(p.expiry, symbol=p.symbol):
             expired_ids.append(p.id)
-        elif p.max_loss_pts and p.n_lots:
-            total_max_loss += p.max_loss_pts * p.n_lots * lot_size
+        elif p.max_loss_pts and p.n_lots and lot_of[p.id]:
+            total_max_loss += p.max_loss_pts * p.n_lots * lot_of[p.id]
         total_positions += 1
-    return {
+    out = {
         "open_positions": total_positions,
         "expired_unclosed_ids": expired_ids,
         "total_capital_at_risk_inr": round(total_max_loss, 2),
@@ -66,8 +86,10 @@ def _portfolio_summary(db: Session, lot_size: int) -> dict:
                 "strategy": p.strategy,
                 "n_lots": p.n_lots,
                 "max_loss_pts": p.max_loss_pts,
-                "capital_at_risk_inr": 0.0 if p.id in expired_ids else round(
-                    (p.max_loss_pts or 0) * (p.n_lots or 0) * lot_size, 2
+                "lot_size": lot_of[p.id],
+                "capital_at_risk_inr": 0.0 if p.id in expired_ids else (
+                    round((p.max_loss_pts or 0) * (p.n_lots or 0) * lot_of[p.id], 2)
+                    if lot_of[p.id] else None
                 ),
                 "status": p.status,
                 "expired": p.id in expired_ids,
@@ -75,6 +97,9 @@ def _portfolio_summary(db: Session, lot_size: int) -> dict:
             for p in positions
         ],
     }
+    if spec_errors:
+        out["spec_errors"] = spec_errors
+    return out
 
 
 # ── routes ─────────────────────────────────────────────────────────────────────
@@ -145,9 +170,13 @@ def reset_killswitch(req: ResetRequest, db: Session = Depends(get_db)):
 def portfolio_risk(db: Session = Depends(get_db)):
     """Return a real-time portfolio risk snapshot (open positions aggregated)."""
     cfg = get_settings()
-    lot_size = cfg.risk.lot_size
+    # `lot_size` stays in the response: the primary symbol's lot size as of
+    # today (what a NEW trade carries).  Open positions are each scaled by
+    # the lot size in force on their own entry date (see _portfolio_summary).
+    spec = contracts.spec_for(None, None, cfg)
+    lot_size = spec.lot_size
     capital = cfg.risk.capital
-    summary = _portfolio_summary(db, lot_size)
+    summary = _portfolio_summary(db)
 
     risk_frac = cfg.risk.risk_per_trade
     max_risk_pct = risk_frac * 100
@@ -156,6 +185,7 @@ def portfolio_risk(db: Session = Depends(get_db)):
     return {
         "capital": capital,
         "lot_size": lot_size,
+        "contract": spec.to_dict(),
         "risk_budget_pct": max_risk_pct,
         "capital_at_risk_inr": summary["total_capital_at_risk_inr"],
         "capital_at_risk_pct": round(used_pct, 2),

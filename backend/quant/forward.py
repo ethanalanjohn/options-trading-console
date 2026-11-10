@@ -21,17 +21,27 @@ def forward_from_parity(
     T: float,
     spot: Optional[float] = None,
     n_strikes: int = 3,
-) -> Optional[float]:
+    q: Optional[float] = None,
+    return_count: bool = False,
+):
     """Estimate the forward price from put-call parity.
 
     Selects the `n_strikes` listed strikes nearest to `spot` (or the
     mid-point of the chain if spot is unknown), computes F for each, and
     returns the median.
 
-    Returns None if fewer than 2 valid pairs are available.
+    Fewer than 2 valid pairs: the carry forward S·e^{(r−q)T} when `q` is
+    given (the engine always passes it), else the raw spot (legacy), else
+    None.  With `return_count=True` returns (forward, n_valid_pairs).
+
+    Callers should go through `backend.quant.pricing.forward`, which also
+    reports which source was used.
     """
+    def _ret(f, n):
+        return (f, n) if return_count else f
+
     if not strikes:
-        return None
+        return _ret(None, 0)
 
     # anchor for "nearest ATM"
     anchor = spot if spot is not None else np.median(strikes)
@@ -52,13 +62,16 @@ def forward_from_parity(
         if len(forward_estimates) >= n_strikes:
             break
 
-    if len(forward_estimates) < 2:
-        # fallback: use spot with carry if available
+    n_valid = len(forward_estimates)
+    if n_valid < 2:
+        # fallback: carry forward when the dividend yield is known, else spot
         if spot is not None:
-            return spot  # best we can do without valid quotes
-        return None
+            if q is not None:
+                return _ret(float(forward_from_carry(spot, r, q, T)), n_valid)
+            return _ret(float(spot), n_valid)  # legacy: best we can do without q
+        return _ret(None, n_valid)
 
-    return float(np.median(forward_estimates))
+    return _ret(float(np.median(forward_estimates)), n_valid)
 
 
 def forward_from_carry(
@@ -68,5 +81,6 @@ def forward_from_carry(
     T: float,
 ) -> float:
     """Theoretical forward: F = S · e^{(r−q)·T}.
-    Used as a fallback / sanity check only."""
-    return spot * np.exp((r - q) * T)
+    The parity fallback (and the backtest / positions model paths, which
+    have no chain to read parity from)."""
+    return float(spot * np.exp((r - q) * T))

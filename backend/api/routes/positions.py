@@ -30,7 +30,9 @@ from backend.db.models import (
 )
 from backend.settings import get_settings
 from backend.quant.playbook import _target_frac, _loss_multiple, mark_position
-from backend.quant.black76 import call_price, put_price
+from backend.quant import pricing
+from backend.quant import contracts
+from backend.quant.contracts import ContractSpecError
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -91,14 +93,24 @@ def _today_ist() -> dt.date:
     return dt.datetime.now(IST).date()
 
 
-def _is_expired(expiry: Optional[str], now: Optional[dt.datetime] = None) -> bool:
-    """True once the contract's last session has closed (15:30 IST on expiry)."""
+def _is_expired(expiry: Optional[str], now: Optional[dt.datetime] = None,
+                symbol: Optional[str] = None) -> bool:
+    """True once the contract has settled: after [contracts].settlement_time
+    IST on the expiry date (15:30 for NIFTY)."""
     try:
         exp = dt.date.fromisoformat(str(expiry))
     except (TypeError, ValueError):
         return False
     now = now or dt.datetime.now(IST)
-    return exp < now.date() or (exp == now.date() and now.time() > dt.time(15, 30))
+    settle = contracts.settlement_time_for(symbol)
+    return exp < now.date() or (exp == now.date() and now.time() > settle)
+
+
+def _lot_size_of(pos: Position, cfg=None) -> int:
+    """The lot size that applied to this position: its symbol's spec as of
+    its entry date (ContractSpecError when config.toml has no record)."""
+    as_of = pos.entry_date or (pos.opened_ist or "")[:10] or None
+    return contracts.lot_size_for(pos.symbol, as_of or None, cfg)
 
 
 def _legs_of(pos: Position) -> list[dict]:
@@ -121,7 +133,7 @@ def _intrinsic_value(legs: list[dict], spot: float) -> float:
 
 def _position_to_dict(pos: Position) -> dict:
     return {
-        "expired":       pos.status != "closed" and _is_expired(pos.expiry),
+        "expired":       pos.status != "closed" and _is_expired(pos.expiry, symbol=pos.symbol),
         "has_legs":      bool(_legs_of(pos)),
         "id":            pos.id,
         "strategy":      pos.strategy,
@@ -285,6 +297,12 @@ def open_position_manual(
     except ValueError:
         raise HTTPException(status_code=400, detail="entry_date must be an ISO date (YYYY-MM-DD)")
     status     = "paper" if cfg.ui.paper_mode else "open"
+    # The lot size this trade carries is the one in force on its entry date;
+    # refuse the row rather than journal it against an unknown contract.
+    try:
+        lot_size = contracts.lot_size_for(req.symbol, entry_date, cfg)
+    except ContractSpecError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
     legs_json = json.dumps([
         {**leg.model_dump(), "opt_type": leg.opt_type.upper(), "direction": leg.direction.lower()}
@@ -313,7 +331,7 @@ def open_position_manual(
     db.commit()
     db.refresh(pos)
 
-    capital_at_risk = req.max_loss_pts * req.n_lots * cfg.risk.lot_size
+    capital_at_risk = req.max_loss_pts * req.n_lots * lot_size
     log.info(
         "Manual position logged: %s %s %d lots cr=%.1f ml=%.1f cap_risk=%.0f",
         req.strategy_name, req.expiry_date, req.n_lots,
@@ -425,17 +443,54 @@ def get_marks(position_id: int, db: Session = Depends(get_db)):
 
 # ── helpers for /live ──────────────────────────────────────────────────────────
 
+# Model fallback for /live: Black-76 (quant/pricing) on the carry forward
+# S·e^{(r−q)T} at a flat σ = India VIX, T on the calendar ACT/365 clock the
+# VIX is quoted on.  Returns the cost to close (+ = value left in the shorts).
+_T_CONVENTION = pricing.T_CALENDAR
+
+
+def _model_value_legs(legs: list[dict], spot: float, T: float, r: float, q: float,
+                      sigma: float) -> float:
+    """Model value of the position's ACTUAL legs (any structure)."""
+    if T <= 0 or sigma <= 0:
+        return max(0.0, _intrinsic_value(legs, spot))
+    F = pricing.carry_forward(spot, T, r, q)
+    return pricing.price_legs(legs, F=F, T=T, r=r, sigma=sigma,
+                              t_convention=_T_CONVENTION).net_premium
+
+
 def _bs_iron_fly_value(spot, K, Ku, Kd, T, r, q, sigma) -> float:
-    if T <= 0:
-        intr = abs(spot - K)
-        wing = max(spot - Ku, 0) + max(Kd - spot, 0)
-        return max(0.0, intr - wing)
-    F = spot * (1 + (r - q) * T)
-    sell_ce = float(call_price(F, K,  T, r, sigma))
-    sell_pe = float(put_price( F, K,  T, r, sigma))
-    buy_ce  = float(call_price(F, Ku, T, r, sigma))
-    buy_pe  = float(put_price( F, Kd, T, r, sigma))
-    return (sell_ce + sell_pe) - (buy_ce + buy_pe)
+    """Model value of an iron fly reconstructed from (K, Ku, Kd) — only for
+    positions that carry no legs_json."""
+    legs = [
+        {"strike": K,  "opt_type": "CE", "direction": "sell"},
+        {"strike": K,  "opt_type": "PE", "direction": "sell"},
+        {"strike": Ku, "opt_type": "CE", "direction": "buy"},
+        {"strike": Kd, "opt_type": "PE", "direction": "buy"},
+    ]
+    return _model_value_legs(legs, spot, T, r, q, sigma)
+
+
+def _live_pricing_meta(mark_source: str, data_ts, current_vix, current_dte, r,
+                       greeks_as_of) -> dict:
+    """The `pricing` block of /positions/{id}/live."""
+    if mark_source == "chain":
+        meta = pricing.pricing_meta(as_of=data_ts, iv_source="chain quote mids (no model)",
+                                    t_convention=pricing.T_TRADING_WEIGHTED, r=r)
+        meta["model"] = "chain_mid"
+    elif mark_source.startswith("bs_estimate"):
+        meta = pricing.pricing_meta(
+            as_of=data_ts, iv_source=f"india_vix flat ({current_vix:.2f}%)",
+            t_convention=_T_CONVENTION, forward_source="carry",
+            T_years=max(0.0, float(current_dte or 0) / pricing.days_per_year(_T_CONVENTION)), r=r,
+        )
+    else:
+        meta = pricing.pricing_meta(as_of=data_ts, iv_source="none (intrinsic at settlement)",
+                                    t_convention=_T_CONVENTION, T_years=0.0, r=r)
+        meta["model"] = "intrinsic"
+    meta["greeks_source"] = "position_mark (chain greeks × n_lots × lot_size)"
+    meta["greeks_as_of"] = greeks_as_of
+    return meta
 
 
 def _reconstruct_wings(entry_credit: float, max_loss_pts: float, atm: float):
@@ -687,11 +742,15 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Position not found")
 
     cfg      = get_settings()
-    lot_size = cfg.risk.lot_size
+    sym      = pos.symbol or contracts.primary_symbol(cfg)
+    try:
+        lot_size = _lot_size_of(pos, cfg)
+        spec     = contracts.spec_for(sym, pos.entry_date or None, cfg)
+    except ContractSpecError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
     now_ist  = dt.datetime.now(IST)
-    expired  = _is_expired(pos.expiry, now_ist)
-    sym      = pos.symbol or "NIFTY"
+    expired  = _is_expired(pos.expiry, now_ist, symbol=sym)
 
     # ── chain snapshot for this expiry (freshest prices) ─────────────────────
     latest_snap = (
@@ -729,7 +788,7 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
         if bar is not None and bar.close:
             settlement_spot = float(bar.close)
             current_spot = settlement_spot
-            data_ts = f"{pos.expiry}T15:30:00+05:30"
+            data_ts = contracts.settlement_iso(pos.expiry, sym, cfg)
     else:
         # ── override spot/vix with a fresh feed call (bypasses stale DB snaps) ─
         # NSE allIndices is light and fast; chain fetch may fail while this succeeds.
@@ -749,18 +808,25 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
     n_lots       = pos.n_lots or 1
     entry_spot   = float(pos.entry_spot or current_spot or 24000)
 
-    # Reconstruct strikes from stored legs if available, else from credit+max-loss
-    atm    = round(entry_spot / 50) * 50
+    # Reconstruct strikes from stored legs if available, else from credit+max-loss.
+    # Without legs the geometry has to be snapped to the contract's strike
+    # grid, which config.toml must state; with legs the strikes are the legs'.
+    legs = _legs_of(pos)
+    step = spec.strike_step
+    if not legs and step is None:
+        raise HTTPException(status_code=422, detail=spec._missing_msg("strike_step")
+                            + " (needed to reconstruct a position logged without legs)")
+    _grid = (lambda x: contracts.round_to_strike(x, step)) if step is not None else (lambda x: float(x))
+    atm    = _grid(entry_spot)
     Ku, Kd = _reconstruct_wings(entry_credit, max_loss_pts, atm)
-    Ku = round(Ku / 50) * 50
-    Kd = round(Kd / 50) * 50
+    Ku = _grid(Ku)
+    Kd = _grid(Kd)
     try:
-        legs = _legs_of(pos)
         if legs:
             sells = [l for l in legs if l.get("direction") == "sell"]
             buys  = [l for l in legs if l.get("direction") == "buy"]
             if sells:
-                atm = round(sum(l["strike"] for l in sells) / len(sells) / 50) * 50
+                atm = _grid(sum(l["strike"] for l in sells) / len(sells))
             if len(buys) >= 2:
                 bstrikes = sorted(l["strike"] for l in buys)
                 Kd, Ku = int(bstrikes[0]), int(bstrikes[-1])
@@ -769,6 +835,20 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
 
     be_upper = atm + entry_credit
     be_lower = atm - entry_credit
+    if legs:
+        # Breakevens of the actual payoff (iron fly → atm ± credit as before;
+        # a condor or vertical gets its own, not the fly's).
+        try:
+            from backend.quant.risk_profile import classify_structure
+            _rp = classify_structure(legs, entry_credit, spot=entry_spot or None)
+            _below = [b for b in _rp.breakevens if b <= (current_spot or entry_spot)]
+            _above = [b for b in _rp.breakevens if b > (current_spot or entry_spot)]
+            if _below:
+                be_lower = float(max(_below))
+            if _above:
+                be_upper = float(min(_above))
+        except Exception as exc:
+            log.debug("breakevens from legs failed for position %d: %s", pos.id, exc)
 
     # ── price the position: chain rows if fresh, BS otherwise ────────────────
     # "Fresh" is judged in market time: the closing chain stays valid all
@@ -826,14 +906,21 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
             else "expired — settlement close not in price history yet (using last spot)"
         )
     elif chain_value is None:
-        # Fall back to BS when chain is absent or stale.
-        # Uses the live spot + VIX obtained from the feed above, so the BS price
-        # reflects today's market even when chain snapshots haven't been written.
-        T_rem = max(0.0, current_dte / 365)
+        # Fall back to the model when chain is absent or stale.
+        # Uses the live spot + VIX obtained from the feed above, so the model
+        # price reflects today's market even when chain snapshots haven't been
+        # written.  With legs known the ACTUAL structure is priced; the
+        # iron-fly reconstruction is only for positions without legs_json.
+        T_rem = max(0.0, current_dte / pricing.days_per_year(_T_CONVENTION))
         sigma = current_vix / 100.0
-        current_value = _bs_iron_fly_value(
-            current_spot, atm, Ku, Kd, T_rem, cfg.quant.r, cfg.quant.q, sigma
-        )
+        if legs:
+            current_value = _model_value_legs(
+                legs, current_spot, T_rem, cfg.quant.r, cfg.quant.q, sigma
+            )
+        else:
+            current_value = _bs_iron_fly_value(
+                current_spot, atm, Ku, Kd, T_rem, cfg.quant.r, cfg.quant.q, sigma
+            )
         if chain_snap_age_min is not None:
             mark_source = f"bs_estimate ({chain_snap_age_min:.0f}m stale chain)"
     else:
@@ -955,6 +1042,10 @@ def get_position_live(position_id: int, db: Session = Depends(get_db)):
         "current_dte":         current_dte,
         "data_ts":             data_ts,
         "mark_source":         mark_source,
+        # How current_value / greeks were produced (GET /api/definitions → pricing_*)
+        "pricing":             _live_pricing_meta(mark_source, data_ts, current_vix,
+                                                  current_dte, cfg.quant.r,
+                                                  latest_mark.ts_ist if latest_mark else None),
         # P&L (always fresh)
         "current_value":       round(current_value, 1),
         "mtm_pts":             round(mtm_pts, 1),

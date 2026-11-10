@@ -20,6 +20,7 @@ from urllib.parse import quote
 import requests
 
 from .base import BrokerFeed, ChainSnapshot, OptionLeg, MarginResult
+from .calendar import SESSION_CLOSE
 
 log = logging.getLogger(__name__)
 
@@ -251,7 +252,7 @@ class NSEScrape:
                 return None
             ts = dt.datetime.fromisoformat(stamp)
             today = dt.datetime.fromisoformat(_now_ist()).date()
-            if ts.date() != today or ts.time() < dt.time(15, 30):
+            if ts.date() != today or ts.time() < SESSION_CLOSE:
                 return None
             for d in j.get("data", []):
                 if d.get("index") == "NIFTY 50":

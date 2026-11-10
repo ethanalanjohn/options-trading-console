@@ -193,7 +193,10 @@ def _rich_settings(monkeypatch, capital=5_000_000):
     """config.toml's ₹5L × 2% cannot fund one lot; raise capital for the GREEN path."""
     import backend.settings as settings_mod
     from backend.api.routes import recommend as recommend_routes
-    cfg = settings_mod.Settings(risk=settings_mod.RiskSettings(capital=capital))
+    # The lot size is a contract fact ([contracts.NIFTY]), not a [risk] number:
+    # carry the real config's contract specs so sizing can resolve it.
+    cfg = settings_mod.Settings(risk=settings_mod.RiskSettings(capital=capital),
+                                contracts=settings_mod.get_settings().contracts)
     monkeypatch.setattr(settings_mod, "get_settings", lambda *a, **k: cfg)
     monkeypatch.setattr(recommend_routes, "get_settings", lambda *a, **k: cfg)
     return cfg

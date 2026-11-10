@@ -26,7 +26,8 @@ from typing import Optional
 
 import numpy as np
 
-from .black76 import call_price, put_price
+from . import pricing
+from . import contracts
 from .definitions import iv_rv_spread, to_vol_points
 from .costs import compute_round_trip_cost
 from .risk_profile import classify_structure, sizing_max_loss
@@ -45,10 +46,17 @@ class BacktestConfig:
     rv_multiple:                float = 1.15
     capital:                    float = 500_000.0
     risk_per_trade:             float = 0.10
-    lot_size:                   int   = 65
-    r:                          float = 0.065
-    q:                          float = 0.013
-    strike_step:                float = 50.0
+    # Contract facts: None → the [contracts.<symbol>] spec AS OF THE RUN DATE
+    # (resolved in __post_init__ and recorded in the run's config_json).  The
+    # backtest is a what-if at today's contract terms; historical lot sizes
+    # are not on file, so it never reads a dated lot size per entry date.
+    symbol:                     Optional[str]   = None
+    lot_size:                   Optional[int]   = None
+    strike_step:                Optional[float] = None
+    expiry_weekday:             Optional[int]   = None   # Monday = 0; None → spec
+    # None → [quant].r / [quant].q from config.toml (resolved in __post_init__)
+    r:                          Optional[float] = None
+    q:                          Optional[float] = None
     start_date: Optional[str]         = None
     end_date:   Optional[str]         = None
     # Multi-strategy (section 4.1)
@@ -62,6 +70,22 @@ class BacktestConfig:
     stop_loss_multiple:         float = 2.0    # exit when loss ≥ 2× entry credit
     time_weighted_elapsed_min:  float = 0.50   # 50% of cycle elapsed
     time_weighted_captured_min: float = 0.60   # 60% of credit captured
+
+    def __post_init__(self):
+        if self.r is None:
+            self.r = pricing.default_rate()
+        if self.q is None:
+            self.q = pricing.default_dividend_yield()
+        if self.symbol is None:
+            self.symbol = contracts.primary_symbol()
+        # Each raises ContractSpecError when config.toml does not state the
+        # fact — the backtest refuses rather than assume a grid or a lot.
+        if self.lot_size is None:
+            self.lot_size = contracts.lot_size_for(self.symbol)
+        if self.strike_step is None:
+            self.strike_step = contracts.strike_step_for(self.symbol)
+        if self.expiry_weekday is None:
+            self.expiry_weekday = contracts.expiry_weekday_for(self.symbol)
 
 
 # ── result types ───────────────────────────────────────────────────────────────
@@ -118,24 +142,36 @@ class BacktestResult:
 
 # ── calendar helpers ───────────────────────────────────────────────────────────
 
-def _last_tuesday(year: int, month: int) -> dt.date:
-    """Last Tuesday of the given month (NSE monthly expiry since Sep 2025)."""
+def _last_expiry_weekday(year: int, month: int, weekday: Optional[int] = None) -> dt.date:
+    """Last `weekday` (Monday = 0) of the month — the monthly expiry's natural
+    date.  `weekday` None reads the contract spec ([contracts].expiry_weekday).
+    No holiday roll-back: the backtest settles on the daily close nearest
+    that date (see `_monthly_cycles` callers)."""
+    if weekday is None:
+        weekday = contracts.expiry_weekday_for()
     last_day = _cal.monthrange(year, month)[1]
     d = dt.date(year, month, last_day)
-    offset = (d.weekday() - 1) % 7
+    offset = (d.weekday() - int(weekday)) % 7
     return d - dt.timedelta(days=offset)
+
+
+def _last_tuesday(year: int, month: int) -> dt.date:
+    """Backwards-compatible name: the last expiry weekday of the month as the
+    contract spec defines it (Tuesday for NIFTY since Sep 2025)."""
+    return _last_expiry_weekday(year, month)
 
 
 def _monthly_cycles(
     ohlc_dates: set[dt.date],
     start: Optional[dt.date],
     end: Optional[dt.date],
+    expiry_weekday: Optional[int] = None,
 ) -> list[tuple[dt.date, dt.date]]:
     """
     Generate (entry_date, expiry_date) pairs.
 
     entry_date  = earliest OHLC date in [month_start, expiry_date - 5d]
-    expiry_date = last Tuesday of the month
+    expiry_date = last expiry weekday of the month (contract spec)
     """
     if not ohlc_dates:
         return []
@@ -147,7 +183,7 @@ def _monthly_cycles(
     cycles = []
     y, m = first_date.year, first_date.month
     while dt.date(y, m, 1) <= last_date:
-        expiry = _last_tuesday(y, m)
+        expiry = _last_expiry_weekday(y, m, expiry_weekday)
         if expiry < first_date or expiry > last_date:
             m += 1
             if m > 12:
@@ -174,8 +210,9 @@ def _monthly_cycles(
 
 # ── pricing helpers ────────────────────────────────────────────────────────────
 
-def _snap(value: float, step: float) -> float:
-    return round(value / step) * step
+def _snap(value: float, step: Optional[float]) -> float:
+    """Nearest strike on the contract grid (contracts.round_to_strike)."""
+    return contracts.round_to_strike(value, step)
 
 
 def _trailing_rv(closes: list[float], window: int) -> float:
@@ -191,17 +228,44 @@ def _trailing_rv(closes: list[float], window: int) -> float:
     return math.sqrt(var * 252)
 
 
+# Every model price in the backtest comes from quant/pricing: Black-76 on the
+# carry forward S·e^{(r−q)T} (no chain to read parity from), flat σ, T on
+# the calendar ACT/365 clock — the clock the assumed VIX is quoted on.
+_T_CONVENTION = pricing.T_CALENDAR
+
+
+def _model_net_credit(spot: float, legs: list[dict], T: float, r: float, q: float,
+                      sigma: float) -> float:
+    """Net premium (+ = credit received) of `legs` at flat σ."""
+    F = pricing.carry_forward(spot, T, r, q)
+    return pricing.price_legs(legs, F=F, T=T, r=r, sigma=sigma,
+                              t_convention=_T_CONVENTION).net_premium
+
+
+def _fly_legs(K: float, Ku: float, Kd: float) -> list[dict]:
+    return [
+        {"strike": K,  "opt_type": "CE", "action": "sell"},
+        {"strike": K,  "opt_type": "PE", "action": "sell"},
+        {"strike": Ku, "opt_type": "CE", "action": "buy"},
+        {"strike": Kd, "opt_type": "PE", "action": "buy"},
+    ]
+
+
+def _condor_legs(Ksc: float, Ksp: float, Ku: float, Kd: float) -> list[dict]:
+    return [
+        {"strike": Ksc, "opt_type": "CE", "action": "sell"},
+        {"strike": Ksp, "opt_type": "PE", "action": "sell"},
+        {"strike": Ku,  "opt_type": "CE", "action": "buy"},
+        {"strike": Kd,  "opt_type": "PE", "action": "buy"},
+    ]
+
+
 def _bs_iron_fly_credit(
     spot: float, K: float, Ku: float, Kd: float,
     T: float, r: float, q: float, sigma: float,
 ) -> float:
     """Net credit for iron fly (positive = credit received)."""
-    F = spot * math.exp((r - q) * T)
-    sc = float(call_price(F, K,  T, r, sigma))
-    sp = float(put_price( F, K,  T, r, sigma))
-    lc = float(call_price(F, Ku, T, r, sigma))
-    lp = float(put_price( F, Kd, T, r, sigma))
-    return (sc + sp) - (lc + lp)
+    return _model_net_credit(spot, _fly_legs(K, Ku, Kd), T, r, q, sigma)
 
 
 def _bs_iron_condor_credit(
@@ -209,12 +273,7 @@ def _bs_iron_condor_credit(
     T: float, r: float, q: float, sigma: float,
 ) -> float:
     """Net credit for iron condor (sell OTM strangle, buy wings)."""
-    F = spot * math.exp((r - q) * T)
-    sc = float(call_price(F, Ksc, T, r, sigma))
-    sp = float(put_price( F, Ksp, T, r, sigma))
-    lc = float(call_price(F, Ku,  T, r, sigma))
-    lp = float(put_price( F, Kd,  T, r, sigma))
-    return (sc + sp) - (lc + lp)
+    return _model_net_credit(spot, _condor_legs(Ksc, Ksp, Ku, Kd), T, r, q, sigma)
 
 
 def _terminal_pnl(spot_exit: float, K: float, Ku: float, Kd: float,
@@ -268,16 +327,8 @@ def _bs_current_value(
     T_rem: float, r: float, q: float, sigma: float,
 ) -> float:
     """Current net value of the short-premium position (cost to close)."""
-    F = spot * math.exp((r - q) * T_rem)
-    lc = float(call_price(F, Ku,  T_rem, r, sigma))
-    lp = float(put_price( F, Kd,  T_rem, r, sigma))
-    if "condor" in strategy_name:
-        sc = float(call_price(F, Ksc, T_rem, r, sigma))
-        sp = float(put_price( F, Ksp, T_rem, r, sigma))
-    else:
-        sc = float(call_price(F, K,   T_rem, r, sigma))
-        sp = float(put_price( F, K,   T_rem, r, sigma))
-    return (sc + sp) - (lc + lp)
+    legs = _condor_legs(Ksc, Ksp, Ku, Kd) if "condor" in strategy_name else _fly_legs(K, Ku, Kd)
+    return _model_net_credit(spot, legs, T_rem, r, q, sigma)
 
 
 # ── strategy gates (playbook section 4.1) ─────────────────────────────────────
@@ -349,7 +400,9 @@ def _simulate_exits(
             pnl = _terminal_pnl_general(spot, strategy_name, K, Ksc, Ksp, Ku, Kd, credit)
             return pnl, "expiry", spot
 
-        T_rem = dte_rem / 252
+        # calendar time to the expiry close (ACT/365), the clock the VIX-type
+        # σ is quoted on — not calendar days over a 252 trading-day year
+        T_rem = pricing.time_to_expiry(d, expiry_date, convention=_T_CONVENTION)
         current_val = _bs_current_value(
             strategy_name, spot, K, Ksc, Ksp, Ku, Kd, T_rem, r, q, sigma
         )
@@ -569,7 +622,7 @@ def run_backtest(
     start = dt.date.fromisoformat(cfg.start_date) if cfg.start_date else None
     end   = dt.date.fromisoformat(cfg.end_date)   if cfg.end_date   else None
 
-    cycles       = _monthly_cycles(set(close_map.keys()), start, end)
+    cycles       = _monthly_cycles(set(close_map.keys()), start, end, cfg.expiry_weekday)
     sorted_dates = sorted(close_map.keys())
     budget       = cfg.capital * cfg.risk_per_trade
 
@@ -611,7 +664,7 @@ def run_backtest(
         K_atm = _snap(spot_entry, cfg.strike_step)
 
         dte_cal = (expiry_date - entry_date).days
-        T       = dte_cal / 252
+        T       = pricing.time_to_expiry(entry_date, expiry_date, convention=_T_CONVENTION)
 
         # Enumerate candidate strategies, apply gates, pick best
         best: Optional[dict] = None

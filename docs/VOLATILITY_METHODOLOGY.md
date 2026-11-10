@@ -53,8 +53,8 @@ Three different clocks are in use. Each metric says which one it uses.
 | Basis | Where | Why |
 |---|---|---|
 | **252 trading days** | `rv_20`, all historical-vol windows | Realised vol is measured on trading days. |
-| **Weighted trading time** `dte_eff = Σ(1.0 per trading day, 0.45 per weekend/holiday) / 252` | `iv_atm`, `iv_own`, Greeks, `em_model`, every Black-76 call | Weekends carry some but not full-day variance; 0.45 is the calibrated weight (`config.toml quant.weekend_weight`). |
-| **365 calendar days** | `em`, `pop`, anything that uses India VIX as σ | India VIX is an annualised calendar-time number for a 30-calendar-day horizon. |
+| **Weighted trading time** `dte_eff = Σ(1.0 per trading day, 0.45 per weekend/holiday) / 252 + remaining session fraction of the as-of day` (`pricing.T_TRADING_WEIGHTED`) | `iv_atm`, `iv_own`, Greeks, `em_model`, every Black-76 call on chain data | Weekends carry some but not full-day variance; 0.45 is the calibrated weight (`config.toml quant.weekend_weight`). |
+| **365 calendar days** to the 15:30 IST expiry close (`pricing.T_CALENDAR`) | `em`, `pop`, the positions model fallback, the backtest — anything that uses India VIX as σ | India VIX is an annualised calendar-time number for a 30-calendar-day horizon. |
 
 Consequences: `iv_atm − india_vix/100` (`ts_slope`) mixes bases; `em` and
 `em_model` will disagree by the ratio of the two clocks even when ATM IV
@@ -145,7 +145,7 @@ equals VIX. Neither is wrong; they answer different questions.
 
 ### dte_cal / dte_eff
 * `dte_cal = (expiry − exchange data date).days`.
-* `dte_eff = Σ over calendar days d in (data date, expiry] of (1.0 if trading day else 0.45) / 252`. The expiry day counts in full and there is no intraday fraction, so on expiry morning `dte_eff` is still one full day.
+* `dte_eff = Σ over calendar days d in (data date, expiry] of (1.0 if trading day else 0.45) / 252` **plus the fraction of the data day's 09:15–15:30 session still to run** (`backend.quant.pricing.time_to_expiry`, since Phase 1). The expiry day counts in full; a 09:20 snapshot the day before expiry has T ≈ 1.99 trading days (was 1.0), and an expiry-day snapshot keeps a positive T until the 15:30 close (was 0, which skipped the whole quant layer). Closing-print rows (≥ 15:30) are unchanged.
 
 ---
 
@@ -213,3 +213,53 @@ snapshot of this document or of stored history knows which values moved.
 * The iron-condor **client-side** Black-Scholes fallback on the dashboard (flat VIX σ, `T = dte_cal/365`, r = 6.5%, q = 1.3%) still exists, labelled "estimate (client-side BS: …)"; the fly/condor ticket cards are still priced in the browser from `/api/chain` legs with a one-sided max loss (Phase 1 replaces them with `/api/strategy/score`'s tickets).
 * No PoP enters candidate ranking; `rnd.py` is still unused (Phase 4).
 * Time bases remain three (252 / weighted 252 / 365); nothing converts between them before a subtraction (Phase 3).
+
+---
+
+## Phase 1 changes (2026-11-10) — one pricing engine
+
+`backend/quant/pricing.py` is now the only module that prices options or
+computes Greeks (`black76.py` is its numerical kernel; `tests/test_pricing.py`
+asserts no other backend module imports the kernel).  Its conventions are
+exported as `pricing.CONVENTIONS` and served as the `pricing_*` entries of
+`GET /api/definitions` (definitions v1.1.0).  Every API response that carries
+a model price or Greek (`/api/chain`, `/api/features`, `/api/strategy/score`
+and its tickets, `/api/candidates`, `/api/recommend`, `/api/positions/{id}/live`)
+now includes a `pricing` block: `model`, `conventions_ref`, `as_of`,
+`iv_source`, `t_convention`, `forward_source`, `T_years`, `r`.
+
+### Values that did NOT change
+* Kernel prices and delta / gamma / theta / rho are bit-identical (probe: max
+  abs diff 0 over a 1,080-point grid and a 122-row synthetic chain through
+  `compute_quant_for_snapshot`); analytic Greeks agree with central finite
+  differences to ≤ 2.3 × 10⁻⁴ relative over F ∈ [15k, 30k], K/F ∈ [0.8, 1.2],
+  T ∈ [1/365, 1], σ ∈ [0.05, 1.0] (14,994-point sweep; hypothesis tests).
+* `dte_eff` for rows stamped at or after 15:30 (every closing print and the
+  historical rows `iv_rank` / `vrp_z` compare against).
+
+### Values that DID change (deliberate)
+* **Vega is per vol point.** `chain_row.vega`, candidate / ticket `net_vega`
+  and `position_mark.net_vega` are the kernel's per-1.00-vol value ÷ 100.
+  Rows written before this change are in the old unit; run
+  `scripts/rebuild_derived.py` to restamp `chain_row` (marks are append-only).
+  Theta stays per weighted trading day (the clock the stored IVs live on);
+  the dashboard now labels both.
+* **Intraday T.** New snapshots' `dte_eff` include the remaining session
+  fraction (see `dte_cal / dte_eff` above).  This removes the spurious
+  morning IV inflation near expiry (audit: +41 % "IV jump" at 09:20 the day
+  before expiry) and lets expiry-day snapshots be priced.
+* **Backtest time basis** is calendar ACT/365 to the expiry close (was
+  calendar days / 252): entry credits fall ≈ 10 % at the same σ, so stored
+  `backtest_trade` rows and new runs are not comparable.
+* **Forward fallback** when fewer than two parity pairs price is the carry
+  forward `S·e^{(r−q)T}` (was raw spot, ≈ 100 pts low for a monthly).
+* **`[quant].solver_iv_lo / solver_iv_hi`** are now honoured (they were dead).
+* **`/api/positions/{id}/live` model fallback prices the position's actual
+  legs** (any structure) and its breakevens come from the payoff; an iron
+  condor was previously valued and breakeven-ed as an iron fly at one
+  strike (audit probe #7: 490.6 pts vs the true 134.7).  Iron flies are
+  unchanged except for the carry (exp instead of linear: ≤ 0.003 pts).
+* `strategies._evaluate` no longer classifies a payoff against a literal
+  24000 when the snapshot has no spot (falls back to the forward, then the
+  structure's centre).
+

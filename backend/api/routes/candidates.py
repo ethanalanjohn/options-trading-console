@@ -65,6 +65,7 @@ def get_candidates(
         "total":       len(evaluated),
         "liquid":      sum(1 for e in evaluated if e.liquid),
         "candidates":  [candidate_to_dict(e) for e in evaluated],
+        "pricing":     _pricing_block(snap),
     }
 
 
@@ -87,4 +88,10 @@ def get_candidate(
             status_code=404,
             detail=f"Strategy '{strategy_name}' could not be built from current chain."
         )
-    return candidate_to_dict(match)
+    return candidate_to_dict(match) | {"pricing": _pricing_block(snap)}
+
+
+def _pricing_block(snap) -> dict:
+    """Conventions behind the candidates' net greeks (chain-row Black-76)."""
+    from backend.quant.pricing import snapshot_pricing_meta
+    return snapshot_pricing_meta(snap) | {"price_source": "chain fills: sell at bid, buy at ask"}

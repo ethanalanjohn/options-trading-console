@@ -3,11 +3,15 @@ settings.py — load config.toml into typed Pydantic models.
 Import `get_settings()` everywhere; it caches the result after the first call.
 """
 from __future__ import annotations
+import datetime as _dt
+import logging
 import tomllib
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 from pydantic import BaseModel, Field
+
+log = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -96,9 +100,47 @@ class EligibilitySettings(BaseModel):
     portfolio_budget_frac: Optional[float] = None
 
 
+class ContractRecordSettings(BaseModel):
+    """One dated [[contracts.<SYMBOL>.history]] record.
+
+    Only `effective_from` is required; every other field is a fact that took
+    (or takes) effect on that date and overrides the same field of earlier
+    records.  A field left out is inherited from the previous record.
+    """
+    effective_from: _dt.date
+    lot_size: Optional[int] = None
+    strike_step: Optional[float] = None
+    tick_size: Optional[float] = None
+    expiry_weekday: Optional[str] = None     # "tuesday" … (case-insensitive)
+    multiplier: Optional[float] = None
+    note: Optional[str] = None
+
+
+class ContractSettings(BaseModel):
+    """[contracts.<SYMBOL>] — static facts plus the dated history.
+
+    Nothing here has a code default on purpose: a fact that is not written in
+    config.toml is unknown (None) and `quant/contracts.py` refuses to use it.
+    """
+    currency: Optional[str] = None
+    settlement_style: Optional[str] = None   # cash | physical
+    exercise_style: Optional[str] = None     # european | american
+    settlement_time: Optional[str] = None    # "HH:MM" IST
+    expiry_weekday: Optional[str] = None
+    multiplier: Optional[float] = None
+    tick_size: Optional[float] = None
+    lot_size: Optional[int] = None           # allowed at symbol level; a history record overrides
+    strike_step: Optional[float] = None
+    history: list[ContractRecordSettings] = Field(default_factory=list)
+
+
 class RiskSettings(BaseModel):
     capital: float = 500_000.0
-    lot_size: int = 65
+    # DEPRECATED alias of contracts.<primary symbol> lot_size as of today.
+    # Filled by Settings.model_post_init from the contract spec; a value in
+    # [risk] is only honoured when the symbol has no [contracts] section.
+    # Read `backend.quant.contracts.lot_size_for()` instead.
+    lot_size: Optional[int] = None
     risk_per_trade: float = 0.02
     vega_budget_per_lakh: float = -1200.0
     delta_limit_per_lakh: float = 0.5
@@ -175,6 +217,29 @@ class Settings(BaseModel):
     liquidity: LiquiditySettings = Field(default_factory=LiquiditySettings)
     killswitch: KillswitchSettings = Field(default_factory=KillswitchSettings)
     ui: UISettings = Field(default_factory=UISettings)
+    # [contracts.<SYMBOL>] — the single source of truth for lot size, strike
+    # step, tick size, expiry weekday, settlement.  See quant/contracts.py.
+    contracts: dict[str, ContractSettings] = Field(default_factory=dict)
+
+    def model_post_init(self, __context) -> None:
+        """Sync the deprecated [risk].lot_size alias from the contract spec.
+
+        The alias is the primary symbol's lot size AS OF TODAY; dated reads
+        go through `contracts.lot_size_for(symbol, as_of)`.
+        """
+        sym = self.symbols.symbol
+        if sym not in self.contracts:
+            return
+        from backend.quant.contracts import spec_for   # lazy: avoids an import cycle
+        spec = spec_for(sym, cfg=self)
+        if spec.lot_size is None:
+            return
+        if self.risk.lot_size is not None and int(self.risk.lot_size) != int(spec.lot_size):
+            log.warning(
+                "[risk].lot_size=%s is deprecated and ignored: [contracts.%s] says %s "
+                "(effective %s)", self.risk.lot_size, sym, spec.lot_size, spec.effective_from,
+            )
+        self.risk.lot_size = int(spec.lot_size)
 
 
 # ---------------------------------------------------------------------------

@@ -24,7 +24,22 @@ backend/
     models.py        12 tables; session.py (SQLite WAL, FK on); migrations/ (stale, unused)
   quant/
     pipeline.py      compute_quant_for_snapshot: forward → iv_own → smile → greeks → features → regime
-    black76.py iv_solver.py smile.py forward.py realized.py   pricing primitives
+    pricing.py       THE pricing engine (Phase 1): PricingInputs → PricingResult, price_legs,
+                     aggregate_greeks (leg sign applied once), time_to_expiry (two clocks),
+                     forward (parity → carry → spot), implied_vol(s), validate_greeks_fd,
+                     CONVENTIONS / pricing_meta.  Every other module prices through it.
+    black76.py       numerical kernel only (imported by pricing.py and iv_solver.py)
+    contracts.py     CONTRACT SPECS (Phase 1, step 2): ContractSpec per symbol read from
+                     config.toml [contracts.<SYMBOL>] + dated [[history]] records
+                     (lot_size, strike_step, tick_size, expiry_weekday, settlement_time,
+                     settlement/exercise style, multiplier, currency).  spec_for(symbol,
+                     as_of) → the spec in force on a date; lot_size_for / strike_step_for /
+                     … refuse (ContractSpecError) when config does not state a fact.
+                     The only strike rounding: nearest_listed_strike (chain builders,
+                     features ATM, liquidity) and round_to_strike (backtest, /live
+                     no-legs fallback).  [risk].lot_size is a deprecated alias synced
+                     from it.  Served by GET /api/contracts.
+    iv_solver.py smile.py forward.py realized.py   pricing primitives behind the engine
     features.py      compute_features (pure) ; regime.py classify_regime (pure, soft, 3 layers)
     definitions.py   metric registry + canonical formulas (Phase 0)
     strategies.py    14 builders, _evaluate (fills, payoff, greeks, RiskProfile)
@@ -132,7 +147,7 @@ not even by the kill switch) and the page's own client-side ticket/lot computati
 | legacy rows (≤ 2026-11-09 before the fix) | `ts_ist` = download wall-clock. ~11,000 of 14,983 rows are after-hours replays stamped this way; indistinguishable by schema. | CURRENT_STATE §7 |
 | Dhan/Upstox rows (none exist) | would be download time (no `data_ts_ist`). | main.py:214 |
 | `dte_cal` | `(expiry − as_of_date).days`, as_of_date = date of `ts_ist`. | main.py:228 |
-| `dte_eff` | weighted trading days / 252, start day excluded, expiry day counted in full, no intraday fraction. | calendar.py:133 |
+| `dte_eff` | weighted trading days / 252, start day contributes its remaining 09:15–15:30 session fraction, expiry day counted in full. | pricing.time_to_expiry (main.py `_stamp_and_persist`) |
 | `feature_snapshot` | no timestamp of its own; inherits `ts_ist` via `snapshot_id`. `as_of` in API responses = that `ts_ist`. | features route |
 | `position.opened_ist` / `closed_ist` | wall-clock with microseconds; `entry_date` is a user-supplied ISO date (can predate `opened_ist`). | positions.py |
 | `position_mark.ts_ist` | the marking snapshot's `ts_ist`. | main.mark_open_positions |
@@ -141,8 +156,10 @@ not even by the kill switch) and the page's own client-side ticket/lot computati
 | Staleness | **market time**: `market_age_seconds = max(0, last_market_moment(now) − ts_ist)`, where `last_market_moment` is `now` inside 09:15–15:30 on a trading day, else 15:30 of the last completed session. Limit `[killswitch].data_staleness_min` = 15. Negative ages clamp to 0 (so mis-stamped future rows read as fresh). | calendar.py:309–320 |
 | `/api/health.last_snapshot_age_seconds` | wall-clock, newest row of any status by `id` — the one place that does not follow the convention. | health.py:105, 135 |
 
-Three clocks are in use for time-to-expiry (252 trading days for RV; weighted/252 for every
-Black-76 call; calendar/365 for VIX-based `em` and PoP). See VOLATILITY_METHODOLOGY.md.
+Three clocks are in use for time-to-expiry (252 trading days for RV; weighted/252 **with the
+as-of day's remaining session fraction** for every Black-76 call on chain data; calendar/365 to the
+15:30 expiry close for VIX-based `em`, PoP, the positions model fallback and the backtest). Both
+option clocks are `backend.quant.pricing.time_to_expiry` conventions. See VOLATILITY_METHODOLOGY.md.
 
 ---
 

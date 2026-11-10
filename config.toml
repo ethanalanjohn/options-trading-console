@@ -69,7 +69,10 @@ long_gamma_vrp_rich_vol_pts   = 2.0     # buying vol this far above realised is 
 
 [risk]
 capital                    = 500000
-lot_size                   = 65        # NSE NIFTY lot size effective Jan 2026
+# lot_size moved to [[contracts.NIFTY.history]] (a dated record).  [risk].lot_size
+# is now a DEPRECATED alias: it is filled from the contract spec at load time
+# and a value written here is ignored (with a warning) once the symbol has a
+# contract section.
 risk_per_trade             = 0.02
 vega_budget_per_lakh       = -1200.0
 delta_limit_per_lakh       = 0.5
@@ -120,6 +123,36 @@ model_disagreement_threshold = 0.20
 weekend_weight_max           = 0.8
 iv_solver_fail_rate_max      = 0.10
 confirmation_string          = "I understand the risks and confirm reset"
+
+# ── Contract specifications (backend/quant/contracts.py) ──────────────────────
+# One section per symbol.  Facts that never change for the symbol live on the
+# section itself; facts the exchange revises over time (lot size, strike step,
+# tick size, expiry weekday, multiplier) live in dated [[history]] records.
+# A revision is a NEW record with its own effective_from — never an edit of an
+# old one — so a position entered before the change keeps its lot size.
+# spec_for(symbol, as_of) merges every record with effective_from <= as_of,
+# later records overriding earlier ones.  A fact no record covers (or that is
+# simply not written here) resolves to None, and the code that needs it
+# refuses with a clear ContractSpecError instead of guessing a number.
+[contracts.NIFTY]
+currency         = "INR"
+settlement_style = "cash"          # index options are cash-settled
+exercise_style   = "european"
+settlement_time  = "15:30"         # IST close of the expiry-day session; T = 0 after it
+expiry_weekday   = "tuesday"       # weekly, and last-of-month for the monthly (Thursday before
+                                   # 1 Sep 2025 — no dated record for that era is on file)
+multiplier       = 1.0             # rupees per index point per unit; 1 lot = lot_size units
+# tick_size      =                 # not confirmed in this project yet; round_to_tick() refuses while unset
+
+[[contracts.NIFTY.history]]
+effective_from = 2026-01-01        # from the former [risk].lot_size comment "effective Jan 2026"
+lot_size       = 65
+strike_step    = 50                # the de-facto step the code applied (positions.py / backtest.py)
+
+# A future change is appended, e.g.
+# [[contracts.NIFTY.history]]
+# effective_from = 2027-01-01
+# lot_size       = 75
 
 [ui]
 paper_mode     = true

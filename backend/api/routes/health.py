@@ -39,7 +39,9 @@ def spot_live():
     from backend.feed import get_active_feed
     from backend.db.session import get_session
 
-    from backend.feed.calendar import is_nse_open_now, is_trading_day
+    from backend.feed.calendar import (
+        is_nse_open_now, is_trading_day, SESSION_CLOSE, CLOSING_PRINT_GRACE as _CLOSE_GRACE,
+    )
 
     now = dt.datetime.now(IST)
     ts = now.isoformat(timespec="seconds")
@@ -49,7 +51,7 @@ def spot_live():
     # move: answer from the closing snapshot instead of polling the exchange
     # every 30 seconds all night.
     in_session = is_nse_open_now(now) or (
-        is_trading_day(now.date()) and dt.time(15, 30) < now.time() <= dt.time(15, 45)
+        is_trading_day(now.date()) and SESSION_CLOSE < now.time() <= _CLOSE_GRACE
     )
     if not in_session:
         with get_session() as db:

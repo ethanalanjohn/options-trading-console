@@ -21,6 +21,7 @@ import pandas as pd
 
 from .realized import yang_zhang
 from .definitions import iv_rv_spread, expected_move_vix, expected_move_model
+from .contracts import nearest_listed_strike
 
 log = logging.getLogger(__name__)
 
@@ -94,7 +95,8 @@ def compute_efficiency_ratio(closes: np.ndarray, window: int = 20) -> Optional[f
 
 
 def _atm_strike(strikes: list[float], forward: float) -> float:
-    return min(strikes, key=lambda k: abs(k - forward))
+    """ATM = the listed strike nearest the forward (contracts.nearest_listed_strike)."""
+    return nearest_listed_strike(strikes, forward)
 
 
 def _atm_iv(rows, forward: float) -> Optional[float]:
@@ -229,7 +231,8 @@ def compute_features(
     iv_vix = (india_vix_pct / 100.0) if india_vix_pct is not None else None
     dte_cal = float(snap.dte_cal or 0.0)
     dte_eff = float(snap.dte_eff or 0.0)   # in years (for Black-76)
-    r = float(snap.r or 0.065)
+    from .pricing import resolve_rate
+    r = resolve_rate(snap.r)          # snapshot's stamped rate, else [quant].r
 
     # ── vol surface ────────────────────────────────────────────────────────────
 

@@ -66,7 +66,8 @@ def _field(obj: Any, *names: str, default: Any = None) -> Any:
 def normalise_legs(legs: Iterable[Any]) -> list[_Leg]:
     """
     Accept legs as dicts or objects with  strike, opt_type (CE|PE, also
-    call/put/C/P), action (buy|sell, also long/short) and qty or ratio.
+    call/put/C/P), action|side|direction (buy|sell, also long/short) and
+    qty or ratio.
     Raises ValueError on anything it cannot interpret.
     """
     out: list[_Leg] = []
@@ -79,7 +80,8 @@ def normalise_legs(legs: Iterable[Any]) -> list[_Leg]:
             ot = "PE"
         else:
             raise ValueError(f"unknown opt_type {ot!r}")
-        act = str(_field(raw, "action", "side", default="")).strip().lower()
+        # `direction` is the key used by position legs_json
+        act = str(_field(raw, "action", "side", "direction", default="")).strip().lower()
         if act in ("buy", "long", "b"):
             s = 1.0
         elif act in ("sell", "short", "s", "write"):

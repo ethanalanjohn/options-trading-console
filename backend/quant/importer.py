@@ -14,7 +14,8 @@ Expected XLSX column names (case-insensitive, extra columns ignored):
     symbol         — default "NIFTY"
     closed_date    — "YYYY-MM-DD" (omit → position stays open after import)
     exit_debit     — net pts paid to close (0 = expired worthless)
-    lot_size       — override default (default 65)
+    lot_size       — override; omitted → the [contracts.<symbol>] spec as of
+                     opened_date (or the default_lot_size the caller passes)
     exit_reason    — e.g. "profit_target"
     notes          — free text
 
@@ -50,7 +51,7 @@ def _parse_date(value) -> Optional[str]:
     return s  # return as-is; validation will catch bad formats
 
 
-def parse_xlsx(path: str | Path, default_lot_size: int = 65) -> list[dict]:
+def parse_xlsx(path: str | Path, default_lot_size: Optional[int] = None) -> list[dict]:
     """
     Parse an IronDesk trade log XLSX and return a list of row dicts.
 
@@ -97,6 +98,7 @@ def parse_xlsx(path: str | Path, default_lot_size: int = 65) -> list[dict]:
             exit_debit_raw = _col(raw, "exit_debit")
             exit_debit   = float(exit_debit_raw) if exit_debit_raw is not None else 0.0
             lot_size_raw = _col(raw, "lot_size")
+            # None → resolved per row from the contract spec in import_trades
             lot_size     = int(float(lot_size_raw)) if lot_size_raw is not None else default_lot_size
 
             records.append({
@@ -136,6 +138,7 @@ def import_trades(
     """
     from backend.db.models import Position
     from .costs import compute_round_trip_cost
+    from .contracts import lot_size_for, ContractSpecError
 
     inserted = 0
     for rec in records:
@@ -146,8 +149,16 @@ def import_trades(
         entry_credit = float(rec.get("entry_credit") or 0)
         exit_debit   = float(rec.get("exit_debit") or 0)
         n_lots       = int(rec.get("n_lots") or 1)
-        lot_size     = int(rec.get("lot_size") or 65)
         closed_date  = rec.get("closed_date")
+        # Lot size: the row's own column, else the contract spec in force on
+        # the row's entry date.  Never a literal.
+        if rec.get("lot_size"):
+            lot_size = int(rec["lot_size"])
+        else:
+            try:
+                lot_size = lot_size_for(symbol, opened_date or None)
+            except ContractSpecError as exc:
+                raise ValueError(f"row {strategy} {expiry} {opened_date}: {exc}") from exc
 
         # Dedup check
         existing = (

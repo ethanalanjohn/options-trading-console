@@ -16,6 +16,8 @@ import logging
 from dataclasses import dataclass
 from typing import Optional
 
+from .contracts import nearest_listed_strike
+
 log = logging.getLogger(__name__)
 
 
@@ -45,7 +47,7 @@ def _is_atm(strike: float, forward: float, strikes: list[float]) -> bool:
     """True if this strike is the nearest one to forward."""
     if not strikes:
         return False
-    return min(strikes, key=lambda k: abs(k - forward)) == strike
+    return nearest_listed_strike(strikes, forward) == float(strike)
 
 
 def check_strategy_liquidity(

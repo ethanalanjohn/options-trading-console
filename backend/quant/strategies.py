@@ -38,6 +38,8 @@ from typing import Optional
 import numpy as np
 
 from .risk_profile import RiskProfile, classify_structure, sizing_max_loss
+from .pricing import aggregate_greeks
+from .contracts import nearest_listed_strike
 
 log = logging.getLogger(__name__)
 
@@ -90,8 +92,9 @@ def risk_profile_of(cand: "StrategyCandidate", spot: Optional[float] = None) -> 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
 def _snap(strikes: list[float], target: float) -> float:
-    """Nearest listed strike to target."""
-    return min(strikes, key=lambda k: abs(k - target))
+    """Nearest listed strike to target — the contracts.py selector, kept
+    under its old name for the builders below."""
+    return nearest_listed_strike(strikes, target)
 
 
 def _get_fill(row, action: str) -> Optional[float]:
@@ -137,10 +140,7 @@ def _evaluate(
     row_map = {(r.strike, r.opt_type): r for r in rows}
 
     net_credit = 0.0
-    net_delta = net_gamma = net_vega = net_theta = 0.0
     leg_prices: list[float] = []
-    leg_gammas: list[Optional[float]] = []
-    leg_vegas:  list[Optional[float]] = []
 
     for leg in legs:
         row = row_map.get((leg.strike, leg.opt_type))
@@ -156,16 +156,18 @@ def _evaluate(
         sign = 1.0 if leg.action == "sell" else -1.0
         net_credit += sign * price * leg.qty
 
-        # greeks: buy = +1, sell = -1
-        g_sign = 1.0 if leg.action == "buy" else -1.0
-        net_delta += g_sign * float(row.delta or 0.0) * leg.qty
-        net_gamma += g_sign * float(row.gamma or 0.0) * leg.qty
-        net_vega  += g_sign * float(row.vega  or 0.0) * leg.qty
-        net_theta += g_sign * float(row.theta or 0.0) * leg.qty
-        leg_gammas.append(float(row.gamma) if row.gamma is not None else None)
-        leg_vegas.append(float(row.vega) if row.vega is not None else None)
+    # Net greeks from the stored chain-row greeks (per unit, qty-weighted;
+    # buy = +1, sell = −1 applied once, in quant/pricing.aggregate_greeks).
+    agg = aggregate_greeks(legs, row_map, scale=1.0, use_qty=True)
+    net_delta, net_gamma = agg["delta"], agg["gamma"]
+    net_vega, net_theta  = agg["vega"],  agg["theta"]
+    leg_gammas: list[Optional[float]] = agg["leg_gammas"]
+    leg_vegas:  list[Optional[float]] = agg["leg_vegas"]
 
-    spot = float(snap.spot or 24000.0)
+    # Reference spot for the payoff classification: the snapshot's spot, else
+    # its forward, else the centre of the structure — never a literal.
+    spot_ref = snap.spot or getattr(snap, "forward", None)
+    spot = float(spot_ref) if spot_ref else float(sum(l.strike for l in legs) / len(legs))
 
     # Numeric payoff classification: max loss, breakevens, defined-risk flag.
     rp = classify_structure(

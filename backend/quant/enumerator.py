@@ -13,6 +13,7 @@ from typing import Optional
 from .strategies import ALL_BUILDERS, StrategyCandidate, risk_profile_of
 from .liquidity import check_strategy_liquidity
 from .costs import compute_entry_cost, CostBreakdown
+from .contracts import lot_size_for
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +26,7 @@ class EvaluatedCandidate:
     cost: Optional[CostBreakdown]
     n_lots: int          # sized to risk_per_trade × capital
     capital_at_risk: float
+    lot_size: Optional[int] = None   # the contract-spec lot size the sizing used
 
 
 def evaluate_candidate(
@@ -41,7 +43,9 @@ def evaluate_candidate(
     shown on the dashboard is sized exactly as the recommender sizes it.
     """
     forward = float(snap.forward or snap.spot)
-    lot_size = cfg.risk.lot_size
+    # Lot size from the contract spec of this chain's symbol as of its data
+    # date (a dated [contracts] record), never from a literal.
+    lot_size = lot_size_for(getattr(snap, "symbol", None), getattr(snap, "ts_ist", None), cfg)
     capital  = cfg.risk.capital
     risk_frac = cfg.risk.risk_per_trade
 
@@ -80,6 +84,7 @@ def evaluate_candidate(
         cost=cost,
         n_lots=n_lots,
         capital_at_risk=capital_at_risk,
+        lot_size=int(lot_size),
     )
 
 
@@ -149,6 +154,7 @@ def candidate_to_dict(ec: EvaluatedCandidate) -> dict:
         "liquid":               ec.liquid,
         "liquidity_failures":   ec.liquidity_failures,
         "n_lots":               ec.n_lots,
+        "lot_size":             ec.lot_size,
         "capital_at_risk":      round(ec.capital_at_risk, 2),
         "cost_total":           round(ec.cost.total, 2) if ec.cost else None,
         "cost_breakdown": {

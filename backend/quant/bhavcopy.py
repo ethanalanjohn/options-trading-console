@@ -28,6 +28,8 @@ from typing import Optional
 
 import pandas as pd
 
+from backend.feed.calendar import SESSION_CLOSE
+
 log = logging.getLogger(__name__)
 
 # Column aliases: NSE has used slightly different headers across years
@@ -225,7 +227,7 @@ def import_bhavcopy_rows(rows: list[dict], db, symbol: str = "NIFTY") -> int:
 
         snap = SnapModel(
             ts_utc=ts_utc,
-            ts_ist=f"{trade_date}T15:30:00",
+            ts_ist=f"{trade_date}T{SESSION_CLOSE.strftime('%H:%M')}:00",
             symbol=symbol,
             expiry=expiry_date,
             source="bhavcopy",

@@ -93,7 +93,16 @@ def latest_features(
         # regime
         "regime":            row.regime,
         "regime_confidence": row.regime_confidence,
+        # em_model / iv_atm / rr_25 / bf_25 are Black-76 numbers: their conventions
+        "pricing":           _snapshot_pricing(snap),
     }
+
+
+def _snapshot_pricing(snap) -> Optional[dict]:
+    if snap is None:
+        return None
+    from backend.quant.pricing import snapshot_pricing_meta
+    return snapshot_pricing_meta(snap)
 
 
 @router.get("/features/regime")
@@ -203,6 +212,8 @@ def strategy_score(
 
     # Build chain-priced tickets for both structures
     chain_rows = db.query(ChainRow).filter(ChainRow.snapshot_id == snap.id).all()
+    from backend.quant.pricing import snapshot_pricing_meta
+    _pricing_block = snapshot_pricing_meta(snap) | {"price_source": "chain fills: sell at bid, buy at ask"}
 
     def _ticket(cand) -> Optional[dict]:
         if cand is None:
@@ -226,9 +237,13 @@ def strategy_score(
             "be_lower":   round(cand.be_lower, 2) if cand.be_lower is not None else None,
             "be_upper":   round(cand.be_upper, 2) if cand.be_upper is not None else None,
             "net_delta":  round(cand.net_delta, 4),
+            "net_gamma":  round(cand.net_gamma, 6),
             "net_vega":   round(cand.net_vega, 4),
             "net_theta":  round(cand.net_theta, 4),
             "risk_profile": rp.to_dict(),
+            # legs are chain-filled (bid/ask); the greeks are the chain rows'
+            # Black-76 greeks (per unit × qty) under the pipeline conventions
+            "pricing":    _pricing_block,
         }
 
     fly    = build_iron_fly(snap, chain_rows)
@@ -261,7 +276,7 @@ def strategy_score(
     from backend.api.routes.killswitch import _portfolio_summary
 
     ks = db.query(KillswitchState).order_by(KillswitchState.id.desc()).first()
-    portfolio = _portfolio_summary(db, cfg.risk.lot_size)
+    portfolio = _portfolio_summary(db)
     portfolio["killswitch_active"] = bool(ks and ks.active)
 
     eligibility: dict[str, Optional[dict]] = {}
@@ -283,9 +298,23 @@ def strategy_score(
     )
     decision = decide(ordered, top_n=2)
 
+    # The contract terms every ticket above was sized and rounded with
+    # (lot size as of this chain's data date; strike selection is from the
+    # listed strikes).  Same source as GET /api/contracts.
+    from backend.quant import contracts as _contracts
+    try:
+        _spec = _contracts.spec_for(snap.symbol, snap.ts_ist, cfg)
+        _contract = {"symbol": _spec.symbol, "as_of": _spec.as_of.isoformat(),
+                     "effective_from": _spec.effective_from.isoformat() if _spec.effective_from else None,
+                     "lot_size": _spec.lot_size, "strike_step": _spec.strike_step,
+                     "multiplier": _spec.multiplier, "currency": _spec.currency}
+    except _contracts.ContractSpecError as exc:
+        _contract = {"error": str(exc)}
+
     return {
         # Scores rank fly vs condor only; they do not ask whether selling
         # vol is appropriate at all — that is what `decision` answers.
+        "contract":       _contract,
         "inputs_ok":      not ds["blocked"],
         "inputs_warning": ds["blocked_reason"],
         "decision":       decision,
@@ -306,6 +335,7 @@ def strategy_score(
         **result,
         "fly_ticket":    _ticket(fly),
         "condor_ticket": _ticket(condor),
+        "pricing":       _pricing_block,
     }
 
 

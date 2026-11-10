@@ -148,7 +148,9 @@ def run_backtest_route(
         use_realized_vol=req.use_realized_vol,
         capital=req.capital,
         risk_per_trade=req.risk_per_trade,
-        lot_size=cfg_settings.risk.lot_size,
+        # lot_size / strike_step / expiry_weekday: left None so BacktestConfig
+        # reads the [contracts.<symbol>] spec and records the values it used.
+        symbol=symbol,
         r=cfg_settings.quant.r,
         q=cfg_settings.quant.q,
         start_date=req.start_date,
