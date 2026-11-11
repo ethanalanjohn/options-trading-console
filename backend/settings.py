@@ -5,6 +5,7 @@ Import `get_settings()` everywhere; it caches the result after the first call.
 from __future__ import annotations
 import datetime as _dt
 import logging
+import os
 import tomllib
 from functools import lru_cache
 from pathlib import Path
@@ -345,11 +346,36 @@ def _find_config() -> Path:
     )
 
 
+# Credentials never live in config.toml (it is committed).  They come from a
+# git-ignored secrets.toml next to config.toml ([broker] keys only) and/or
+# environment variables, which win over the file.
+SECRET_KEYS = ("dhan_access_token", "dhan_client_id", "upstox_access_token")
+
+
+def _overlay_secrets(data: dict, config_path: Path) -> dict:
+    broker = dict(data.get("broker") or {})
+    secrets_path = config_path.with_name("secrets.toml")
+    if secrets_path.exists():
+        with open(secrets_path, "rb") as f:
+            sec = (tomllib.load(f).get("broker") or {})
+        for k in SECRET_KEYS:
+            if sec.get(k):
+                broker[k] = str(sec[k])
+    for k in SECRET_KEYS:
+        v = os.environ.get(f"IRONDESK_{k.upper()}")
+        if v:
+            broker[k] = v
+    data = dict(data)
+    data["broker"] = broker
+    return data
+
+
 @lru_cache(maxsize=1)
 def get_settings(config_path: Optional[str] = None) -> Settings:
     path = Path(config_path) if config_path else _find_config()
     with open(path, "rb") as f:
         data = tomllib.load(f)
+    data = _overlay_secrets(data, path)
     try:
         return Settings(**data)
     except Exception as exc:
