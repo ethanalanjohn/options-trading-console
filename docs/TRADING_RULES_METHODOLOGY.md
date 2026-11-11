@@ -1,0 +1,93 @@
+# Trading Rules Methodology
+
+This document explains how IronDesk separates *which structure ranks best* from *whether a trade is allowed*, and how rule versions stay immutable. The rules themselves are in [STRATEGY_V1_SPECIFICATION.md](STRATEGY_V1_SPECIFICATION.md).
+
+## 1. Five different questions
+
+| Question | Where it lives | What it can and cannot say |
+|---|---|---|
+| **Ranking**: which defined-risk structure fits the environment best? | `backend/quant/strategy_scorer.py` (0–100 scores) | A ranking always has a winner. It can never say "stay out", so it is informational only. |
+| **Market suitability**: does the regime or VRP suit this payoff category? | `backend/quant/eligibility.py`, layer 2 | A verdict of GREEN, AMBER or RED with reasons. |
+| **Trade eligibility**: does this concrete candidate pass the hard gates (fresh data, liquid priced legs, defined risk, positive credit, ≥ 1 lot)? | `eligibility.py`, layer 3; in V1, gates 1–8 of `backend/rules/evaluate.py` | Structural, data and risk checks. |
+| **Risk / portfolio approval**: is there room in the risk budget and the position count? | `eligibility.py`, layer 4 (also checks the kill switch); in V1, gates 1 and 8 (`REJECTED_ALREADY_OPEN`, `REJECTED_RISK_BUDGET`) | Sizing in whole lots against the contractual max loss. |
+| **Execution approval**: may an order be sent? | `eligibility.py`, layer 5 | Always `PAPER_ONLY`. This project has no live order path. |
+
+There are two engines:
+
+- **Legacy dashboard decision** (`eligibility.decide`). A candidate's final verdict is the worst of its layers (RED > AMBER > GREEN). If no candidate reaches GREEN or AMBER, the portfolio answer is `NO_TRADE`. It is driven by `config.toml [eligibility]`.
+- **IRON_CONDOR_V1 rule engine** (`backend/rules/`). This is a separate, versioned, machine-readable decision: one status per (rule version, mode, experiment, session), coming from a fixed gate order. The first failure wins, and every gate's metric, threshold, comparator, source and `as_of` are recorded. It is not wired to the dashboard yet. It is exposed read-only at `/api/rules*`.
+
+The V1 entry gates (IV premium, ADX, stress, touch, event, EV) do not use the R1–R8 regime "confidence", because that is a mixing score and not a calibrated probability (audit §3). Forecast gates accept only calibrated, same-session, non-look-ahead forecasts. Anything else gives `REJECTED_FORECAST_UNAVAILABLE`.
+
+## 2. How the recommendation conflict was fixed
+
+**Symptom** (audit §2). `/api/strategy/score` returned `recommendation='iron_condor'` while `decision.final='NO_TRADE'` (regime R4). The dashboard still drew a green "✓ REC" badge and "Best fit" above the NO_TRADE panel.
+
+**Root cause.** `recommendation` was simply `max(eligible, key=score)`, where "eligible" meant only defined risk. It never consulted the decision, and the UI drew the badge from it.
+
+**Fix:**
+
+1. **`strategy_scorer.gate_recommendation(result, decision)`**, applied in `backend/api/routes/features.py` for `/api/strategy/score`.
+   - `recommendation` = `decision.structure` when `decision.final ∈ {GREEN, AMBER}`, otherwise `null`.
+   - `ranking_leader` holds the old value.
+   - `ranking_leader_blocked` is true whenever the leader is not the approved structure.
+   - `ranking_leader_block_reasons` holds the decision's `reasons_against`. If the decision approves a different structure, that is stated first.
+   - `eligible` and `confidence` are unchanged. The audit's proposed rename of `eligible` to `defined_risk` was not done.
+2. **Frontend** (`frontend/index.html`).
+   - `approvedRecommendation()` returns a structure only when the decision is GREEN or AMBER **and** `recommendation` equals `decision.structure`.
+   - "✓ REC" and "Best fit" render only for that approved structure.
+   - A blocked leader is shown neutrally with a "#1 BLOCKED" pill and the text "Ranked #1 — BLOCKED: \<first reason\>".
+   - The decision panel is rendered above the score bars.
+3. **Tests** (`tests/test_rules_v1.py::TestRecommendationGate`, `::TestFrontendRecommendationBadge`).
+   - R4/NO_TRADE gives `recommendation is None` and `blocked=True`, with reasons.
+   - An approved R1 decision keeps `recommendation == decision.structure`.
+   - The badge-source checks pass, and the inline script parses with `node --check`.
+
+**Behaviour change:** any client that read `recommendation` as "the leader" must read `ranking_leader` instead. No deprecation alias was added.
+
+## 3. Versioning and immutability
+
+**Identity.** A rule version is `(rule_id, version)` plus `content_hash`. The hash is the sha256 of the canonical JSON: sorted keys, compact separators, `allow_nan=False`.
+
+- **Hashed payload:** `rule_id`, `version`, `kind`, `ablation_of`, `description`, the full template, the profile, and all assumptions (id, title, decision text, status).
+- **Not hashed:** `created_at`.
+
+**Enforcement:**
+
+| Layer | Mechanism | Test |
+|---|---|---|
+| Definition file | Strict builder: unknown, missing or wrongly typed keys, unknown status strings and unequal quantities all fail at import | `TestStrictLoading` |
+| Registry | Primaries of one version must share one template hash, and their profiles may differ only in threshold fields; `(rule_id, version)` must be unique | `TestStrictLoading`, `TestDefinitions` |
+| Code | All dataclasses are frozen | `TestHashing::test_frozen` |
+| Pinned hashes | The 9 version-1 content hashes and the template hash are pinned; the hash is the same in a fresh subprocess | `TestHashing::test_pinned_hashes`, `::test_hash_stable_across_processes` |
+| Store | `register()`: same hash is a no-op; a different hash under the same version raises `RuleVersionConflict` | `TestStore` |
+| Database | SQLite triggers on `rule_version` refuse DELETE and every UPDATE, except setting `superseded_by` once (from NULL to a hash). `rule_evaluation` is append-only. | `TestStore`, `TestDecisionLog` |
+| Startup | `register_at_startup` registers all versions idempotently. On a conflict it writes nothing and reports the error on `GET /api/rules`. | `TestRulesAPI::test_conflict_at_startup_is_reported_not_written` |
+
+**What counts as a new version.** Any change to the hashed payload. In practice this includes:
+
+- any profile threshold or enabled gate;
+- the DTE rule, strike or delta rule, delta convention, wing rule or quantities;
+- entry time or execution timing;
+- concurrency, sizing, any exit parameter, the emergency thresholds (including setting the I7 extreme threshold), data-quality or forecast-quality rules, or comparators;
+- `cost_model_id` or `execution_assumptions_id`;
+- the stress-event definition;
+- **any assumption's text or status.** Approving A6 or confirming an I-choice changes every version's hash, and therefore needs version 2 of every rule.
+
+**How to make one.** Add a new `[templates.*]` and/or `[profiles.*]` block, plus new `[[rules]]` entries with `version + 1`. Leave the version-1 blocks byte-for-byte untouched. `register_all` inserts the new rows and links `superseded_by` on the old ones. Historical rows and their evaluations keep pointing at the old hash.
+
+**Known gaps** (inputs that affect behaviour but are referenced only by id or name, so they are not covered by the hash):
+
+- **Cost rates** in `config.toml [costs]`, under `cost_model_id = ..._UNDATED_V0`.
+- **Dated contract specs** (lot size, strike step) in `config.toml`.
+- **The code** in `evaluate.py` and `pricing.py`.
+
+The planned S5 experiment record (rule hash + code sha + data-manifest hash) is what will close these gaps. Until then, a change to any of them must be handled as a version change by convention.
+
+## 4. Decision log and shadow ledger
+
+- **`rule_evaluation`:** one row per `(rule_id, version, mode, COALESCE(experiment_id,''), session_date)`, enforced by a unique expression index. `mode` is one of `backtest`, `paper` or `live_shadow`. There is a foreign key to `rule_version.content_hash`.
+  - Each row stores the status, the first failing gate, `reasons_json`, and `metrics_json`, which covers every gate in order.
+- **`shadow_position` / `shadow_mark` (A11):** a separate paper ledger for each variant. A partial unique index allows only one `open` row per variant.
+  - The schema exists, but no code writes to these tables yet.
+- **Additive only:** all four tables are new and are created by `create_all_tables()`. No existing table is altered (`TestAdditiveCreation`).

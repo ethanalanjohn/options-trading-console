@@ -609,7 +609,11 @@ class TestRoutes:
             assert t["risk_profile"]["is_defined_risk"] is True
             assert t["risk_profile"]["contractual_max_loss"] == pytest.approx(t["max_loss"], abs=0.01)
             assert all("qty" in leg for leg in t["legs"])
-        assert body["recommendation"] in ("iron_fly", "iron_condor")
+        # ranking leader (the old `recommendation`); `recommendation` itself is
+        # now decision-gated (null unless GREEN/AMBER)
+        assert body["ranking_leader"] in ("iron_fly", "iron_condor")
+        if body["decision"]["final"] not in ("GREEN", "AMBER"):
+            assert body["recommendation"] is None
         assert body["risk"]["short_strangle"] == "unlimited_both"
         assert "short_strangle" not in body["eligible"]
 

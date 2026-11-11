@@ -1,0 +1,334 @@
+# IRON_CONDOR_V1 — trading-rule definitions (version-controlled, NOT runtime settings).
+#
+# Loaded and validated at import by backend/rules/registry.py; registered in
+# the rule_version table at startup by backend/rules/store.py.
+#
+# IMMUTABILITY.  A rule version is identified by (rule_id, version) and by the
+# sha256 of its canonical JSON (content_hash).  Once a version is registered
+# it is NEVER edited.  Any change to a threshold, the DTE rule, strikes, wings,
+# exits, sizing or execution is made by ADDING a new [templates.*] and/or
+# [profiles.*] block and a new [[rules]] entry with version + 1, leaving the old
+# blocks in this file untouched.  Registering a changed definition under an
+# existing (rule_id, version) raises RuleVersionConflict, and
+# tests/test_rules_v1.py pins the version-1 hashes.
+#
+# Profiles differ ONLY in entry thresholds (and, for ablations, in which entry
+# gates are enabled).  Exits, sizing, execution, DTE, strikes and wings live in
+# the shared template, so every variant of a version has the same template hash.
+
+family     = "IRON_CONDOR_V1"
+created_at = "2026-11-11"
+
+# ── assumptions (each one explicit, with an id) ──────────────────────────────
+# ACCEPTED_DEFAULT              the user accepted this default
+# DRAFT_PENDING_USER_APPROVAL   drafted for the user; not yet approved
+# PROPOSED_IMPLEMENTATION_CHOICE a gap the spec leaves open, filled here and
+#                               flagged for the user to confirm or change
+
+[[assumptions]]
+id = "A1"
+title = "Stop A definition"
+decision = "Stop A fires when the liquidation debit (cost to close all four legs: buy shorts at ask, sell longs at bid) is >= 2.0 x the initial gross net credit, i.e. a loss of about 1 x credit. It does not mean a loss of 2 x credit."
+status = "ACCEPTED_DEFAULT"
+
+[[assumptions]]
+id = "A2"
+title = "Quote age source"
+decision = "There is no per-quote timestamp. Quote age = chain_snapshot.fetched_ts_ist - chain_snapshot.data_ts_ist (snapshot level, the exchange 'as of' stamp vs our fetch time), labelled quote_age_source=snapshot_data_ts_vs_fetched_ts. Rows without data_ts_ist fail data quality."
+status = "ACCEPTED_DEFAULT"
+
+[[assumptions]]
+id = "A3"
+title = "Strike interval"
+decision = "The strike interval is the dated contract spec (config.toml [[contracts.NIFTY.history]] strike_step as of the session date), cross-checked against the smallest gap in that day's listed strikes (contracts.listed_strike_step). A mismatch, or either one missing, is REJECTED_DATA_QUALITY."
+status = "ACCEPTED_DEFAULT"
+
+[[assumptions]]
+id = "A4"
+title = "Delta convention"
+decision = "Short-strike delta is the pricing.py default: Black-76 forward delta (dP/dF, discounted) on the trading-weighted T clock (trading_weighted_252, weekend_weight from config). Pinned in template.strikes.delta_convention; a change is a new version."
+status = "ACCEPTED_DEFAULT"
+
+[[assumptions]]
+id = "A5"
+title = "Event filter unavailable"
+decision = "When no point-in-time event calendar is available, the event gate rejects with REJECTED_EVENT_RISK and reason 'event calendar unavailable' (not REJECTED_FORECAST_UNAVAILABLE: a calendar is not a forecast). The gate's metric carries available=false so the funnel can separate 'unavailable' from 'event found'."
+status = "ACCEPTED_DEFAULT"
+
+[[assumptions]]
+id = "A6"
+title = "Stress event definition (for the 3-session stress-transition probability)"
+decision = "A stress event occurs within the next 3 sessions if India VIX rises >= 25% close-to-close within the window, OR |NIFTY 1-day return| >= 2.5 x the trailing 20-session stdev of daily returns on any session in the window. See template.stress_event."
+status = "DRAFT_PENDING_USER_APPROVAL"
+
+[[assumptions]]
+id = "A7"
+title = "Unavailable stress gate"
+decision = "The primary experiment rejects (REJECTED_FORECAST_UNAVAILABLE) when the calibrated stress probability is unavailable. A separately identified NOFORECAST ablation per profile disables the stress, touch and expected-value gates."
+status = "ACCEPTED_DEFAULT"
+
+[[assumptions]]
+id = "A10"
+title = "15-minute ADX unavailable"
+decision = "ADX(14) is computed on 15-minute bars only. When no 15-minute bars are available (all history before a bar source exists) the gate returns REJECTED_FEATURE_UNAVAILABLE. Daily ADX is never substituted."
+status = "ACCEPTED_DEFAULT"
+
+[[assumptions]]
+id = "A11"
+title = "Shadow ledgers"
+decision = "V1 shadow positions live in new tables (shadow_position, shadow_mark), separate from the legacy position table."
+status = "ACCEPTED_DEFAULT"
+
+[[assumptions]]
+id = "A13"
+title = "Stale after-hours snapshots"
+decision = "After-hours and holiday stale snapshots are excluded by a filter/view at read time, never deleted from the database."
+status = "ACCEPTED_DEFAULT"
+
+[[assumptions]]
+id = "I1"
+title = "Status of a non-positive net credit"
+decision = "The spec requires a positive net credit after estimated costs but names no status for it. A candidate whose credit after costs is <= 0, or whose cost estimate is unavailable, is not a valid V1 structure: REJECTED_NO_VALID_STRIKES. This check is structural and is not switched off by any ablation."
+status = "PROPOSED_IMPLEMENTATION_CHOICE"
+
+[[assumptions]]
+id = "I2"
+title = "Scope of the 2% aggregate risk limit"
+decision = "Aggregate open contractual risk counts every open shadow position of every V1 variant in the same mode and experiment (they are treated as one account). With max 1 open per variant and 0.5% per trade, the limit binds only across variants."
+status = "PROPOSED_IMPLEMENTATION_CHOICE"
+
+[[assumptions]]
+id = "I3"
+title = "Depth check"
+decision = "'Depth if available': when bid_qty/ask_qty are present, the side we trade must show quantity > 0 (bid_qty for a sell at bid, ask_qty for a buy at ask). No size threshold is applied because none was specified. Absent depth is recorded, not rejected."
+status = "PROPOSED_IMPLEMENTATION_CHOICE"
+
+[[assumptions]]
+id = "I4"
+title = "Cost basis of the net-credit check"
+decision = "Net credit after costs = gross credit x lot_size x multiplier - estimated round-trip (entry + exit) costs per lot, so a trade that only breaks even after closing costs is not entered."
+status = "PROPOSED_IMPLEMENTATION_CHOICE"
+
+[[assumptions]]
+id = "I5"
+title = "Event window counting"
+decision = "event_window_sessions = N rejects a high-impact event on the decision session itself (offset 0) or on any of the next N trading sessions (offsets 1..N)."
+status = "PROPOSED_IMPLEMENTATION_CHOICE"
+
+[[assumptions]]
+id = "I6"
+title = "Next executable quotes"
+decision = "The quotes the trade is priced from must carry an exchange stamp at or after the 10:00:00 IST decision instant (data_ts_ist >= decision_ts_ist); quotes stamped before it fail data quality."
+status = "PROPOSED_IMPLEMENTATION_CHOICE"
+
+[[assumptions]]
+id = "I7"
+title = "Extreme emergency threshold"
+decision = "The spec asks for an independently configured extreme threshold for immediate emergency action but gives no value. Version 1 leaves extreme_stress_prob_threshold / extreme_touch_prob_threshold unset (the immediate rule is inactive); setting them is a new version."
+status = "PROPOSED_IMPLEMENTATION_CHOICE"
+
+[[assumptions]]
+id = "I8"
+title = "Forecast staleness"
+decision = "A forecast is stale unless its as_of falls on the decision session and is not after the decision instant (no look-ahead). Uncalibrated, missing, stale or out-of-range forecasts give REJECTED_FORECAST_UNAVAILABLE."
+status = "PROPOSED_IMPLEMENTATION_CHOICE"
+
+# ── the shared template ─────────────────────────────────────────────────────
+[templates.IC_V1_T1]
+template_id     = "IC_V1_T1"
+family          = "IRON_CONDOR_V1"
+instrument      = "NIFTY"
+structure       = "iron_condor"
+holding_horizon = "entry_to_time_exit"
+cost_model_id   = "NSE_COSTS_CONFIG_TOML_UNDATED_V0"   # backend/quant/costs.py today; dated model is S3
+execution_assumptions_id = "EXEC_NEXT_QUOTE_BID_ASK_V1"
+
+[templates.IC_V1_T1.dte]
+target_calendar_days = 14
+window_min_days      = 11
+window_max_days      = 17
+selection            = "closest_to_target"
+tie_break            = "later"
+day_count            = "calendar_days_from_decision_date"
+no_eligible_status   = "REJECTED_DTE"
+
+[templates.IC_V1_T1.strikes]
+short_selection               = "nearest_listed_otm_by_abs_delta"
+short_abs_delta_target        = 0.16
+short_abs_delta_max_deviation = 0.03
+no_valid_status               = "REJECTED_NO_VALID_STRIKES"
+delta_convention              = "black76_forward_delta_trading_weighted_252"   # A4
+strike_interval_source        = "dated_contract_spec_cross_checked_with_listed_strikes"  # A3
+strike_interval_mismatch_status = "REJECTED_DATA_QUALITY"
+
+[templates.IC_V1_T1.wings]
+width_frac_of_spot = 0.01
+spot_reference     = "spot_at_decision"
+rounding           = "ceil_to_strike_interval"
+long_leg_rule      = "nearest_listed_at_least_width_beyond_short"
+allow_substitution = false
+
+[templates.IC_V1_T1.quantities]
+short_put  = 1
+long_put   = 1
+short_call = 1
+long_call  = 1
+
+[templates.IC_V1_T1.entry]
+decision_time    = "10:00:00"
+timezone         = "Asia/Kolkata"
+frequency        = "once_per_trading_session"
+execution_timing = "next_executable_quotes_after_decision"
+sell_at          = "bid"
+buy_at           = "ask"
+require_positive_net_credit_after_costs = true
+credit_cost_basis = "round_trip_estimate"   # I4
+
+[templates.IC_V1_T1.concurrency]
+max_open_per_variant = 1
+already_open_status  = "REJECTED_ALREADY_OPEN"
+allow_averaging      = false
+allow_pyramiding     = false
+allow_rolling        = false
+allow_adjusting      = false
+
+[templates.IC_V1_T1.sizing]
+risk_measure                        = "contractual_max_loss"
+max_loss_per_trade_frac_equity      = 0.005
+max_aggregate_open_risk_frac_equity = 0.02
+equity_reference                    = "equity_at_entry"
+lot_rounding                        = "floor_whole_lots"
+min_lots                            = 1
+aggregate_scope                     = "all_v1_variants_same_mode_and_experiment"   # I2
+over_budget_status                  = "REJECTED_RISK_BUDGET"
+
+[templates.IC_V1_T1.exits]
+profit_target_debit_frac_of_credit = 0.50
+stop_a_debit_multiple_of_credit    = 2.0     # A1
+stop_b_loss_frac_of_max_loss       = 0.50
+liquidation_pricing                = "buy_shorts_at_ask_sell_longs_at_bid"
+time_exit_time                     = "15:00:00"
+time_exit_session                  = "last_trading_session_before_expiry"
+first_trigger_wins                 = true
+unresolved_bar_rule                = "adverse_first"
+simultaneous_priority              = ["emergency", "stop", "time", "profit_target"]
+
+[templates.IC_V1_T1.exits.emergency]
+stress_horizon_sessions = 3
+stress_prob_threshold   = 0.35
+touch_prob_threshold    = 0.50
+consecutive_readings    = 2
+reading_interval_min    = 15
+# extreme_stress_prob_threshold / extreme_touch_prob_threshold: not set (I7)
+
+[templates.IC_V1_T1.data_quality]
+max_quote_age_s                     = 60
+quote_age_source                    = "snapshot_data_ts_vs_fetched_ts"   # A2
+require_exchange_stamp              = true
+require_quotes_at_or_after_decision = true    # I6
+require_bid_positive                = true
+require_ask_ge_bid                  = true
+require_valid_mid                   = true
+data_quality_status                 = "REJECTED_DATA_QUALITY"
+max_spread_frac_of_mid              = 0.10
+depth_check                         = "positive_at_trade_side_if_available"   # I3
+liquidity_status                    = "REJECTED_LIQUIDITY"
+stale_snapshot_handling             = "exclude_by_filter_never_delete"        # A13
+
+[templates.IC_V1_T1.forecast_quality]
+require_calibrated         = true
+reject_look_ahead          = true
+staleness                  = "as_of_on_decision_session"   # I8
+range_check                = true
+unavailable_status         = "REJECTED_FORECAST_UNAVAILABLE"
+feature_unavailable_status = "REJECTED_FEATURE_UNAVAILABLE"
+
+[templates.IC_V1_T1.comparators]
+iv_premium         = "ge"
+adx15              = "lt"
+stress_probability = "lt"
+touch_probability  = "le"
+expected_value     = "gt"
+
+[templates.IC_V1_T1.stress_event]
+status                         = "DRAFT_PENDING_USER_APPROVAL"   # A6
+horizon_sessions               = 3
+vix_close_to_close_rise_frac   = 0.25
+return_sigma_multiple          = 2.5
+return_sigma_lookback_sessions = 20
+combine                        = "or"
+text = "India VIX close-to-close +25% within 3 sessions OR |NIFTY 1-day return| >= 2.5 x trailing 20-day stdev within 3 sessions"
+
+# ── entry profiles ──────────────────────────────────────────────────────────
+# Primary profiles enable every entry gate.  Ablation profiles copy a primary's
+# thresholds exactly and only switch gates off.
+
+[profiles.RELAXED_P1]
+profile_id = "RELAXED_P1"
+name = "RELAXED"
+iv_premium_min_volpts = 0.0
+adx15_max             = 30.0
+stress_prob_max       = 0.25
+touch_prob_max        = 0.40
+event_window_sessions = 1
+require_positive_ev   = true
+enabled_gates = ["iv_premium", "adx15", "stress_probability", "touch_probability", "event_risk", "expected_value"]
+
+[profiles.BALANCED_P1]
+profile_id = "BALANCED_P1"
+name = "BALANCED"
+iv_premium_min_volpts = 0.5
+adx15_max             = 25.0
+stress_prob_max       = 0.20
+touch_prob_max        = 0.35
+event_window_sessions = 2
+require_positive_ev   = true
+enabled_gates = ["iv_premium", "adx15", "stress_probability", "touch_probability", "event_risk", "expected_value"]
+
+[profiles.STRICT_P1]
+profile_id = "STRICT_P1"
+name = "STRICT"
+iv_premium_min_volpts = 1.0
+adx15_max             = 20.0
+stress_prob_max       = 0.15
+touch_prob_max        = 0.30
+event_window_sessions = 3
+require_positive_ev   = true
+enabled_gates = ["iv_premium", "adx15", "stress_probability", "touch_probability", "event_risk", "expected_value"]
+
+# ── rules (variant = rule_id + version → template + profile) ────────────────
+# Ablations are generated by registry.py from `ablations` below: for each
+# primary, one <RULE>_NOEV (expected_value off) and one <RULE>_NOFORECAST
+# (stress_probability, touch_probability, expected_value off), with the
+# primary's thresholds and template unchanged.
+
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_RELAXED"
+version     = 1
+template    = "IC_V1_T1"
+profile     = "RELAXED_P1"
+description = "IRON_CONDOR_V1, RELAXED entry profile"
+
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_BALANCED"
+version     = 1
+template    = "IC_V1_T1"
+profile     = "BALANCED_P1"
+description = "IRON_CONDOR_V1, BALANCED entry profile"
+
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_STRICT"
+version     = 1
+template    = "IC_V1_T1"
+profile     = "STRICT_P1"
+description = "IRON_CONDOR_V1, STRICT entry profile"
+
+[[ablations]]
+suffix         = "NOEV"
+disabled_gates = ["expected_value"]
+description    = "ablation: expected-value gate off (all other gates and thresholds as the primary)"
+
+[[ablations]]
+suffix         = "NOFORECAST"
+disabled_gates = ["stress_probability", "touch_probability", "expected_value"]
+description    = "ablation: forecast-dependent stress, touch and expected-value gates off (IV-premium gate still needs the RV forecast)"

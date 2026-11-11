@@ -55,6 +55,18 @@ backend/
                      expiry_score ([expiry_compare] weights), recommended / best_ranked
     playbook.py      current value, greeks, exit rules, mark_position (pure)
     backtest.py bhavcopy.py importer.py journal.py timeweight.py rnd.py   (see CURRENT_STATE)
+  rules/             IRON_CONDOR_V1 (S1): versioned, immutable trading rules — NOT runtime settings
+    definitions/iron_condor_v1.toml   the template, RELAXED/BALANCED/STRICT profiles, assumptions (A*/I*)
+    schema.py        frozen StrategyTemplate / EntryProfile / RuleVersion; canonical JSON → sha256
+    registry.py      loads + validates the TOML at import; derives _NOEV / _NOFORECAST ablations
+    models.py        NEW tables rule_version (triggers: immutable), rule_evaluation (append-only,
+                     UNIQUE rule/version/mode/COALESCE(experiment)/session), shadow_position, shadow_mark
+    store.py         register (unchanged → no-op, changed same version → RuleVersionConflict), register_all
+                     (startup, idempotent), record_evaluation
+    evaluate.py      evaluate_session: 14 gates in fixed order → first failing REJECTED_* status;
+                     select_expiry (DTE) and size_by_risk_budget are implemented; strike selection,
+                     15-min ADX, forecasts, event calendar, dated costs are inputs (UNAVAILABLE until built)
+    status.py        APPROVED / REJECTED_* (+ REJECTED_FEATURE_UNAVAILABLE extension)
   api/
     common.py        primary_snapshot, features_for, data_status, snapshot_market_age_s,
                      ticket_payload (THE chain-ticket serialiser: /strategy/score + /expiries/compare)

@@ -188,7 +188,7 @@ def strategy_score(
     Return strategy selection scores (Iron Fly vs Iron Condor vs Short Strangle)
     plus chain-priced tickets for both defined-risk structures.
     """
-    from backend.quant.strategy_scorer import score_strategies
+    from backend.quant.strategy_scorer import score_strategies, gate_recommendation
     from backend.quant.strategies import build_iron_fly, build_iron_condor
     from backend.db.models import ChainRow
 
@@ -316,6 +316,9 @@ def strategy_score(
         "expiry":        snap.expiry,
         "dte_cal":       snap.dte_cal,
         **result,
+        # Ranking is not permission: `recommendation` is null unless the
+        # decision is GREEN/AMBER; the old value is `ranking_leader`.
+        **gate_recommendation(result, decision),
         "fly_ticket":    _ticket(fly),
         "condor_ticket": _ticket(condor),
         "pricing":       _pricing_block,

@@ -50,6 +50,9 @@ def create_all_tables() -> list[str]:
     column a model gained since the DB was created (idempotent; see
     db/migrate.py).  Returns the columns added."""
     from .migrate import ensure_additive_columns
+    # V1 rule store / decision log: NEW tables on the same Base (additive;
+    # create_all never alters an existing table).
+    import backend.rules.models  # noqa: F401
     _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=_engine)
     return ensure_additive_columns(_engine)

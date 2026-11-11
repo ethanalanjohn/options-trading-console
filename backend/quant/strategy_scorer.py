@@ -243,3 +243,45 @@ def score_strategies(
             'dte':       round(float(dte), 1),
         },
     }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Ranking vs permission (the R4 / condor "✓ REC" conflict)
+# ─────────────────────────────────────────────────────────────────────────────
+
+APPROVED_FINALS = ("GREEN", "AMBER")
+
+
+def gate_recommendation(result: dict, decision: Optional[dict]) -> dict:
+    """Split the ranking from the recommendation for an API response.
+
+    `score_strategies()['recommendation']` is only the ranking leader (the
+    best-scored defined-risk structure); it never asked whether trading is
+    allowed.  For a response that also carries the eligibility `decision`:
+
+      ranking_leader          the old value (best-ranked defined-risk structure)
+      ranking_leader_blocked  True unless the decision approves that leader
+      recommendation          the APPROVED structure — decision.structure when
+                              decision.final is GREEN or AMBER — else None.
+                              (Kept under its old name for compatibility; it is
+                              null whenever the decision does not approve.)
+      ranking_leader_block_reasons  the decision's reasons against, when blocked
+    """
+    leader = result.get('recommendation')
+    final = (decision or {}).get('final')
+    approved = final in APPROVED_FINALS
+    rec = (decision or {}).get('structure') if approved else None
+    blocked = leader is not None and leader != rec
+    reasons: list = []
+    if blocked:
+        reasons = list((decision or {}).get('reasons_against') or [])
+        if approved and rec is not None:
+            reasons = [f"decision approves {rec}, not the ranking leader"] + reasons
+        if not reasons:
+            reasons = [f"decision is {final or 'missing'}"]
+    return {
+        'recommendation':               rec,
+        'ranking_leader':               leader,
+        'ranking_leader_blocked':       blocked,
+        'ranking_leader_block_reasons': reasons,
+    }

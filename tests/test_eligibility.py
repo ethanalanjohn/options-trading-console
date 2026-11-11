@@ -559,7 +559,10 @@ class TestRoutes:
         body = r.json()
         assert "error" not in body, body
         # the relative ranking still has a winner …
-        assert body["recommendation"] in ("iron_fly", "iron_condor")
+        assert body["ranking_leader"] in ("iron_fly", "iron_condor")
+        assert body["ranking_leader_blocked"] is True
+        # … which is NOT a recommendation while the decision is NO_TRADE
+        assert body["recommendation"] is None
         # … but the decision says NO TRADE, with reasons
         assert body["decision"]["final"] == NO_TRADE
         assert body["decision"]["structure"] is None

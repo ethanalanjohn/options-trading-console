@@ -1279,6 +1279,23 @@ const escHtml = t => String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').
 
 function overallDecision(){ return stratScore && !stratScore.error ? stratScore.decision || null : null; }
 
+// The approved structure, or null.  Both the server's decision-gated
+// `recommendation` AND the decision itself must say GREEN/AMBER for the
+// same structure — a ranking alone never earns a REC badge.
+function approvedRecommendation(){
+  const d = overallDecision();
+  if(!d || !(d.final==='GREEN' || d.final==='AMBER')) return null;
+  const rec = stratScore.recommendation || null;
+  return rec && rec===d.structure ? rec : null;
+}
+// First reason the ranking leader is not the approved structure.
+function firstBlockReason(){
+  const r = stratScore && stratScore.ranking_leader_block_reasons;
+  if(r && r.length) return String(r[0]);
+  const d = overallDecision();
+  return (d && d.reasons_against && d.reasons_against[0]) || (d ? `decision is ${d.final}` : 'no decision in this response');
+}
+
 // Decision for one structure ('iron_fly' | 'iron_condor'): its own layer
 // verdicts, but NO TRADE overrides everything when nothing is tradeable.
 function ticketDecision(structure){
@@ -1355,23 +1372,39 @@ function refreshRegimeAction(){
 function renderStrategySelector(){
   const el_s = el('strategy-selector');
   if(!stratScore||stratScore.error){ el_s.innerHTML='<div class="empty">No data</div>'; return; }
-  const {scores, recommendation, confidence, components, metrics} = stratScore;
+  const {scores, confidence, components, metrics} = stratScore;
   if(stratScore.ts_ist) el('strat-ts').textContent = stratScore.ts_ist.slice(0,16).replace('T',' ')+' IST';
   const maxScore = Math.max(scores.iron_fly, scores.iron_condor, scores.short_strangle, 1);
-  const recLabel = {iron_fly:'Iron Fly', iron_condor:'Iron Condor', short_strangle:'Short Strangle'}[recommendation]||recommendation;
-  const recIsfly = recommendation==='iron_fly';
+  // Ranking is not permission.  `ranking_leader` is the best-scored structure;
+  // `recommendation` is the APPROVED structure (null unless the decision is
+  // GREEN/AMBER).  The REC / Best-fit badges render only for an approved
+  // decision (approvedRec); a blocked leader is shown neutrally as
+  // "Ranked #1 — BLOCKED: <first reason>".
+  const approvedRec = approvedRecommendation();
+  const leader = stratScore.ranking_leader || null;
+  const leaderBlocked = leader!=null && leader!==approvedRec;
+  const blockReason = leaderBlocked ? firstBlockReason() : '';
+  const STRAT_LABEL = {iron_fly:'Iron Fly', iron_condor:'Iron Condor', short_strangle:'Short Strangle'};
+  const leaderLabel = STRAT_LABEL[leader]||leader;
+  const recLabel = STRAT_LABEL[approvedRec]||approvedRec;
+  const recIsfly = approvedRec==='iron_fly';
   // Undefined-risk badge comes from the backend's payoff classification
   // (stratScore.risk[name] = max_loss_kind); older responses fall back to the flag.
   const riskKinds = stratScore.risk || {};
   const undefinedRisk=(stratKey, fallback)=> riskKinds[stratKey] ? riskKinds[stratKey]!=='defined' : fallback;
 
-  const scoreBar=(stratKey, label, isRec, isUndefined)=>{
+  const scoreBar=(stratKey, label, isUndefined)=>{
     isUndefined = undefinedRisk(stratKey, isUndefined);
+    // ✓ REC only for the structure the decision approved (never for a ranking alone)
+    const isRec = approvedRec!=null && approvedRec===stratKey;
+    const isBlockedLeader = leaderBlocked && leader===stratKey;
     const score=scores[stratKey]||0;
     const pct=Math.round(score/maxScore*100);
     const col=isUndefined?'var(--dim)':isRec?'var(--green)':'var(--accent)';
     const warnSpan=isUndefined?` <span style="color:var(--red);font-size:10px">⚠ undefined risk</span>`:'';
-    const recSpan=isRec?`<span style="font-size:9px;padding:1px 6px;border-radius:8px;background:${col};color:#000;font-weight:700;white-space:nowrap">✓ REC</span>`:`<span style="width:46px;display:inline-block"></span>`;
+    const recSpan=isRec?`<span style="font-size:9px;padding:1px 6px;border-radius:8px;background:${col};color:#000;font-weight:700;white-space:nowrap">✓ REC</span>`
+      : isBlockedLeader ? `<span title="${escHtml(blockReason)}" style="font-size:9px;padding:1px 6px;border-radius:8px;border:1px solid var(--border);color:var(--muted);font-weight:700;white-space:nowrap">#1 BLOCKED</span>`
+      : `<span style="width:46px;display:inline-block"></span>`;
     return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px">
       <span style="width:120px;font-size:11px;color:${isRec?'var(--text)':'var(--muted)'};font-weight:${isRec?700:400}">${label}${warnSpan}</span>
       <div style="flex:1;background:var(--surface);border-radius:4px;height:18px;overflow:hidden">
@@ -1429,20 +1462,32 @@ function renderStrategySelector(){
       ${perStructure}
     </div>` : `<div style="margin-top:10px;font-size:11px;color:var(--yellow)">⚠ No eligibility decision in this response — reload after the server restarts.</div>`;
 
+  // Best fit only for an approved decision; otherwise the ranking leader is
+  // shown neutrally with the first reason it is blocked.
+  const leaderHtml = approvedRec ? `
+        <div style="margin-top:10px;padding:6px 12px;border-radius:6px;border:1px solid var(--green)">
+          <span style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-right:8px">Best fit</span>
+          <span style="font-weight:700;font-size:12px;color:var(--green)">${escHtml(recLabel)}</span>
+          <span style="color:var(--muted);font-size:11px;margin-left:10px">score ${scores[approvedRec]??confidence}/100</span>
+          <span style="color:var(--dim);font-size:10px;margin-left:10px">${recIsfly?'ATM straddle + ±6% wings':'±2% OTM strangle + ±5% wings'}</span>
+        </div>` : leader ? `
+        <div style="margin-top:10px;padding:6px 12px;border-radius:6px;border:1px solid var(--border)">
+          <span style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-right:8px">Ranking leader</span>
+          <span style="font-weight:700;font-size:12px;color:var(--muted)">${escHtml(leaderLabel)}</span>
+          <span style="color:var(--muted);font-size:11px;margin-left:10px">score ${scores[leader]??0}/100</span>
+          <div style="color:var(--dim);font-size:11px;margin-top:3px">${escHtml('Ranked #1 — BLOCKED: '+(blockReason||'not approved by the decision'))}</div>
+        </div>` : '';
+
   el_s.innerHTML=warnHtml+`
     <div style="display:grid;grid-template-columns:1fr auto;gap:20px;align-items:start">
       <div>
-        ${scoreBar('iron_fly',   'Iron Fly',       recIsfly,  false)}
-        ${scoreBar('iron_condor','Iron Condor',     recommendation==='iron_condor', false)}
-        ${scoreBar('short_strangle','Short Strangle',recommendation==='short_strangle', true)}
-        <div style="margin-top:10px;padding:6px 12px;border-radius:6px;border:1px solid var(--border)">
-          <span style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-right:8px">Best fit (ranking only)</span>
-          <span style="font-weight:700;font-size:12px;color:${recIsfly?'var(--green)':'var(--accent)'}">${recLabel}</span>
-          <span style="color:var(--muted);font-size:11px;margin-left:10px">score ${confidence}/100</span>
-          <span style="color:var(--dim);font-size:10px;margin-left:10px">${recIsfly?'ATM straddle + ±6% wings':'±2% OTM strangle + ±5% wings'}</span>
-        </div>
-        ${expiryRankHtml()}
         ${decisionHtml}
+        <div style="margin-top:10px"></div>
+        ${scoreBar('iron_fly',   'Iron Fly',       false)}
+        ${scoreBar('iron_condor','Iron Condor',     false)}
+        ${scoreBar('short_strangle','Short Strangle', true)}
+        ${leaderHtml}
+        ${expiryRankHtml()}
         <div style="margin-top:6px;font-size:10px;color:var(--dim)">
           Short Strangle is scored for reference only — undefined max-loss, never recommended.
         </div>

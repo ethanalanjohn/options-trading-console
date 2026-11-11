@@ -268,7 +268,9 @@ class TestRoutesAdversarial:
             assert score["decision"]["structure"] is None
             assert any("R4" in r for r in score["decision"]["reasons_against"])
             # the relative ranking still names a winner — ranking is not permission
-            assert score["recommendation"] in ("iron_fly", "iron_condor")
+            assert score["ranking_leader"] in ("iron_fly", "iron_condor")
+            assert score["ranking_leader_blocked"] is True
+            assert score["recommendation"] is None
 
     def test_serialised_ranked_entry_reevaluates_to_same_verdict(self, tmp_path, monkeypatch):
         cfg = _rich_settings(monkeypatch)

@@ -82,6 +82,7 @@ from backend.api.routes import killswitch as killswitch_routes
 from backend.api.routes import contracts as contracts_routes
 from backend.api.routes import expiries as expiries_routes
 from backend.api.routes import history as history_routes
+from backend.api.routes import rules as rules_routes
 from backend.quant.pipeline import compute_quant_for_snapshot
 from backend.quant.playbook import mark_position
 from backend.db.models import DailyOHLC, Position, PositionMark
@@ -1199,6 +1200,10 @@ async def lifespan(app: FastAPI):
         if db.query(KillswitchState).count() == 0:
             db.add(KillswitchState(active=False, reason=None))
 
+    # IRON_CONDOR_V1 rule versions (idempotent; a changed definition under an
+    # existing version is refused and reported on GET /api/rules, never written)
+    rules_routes.register_at_startup(get_session)
+
     # Feed
     feed = build_feed(settings)
     set_active_feed(feed)
@@ -1254,6 +1259,7 @@ app.include_router(killswitch_routes.router, prefix="/api", tags=["killswitch"])
 app.include_router(contracts_routes.router,  prefix="/api", tags=["contracts"])
 app.include_router(expiries_routes.router,   prefix="/api", tags=["expiries"])
 app.include_router(history_routes.router,    prefix="/api", tags=["history"])
+app.include_router(rules_routes.router,      prefix="/api", tags=["rules"])
 
 
 _FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")
