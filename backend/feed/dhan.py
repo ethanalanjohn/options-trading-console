@@ -28,6 +28,10 @@ _BASE = "https://api.dhan.co"
 class DhanFeed:
     """DhanHQ v2 implementation of BrokerFeed."""
 
+    # Exposed so the scheduler can pace a multi-expiry refresh pass at the
+    # limiter's rate instead of queueing on it (main.refresh_all_chains).
+    limiter = DHAN_LIMITER
+
     def __init__(
         self,
         access_token: str,

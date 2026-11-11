@@ -93,6 +93,131 @@ def snapshot_market_age_s(ts_ist: Optional[str], now: Optional[dt.datetime] = No
         return None
 
 
+# How every chain-priced ticket is filled (quant/strategies._get_fill).
+CHAIN_FILL_PRICE_SOURCE = "chain fills: sell at bid, buy at ask"
+
+
+def ticket_pricing_block(snap) -> dict:
+    """The `pricing` block for a ticket priced off `snap`'s chain rows."""
+    from backend.quant.pricing import snapshot_pricing_meta
+    return snapshot_pricing_meta(snap) | {"price_source": CHAIN_FILL_PRICE_SOURCE}
+
+
+def ticket_lot_size(snap, cfg=None) -> Optional[int]:
+    """Lot size the ticket's ₹ figures multiply by: the contract spec in
+    force on the chain's data date (quant/contracts), or None when the spec
+    is missing — the API then shows points only rather than a guess."""
+    from backend.quant import contracts
+    try:
+        return int(contracts.lot_size_for(getattr(snap, "symbol", None),
+                                          getattr(snap, "ts_ist", None), cfg))
+    except contracts.ContractSpecError:
+        return None
+
+
+# Fraction of the strike span added on each side of the payoff diagram so the
+# flat wings beyond the long strikes are visible.  A drawing choice, not a
+# market or contract fact.
+PAYOFF_PAD_FRAC = 0.25
+
+
+def ticket_payoff(cand, rp, lot_size: Optional[int]) -> dict:
+    """Expiry P&L of one lot of `cand`, evaluated by quant/risk_profile.
+
+    The payoff of vanilla legs is piecewise linear with kinks only at the
+    strikes, so the points at {range ends, strikes, breakevens} describe it
+    exactly: a page joins them with straight lines and draws nothing else.
+    `pnl_pts` is per lot in index points; `pnl_inr` is × lot_size (None
+    when the contract spec is unknown).
+    """
+    from backend.quant.risk_profile import normalise_legs, terminal_payoff
+    legs = normalise_legs(cand.legs)
+    strikes = sorted({l.strike for l in legs})
+    if not strikes:
+        return {"lot_size": lot_size, "points": [], "range": None}
+    k_min, k_max = strikes[0], strikes[-1]
+    span = k_max - k_min
+    pad = PAYOFF_PAD_FRAC * span if span > 0 else 0.02 * k_max
+    lo, hi = k_min - pad, k_max + pad
+    xs = sorted({lo, hi, *strikes, *(b for b in rp.breakevens if lo < b < hi)})
+    raw = [(float(x), float(terminal_payoff(x, legs, cand.net_credit))) for x in xs]
+    points = [
+        {
+            "spot":    round(x, 2),
+            "pnl_pts": round(pnl, 2),
+            "pnl_inr": round(pnl * lot_size, 2) if lot_size else None,
+        }
+        for x, pnl in raw
+    ]
+    max_profit_pts = max(pnl for _, pnl in raw)
+    max_loss_pts = -min(pnl for _, pnl in raw)
+    return {
+        "basis": "expiry P&L of ONE lot at settlement spot: pnl_pts in index points, "
+                 "pnl_inr = pnl_pts × lot_size; piecewise linear, exact at every point "
+                 "(quant/risk_profile.terminal_payoff)",
+        "lot_size": lot_size,
+        "range": [round(lo, 2), round(hi, 2)],
+        "strikes": strikes,
+        "breakevens": [round(float(b), 2) for b in rp.breakevens],
+        "max_profit_pts": round(max_profit_pts, 2),
+        "max_loss_pts": round(max_loss_pts, 2),
+        "max_profit_inr": round(max_profit_pts * lot_size, 2) if lot_size else None,
+        "max_loss_inr": round(max_loss_pts * lot_size, 2) if lot_size else None,
+        "points": points,
+    }
+
+
+def ticket_payload(cand, snap, pricing_block: Optional[dict] = None,
+                   lot_size: Optional[int] = None) -> Optional[dict]:
+    """Serialise one chain-priced StrategyCandidate the way the API shows it.
+
+    THE ticket builder: /api/strategy/score (fly_ticket / condor_ticket) and
+    the cross-expiry comparison (/api/expiries/compare) both go through it,
+    so the same structure on the same snapshot always prints the same
+    numbers.  Legs carry their chain fills; the greeks are the chain rows'
+    Black-76 greeks (per unit × qty) under the pipeline conventions.
+
+    `lot_size` (contract spec on the chain's data date) scales the ₹ figures
+    and the payoff block; resolved from the spec when not given.
+    """
+    if cand is None:
+        return None
+    from backend.quant.strategies import risk_profile_of
+    rp = risk_profile_of(cand, spot=float(snap.spot or 0) or None)
+    if lot_size is None:
+        lot_size = ticket_lot_size(snap)
+    max_loss = round(cand.max_loss, 2) if cand.max_loss < float("inf") else None
+    return {
+        "name":       cand.name,
+        "legs": [
+            {
+                "strike":   leg.strike,
+                "opt_type": leg.opt_type,
+                "action":   leg.action,
+                "qty":      leg.qty,
+                "price":    round(price, 2),
+            }
+            for leg, price in zip(cand.legs, cand.leg_prices)
+        ],
+        "net_credit": round(cand.net_credit, 2),
+        "max_profit": round(cand.max_profit, 2),
+        "max_loss":   max_loss,
+        "be_lower":   round(cand.be_lower, 2) if cand.be_lower is not None else None,
+        "be_upper":   round(cand.be_upper, 2) if cand.be_upper is not None else None,
+        "net_delta":  round(cand.net_delta, 4),
+        "net_gamma":  round(cand.net_gamma, 6),
+        "net_vega":   round(cand.net_vega, 4),
+        "net_theta":  round(cand.net_theta, 4),
+        "risk_profile": rp.to_dict(),
+        # ₹ per lot (× lot size of the contract spec on the data date)
+        "lot_size":   lot_size,
+        "net_credit_inr_per_lot": round(cand.net_credit * lot_size, 2) if lot_size else None,
+        "max_loss_inr_per_lot":   round(max_loss * lot_size, 2) if (lot_size and max_loss is not None) else None,
+        "payoff":     ticket_payoff(cand, rp, lot_size),
+        "pricing":    pricing_block if pricing_block is not None else ticket_pricing_block(snap),
+    }
+
+
 def data_status(db: Session, symbol: str, staleness_limit_min: float,
                 now: Optional[dt.datetime] = None,
                 snap: Optional[SnapModel] = None) -> dict:

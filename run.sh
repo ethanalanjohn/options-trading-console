@@ -27,7 +27,23 @@ echo ""
 echo "[irondesk] Press Ctrl+C to stop."
 echo ""
 
-exec "$PYTHON" -m uvicorn backend.main:app \
+# ---- keep the machine awake while the server runs (macOS) ----
+# APScheduler cannot fire while the Mac sleeps: on 2026-11-11 an overnight
+# sleep (23:00-09:26 CET) swallowed every 09:20-13:50 IST snapshot tick and the
+# dashboard showed the previous session until a manual refresh.  caffeinate -i
+# blocks idle sleep and -s keeps the system awake on AC power for as long as
+# the uvicorn process (the --reload parent, so for the whole run) lives.  It
+# does not stop a lid-close or a manual/scheduled sleep (that needs pmset,
+# outside this repo); those cases are covered by the scheduler's misfire
+# handling and catch_up job.  On systems without caffeinate this is a no-op.
+CAFFEINATE=()
+if command -v caffeinate >/dev/null 2>&1; then
+    CAFFEINATE=(caffeinate -i -s)
+fi
+
+# "${arr[@]+"${arr[@]}"}" expands an empty array safely under `set -u` on the
+# bash 3.2 that ships with macOS.
+exec "${CAFFEINATE[@]+"${CAFFEINATE[@]}"}" "$PYTHON" -m uvicorn backend.main:app \
     --host 127.0.0.1 \
     --port "$PORT" \
     --reload \

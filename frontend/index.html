@@ -123,6 +123,22 @@ a{color:var(--accent);text-decoration:none}
 .tbl tr.sell td:first-child{color:var(--red)}
 .tbl tr.buy td:first-child{color:var(--green)}
 .tbl-wrap{overflow-x:auto}
+/* Expiries comparison table (rows from /api/expiries/compare) */
+.tbl tr.cmp-row{cursor:pointer}
+.tbl tr.cmp-rec td{background:rgba(63,185,80,.10)}
+.tbl tr.cmp-rec td:first-child{color:var(--green);font-weight:700}
+.tbl tr.cmp-excl td{opacity:.55}
+.tbl tr.cmp-detail td{text-align:left;background:var(--surface2);font-size:11px;line-height:1.6;white-space:normal;padding:8px 12px}
+.tbl tr.cmp-detail:hover td{background:var(--surface2)}
+/* Ticket cards: fly + condor pair, stat grid */
+.ticket-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tstats{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:8px}
+.tcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+@media(max-width:700px){.ticket-pair{grid-template-columns:1fr}.tstats{grid-template-columns:1fr 1fr}.tcards{grid-template-columns:1fr}}
+.pill{padding:3px 12px;font-size:11px;border-radius:12px;cursor:pointer;font-family:var(--font);transition:all .15s;border:1px solid var(--border);background:transparent;color:var(--muted)}
+.pill.active{border-color:var(--accent);background:var(--accent);color:#000}
+.pill:disabled{cursor:not-allowed;opacity:.5;text-decoration:line-through}
+.pill.mini{padding:1px 8px;font-size:10px}
 
 /* ── Ticket legs ── */
 .leg{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:6px;margin-bottom:6px;background:var(--surface2)}
@@ -237,16 +253,30 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
       <div class="gauge-row"><span class="gauge-label">IV Pct Rank</span><div class="gauge-track"><div class="gauge-fill" id="g-ivpct" style="background:var(--yellow)"></div></div><span class="gauge-val" id="gv-ivpct">—</span></div>
     </div>
 
-    <!-- Strategy tickets: Fly + Condor side by side -->
+    <!-- Strategy tickets: Fly + Condor side by side, per expiry (API-priced) -->
     <div class="card span2" style="grid-column:1/-1">
       <div class="card-title">
         Trade Tickets — Iron Fly &amp; Iron Condor
-        <span class="badge-sm">conservative fills</span>
+        <span class="badge-sm" title="Legs are filled from the captured chain: sell at bid, buy at ask (/api/expiries/compare)">chain fills · sell@bid buy@ask</span>
+        <span class="badge-sm" id="d-ticket-asof"></span>
         <div class="spacer"></div>
         <button class="btn sec" style="font-size:10px;padding:2px 8px" onclick="refreshChains()">↻ Refresh All</button>
       </div>
       <div id="d-ticket"><div class="empty">Loading…</div></div>
     </div>
+  </div>
+
+  <!-- Expiries side by side: every captured expiry on a common footing -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">
+      Expiries — side by side
+      <span class="badge-sm" id="cmp-ts"></span>
+      <span class="badge-sm" id="cmp-count"></span>
+      <div class="spacer"></div>
+      <span class="muted" style="font-size:10px">click a row for reasons · ★ = recommended</span>
+    </div>
+    <div class="tbl-wrap" id="cmp-table"><div class="empty">Loading…</div></div>
+    <div id="cmp-foot" style="font-size:10px;color:var(--dim);margin-top:6px"></div>
   </div>
 
   <div class="disclaimer">
@@ -334,15 +364,17 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
       </div>
       <div id="g-meta" style="font-size:10px;color:var(--muted);margin-top:4px"></div>
       <hr/>
-      <div class="card-title" style="margin-top:8px">Sizing</div>
+      <div class="card-title" style="margin-top:8px">Sizing <span class="badge-sm" id="sz-src">config.toml [risk] via API</span></div>
       <div class="kv" id="ticket-sizing">
+        <span class="k">Ticket</span><span class="v a" id="sz-ticket">—</span>
         <span class="k">Capital</span><span class="v" id="sz-capital">—</span>
         <span class="k">Risk budget</span><span class="v" id="sz-budget">—</span>
         <span class="k">Max loss / lot</span><span class="v r" id="sz-mllot">—</span>
-        <span class="k">Suggested lots</span><span class="v g" id="sz-lots">—</span>
+        <span class="k">Sized lots (API)</span><span class="v g" id="sz-lots">—</span>
         <span class="k">Capital at risk</span><span class="v r" id="sz-atrisk">—</span>
         <span class="k">% of capital</span><span class="v" id="sz-pct">—</span>
       </div>
+      <div id="sz-whatif" style="font-size:10px;color:var(--dim);margin-top:6px;line-height:1.5"></div>
       <hr/>
       <div class="card-title" style="margin-top:8px">IV−RV Context <span class="badge-sm" id="ctx-ts"></span></div>
       <div class="kv">
@@ -578,7 +610,7 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
   <div class="grid2">
 
     <div class="card">
-      <div class="card-title">Risk Settings</div>
+      <div class="card-title">Risk Settings <span class="badge-sm" title="Stored in this browser only. Shown as a what-if on the Ticket tab; the lot count that is logged always comes from the API sizer (config.toml [risk]).">what-if · browser only</span></div>
       <div style="display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;margin-bottom:12px">
         <label style="color:var(--muted);font-size:12px;white-space:nowrap">Capital (₹)</label>
         <input type="number" id="inp-capital" min="1" step="50000"
@@ -658,24 +690,32 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
 // ── state ──────────────────────────────────────────
 let chainSnap = null, featSnap = null, recSnap = null, ksState = null;
 let stratScore = null;
+// The cross-expiry comparison: GET /api/expiries/compare.  Every ticket card,
+// the Expiries table, the Ticket tab, the greeks row, the payoff canvas and
+// the Log buttons render from its rows.  The page prices, sizes and gates
+// NOTHING itself: a row without a ticket is shown as such.
+let cmpData = null;
 let _selectedDashboardExpiry = null;
+let _ticketStructureSel = {};     // Ticket tab: expiry -> 'iron_fly' | 'iron_condor'
+let _cmpExpanded = null;          // Expiries table: expiry whose reasons are open
+const STRUCT_LABEL = {iron_fly:'Iron Fly', iron_condor:'Iron Condor', short_strangle:'Short Strangle'};
 // NSE lot size is set only from /api/killswitch/portfolio (loadPortfolio); nothing
 // on this page may assume a number for it.
 let _LOT_SIZE = null;
 // The contract spec (lot size, strike step, settlement, day-count clocks and the
 // [quant] pricing inputs) comes from /api/contracts (loadContracts).  No contract
-// fact is written as a number anywhere in this file; a builder that needs one
-// before it has loaded refuses instead of guessing.
+// fact is written as a number anywhere in this file.
 let _CONTRACT = null;
 function _contractField(name){ return _CONTRACT ? _CONTRACT[name] : null; }
 function _calendarDaysPerYear(){ return _CONTRACT && _CONTRACT.clocks ? _CONTRACT.clocks.calendar_act365 : null; }
-function _annualised(ratio, dteCal){
-  const dpy=_calendarDaysPerYear();
-  return (dpy && dteCal>0) ? ratio*dpy/dteCal : null;
-}
-// Capital and risk % — loaded from localStorage first, then backend as fallback
-let _CAPITAL         = parseFloat(localStorage.getItem('irondesk_capital'))      || 500000;
-let _RISK_BUDGET_PCT = parseFloat(localStorage.getItem('irondesk_risk_pct'))     || 10;
+// WHAT-IF ONLY.  Capital and risk % typed on the Risk tab live in this browser
+// (localStorage).  They are shown as a labelled what-if under the Ticket tab's
+// sizing panel and NEVER feed a logged lot count: n_lots comes from the API
+// sizer (config.toml [risk]) on every row of /api/expiries/compare.
+let _WHATIF_CAPITAL  = parseFloat(localStorage.getItem('irondesk_capital'))  || null;
+let _WHATIF_RISK_PCT = parseFloat(localStorage.getItem('irondesk_risk_pct')) || null;
+// Portfolio / sizing facts from the backend (/api/killswitch/portfolio).
+let _PORTFOLIO = null;
 
 // Live analytics panel state
 let _liveActivePosId = null;
@@ -819,8 +859,8 @@ async function loadLiveSpot(){
     }
     const srcLabel = d.source==='live'?'live':'cached';
     el('d-snap-ts').textContent = (d.ts_ist||'').slice(0,16).replace('T',' ')+` IST · ${srcLabel}`;
-    // Patch chainSnap so ticket builders use fresh spot
-    if(chainSnap){ chainSnap.spot=d.spot; if(d.india_vix) chainSnap.india_vix=d.india_vix; }
+    // Display only: tickets are priced server-side off the captured chain,
+    // so a fresher spot here never changes a card.
   }catch(e){ /* silent — spot is cosmetic here */ }
 }
 
@@ -828,38 +868,49 @@ async function loadLiveSpot(){
 async function loadChain(){
   try{
     chainSnap = await api('/api/chain');
-    _selectedDashboardExpiry = null;  // reset so auto-select picks fresh nearest expiry
     renderDashboardSnap();
     if(el('page-chain').classList.contains('active')) renderChain(chainSnap);
-    await loadAllExpiries();   // builds DTE comparison (non-blocking on fail)
-    renderDashboardTicket();
-    renderPayoff();
   }catch(e){ console.error('chain',e); }
 }
 
-async function loadAllExpiries(){
+// ── cross-expiry comparison ────────────────────────
+// One request; every captured expiry comes back as a row with its own
+// tickets (chain fills), sizing (config.toml [risk]), decision and score.
+// Stale / unpriced contracts arrive under `excluded` with the reason and are
+// shown that way — nothing is re-priced or guessed here.
+async function loadCompare(){
   try{
-    const expiries = await api('/api/chain/expiries');
-    allChainSnaps = {};
-    // Always include the currently loaded chain
-    if(chainSnap && chainSnap.expiry) allChainSnaps[chainSnap.expiry] = chainSnap;
-
-    // Fetch any additional expiries found in DB
-    for(const e of expiries){
-      if(!allChainSnaps[e.expiry]){
-        try{
-          const d = await api(`/api/chain?expiry=${e.expiry}`);
-          allChainSnaps[e.expiry] = d;
-        }catch(err){ /* skip unavailable expiry */ }
-      }
-    }
-
-    // Only expiries the exchange actually lists (and the server has captured)
-    // are shown.  The page used to guess "next Tuesday" / "last Tuesday" and
-    // price those guesses with Black-Scholes, which invented contracts on
-    // holiday weeks and hammered the refresh endpoint every 5 minutes.
-  }catch(e){ console.warn('loadAllExpiries failed:',e); }
+    cmpData = await api('/api/expiries/compare');
+    if(cmpData && cmpData.error){ console.warn('expiries/compare', cmpData.error); cmpData = null; }
+  }catch(e){ console.error('expiries/compare', e); cmpData = null; }
+  _selectedDashboardExpiry = null;   // re-pick the recommended expiry on fresh data
+  renderDashboardTicket();
+  renderExpiryTable();
+  renderTicketGreeks();
+  if(el('page-ticket').classList.contains('active')) renderFullTicket();
+  renderPayoff();
 }
+
+function cmpRows(){ return (cmpData && Array.isArray(cmpData.rows)) ? cmpData.rows : []; }
+function cmpExcluded(){ return (cmpData && Array.isArray(cmpData.excluded)) ? cmpData.excluded : []; }
+function cmpRow(expiry){ return cmpRows().find(r=>r.expiry===expiry) || null; }
+function cmpStructure(row, name){ return (row && row.structures && row.structures[name]) || null; }
+function isRecommendedPair(expiry, name){
+  const r = cmpData && cmpData.recommended;
+  return !!r && r.expiry===expiry && r.structure===name;
+}
+// The (expiry, structure) the Ticket tab focuses on: the API's recommended
+// pair, else its best-ranked pair (blocked, shown with the reasons), else
+// the first row's best structure.
+function focusPair(){
+  if(!cmpData) return null;
+  const pick = cmpData.recommended || cmpData.best_ranked;
+  if(pick && cmpRow(pick.expiry) && cmpStructure(cmpRow(pick.expiry), pick.structure)) return {expiry:pick.expiry, structure:pick.structure, recommended:!!cmpData.recommended};
+  const r0 = cmpRows()[0];
+  if(r0 && r0.best_structure) return {expiry:r0.expiry, structure:r0.best_structure, recommended:false};
+  return null;
+}
+function focusStructure(){ const p=focusPair(); return p ? cmpStructure(cmpRow(p.expiry), p.structure) : null; }
 
 function renderDashboardSnap(){
   const d = chainSnap;
@@ -927,11 +978,8 @@ async function loadStrategyScore(){
     stratScore = await api('/api/strategy/score');
     if(stratScore.error) return;
     renderStrategySelector();
-    renderTicketGreeks();
-    // Re-render everything that shows the decision so no view disagrees:
-    // dashboard tickets, the Ticket tab's log row and the Regime action line.
-    renderDashboardTicket();
-    if(el('full-ticket') && chainSnap?.spot) renderFullTicket();
+    // The Regime action line shows the primary chain's decision; the ticket
+    // cards show each row's own (/api/expiries/compare).
     refreshRegimeAction();
   }catch(e){ console.error('strategy/score',e); }
 }
@@ -1122,169 +1170,99 @@ function renderFeatVec(){
   }).join('');
 }
 
-// ── Black-Scholes helpers ─────────────────────────────────────────────────────
-// Used ONLY for the iron-condor fallback when the chain has too few OTM
-// strikes to price one.  Anything built here is an estimate and is labelled
-// "estimate (client-side BS)" together with the inputs it used; nothing
-// priced here is ever logged as a trade.
-function _normCDF(x){
-  const t=1/(1+0.2316419*Math.abs(x));
-  const d=0.3989423*Math.exp(-x*x/2);
-  const p=d*t*(0.3193815+t*(-0.3565638+t*(1.7814779+t*(-1.821256+t*1.3302744))));
-  return x>0?1-p:p;
-}
-function _bsPrice(S,K,T,r,q,sigma,isCall){
-  if(T<=0) return Math.max(0,isCall?S-K:K-S);
-  const d1=(Math.log(S/K)+(r-q+0.5*sigma*sigma)*T)/(sigma*Math.sqrt(T));
-  const d2=d1-sigma*Math.sqrt(T);
-  if(isCall) return S*Math.exp(-q*T)*_normCDF(d1)-K*Math.exp(-r*T)*_normCDF(d2);
-  return K*Math.exp(-r*T)*_normCDF(-d2)-S*Math.exp(-q*T)*_normCDF(-d1);
-}
-// ── multi-expiry state ────────────────────────────
-let allChainSnaps = {};   // { expiry_str: chainSnapData }
-let selectedExpiry = null; // which expiry is chosen for logging
+// ── ticket cards (API-priced) ─────────────────────────────────────────────
+// Every number on a card is a field of one /api/expiries/compare row:
+// ticket legs/prices/greeks/breakevens (chain fills, Black-76 greeks),
+// n_lots / capital_at_risk (config.toml [risk] sizer), credit_to_risk,
+// theta_per_day_per_lot, be_width_ratio, score / rank and the row's own
+// eligibility decision.  Nothing is priced, sized or gated in the browser.
 
-// ── ticket ─────────────────────────────────────────
-function buildTicketFromChain(snapData){
-  const d = snapData || chainSnap;
-  if(!d||!d.spot) return null;
-  const spot=d.spot;
-  const legs=d.legs||[];
-  const strikes=[...new Set(legs.map(l=>l.strike))].sort((a,b)=>a-b);
-  if(!strikes.length) return null;
-  const atm=strikes.reduce((a,b)=>Math.abs(a-spot)<Math.abs(b-spot)?a:b);
-  const wFrac=0.06;
-  const wingUp=strikes.filter(s=>s>=atm*(1+wFrac*0.8)).sort((a,b)=>a-b)[0];
-  const wingDn=strikes.filter(s=>s<=atm*(1-wFrac*0.8)).sort((a,b)=>b-a)[0];
-  const byKey={};
-  legs.forEach(l=>byKey[`${l.strike}_${l.opt_type}`]=l);
-  const get=(s,t)=>byKey[`${s}_${t}`]||{};
-  const aC=get(atm,'CE'), aP=get(atm,'PE');
-  const wC=wingUp?get(wingUp,'CE'):{}, wP=wingDn?get(wingDn,'PE'):{};
-  const sellCe = aC.bid??aC.ltp??0;
-  const sellPe = aP.bid??aP.ltp??0;
-  const buyCe  = wC.ask??wC.ltp??0;
-  const buyPe  = wP.ask??wP.ltp??0;
-  const credit = sellCe+sellPe-buyCe-buyPe;
-  const maxLoss = (wingUp?wingUp-atm:0)-credit;
-  return {atm,wingUp,wingDn,sellCe,sellPe,buyCe,buyPe,credit,maxLoss,
-          expiry:d.expiry, spot, dteCal:d.dte_cal||null, source:'chain'};
+// Decision for one structure on one row: the structure's own five-layer
+// verdict; NO TRADE when the row as a whole decides nothing is tradeable.
+function structureDecision(row, name){
+  if(!row || !row.decision) return null;
+  const s = cmpStructure(row, name);
+  const e = s && s.eligibility;
+  if(row.decision.final==='NO_TRADE'){
+    const against = (e && e.reasons_against && e.reasons_against.length) ? e.reasons_against : (row.decision.reasons_against||[]);
+    return {final:'NO_TRADE', structure:name, reasons_against:against, reasons_for:(e && e.reasons_for)||[]};
+  }
+  if(e) return {final:e.final, structure:name, reasons_against:e.reasons_against||[], reasons_for:e.reasons_for||[]};
+  return null;
 }
 
-// ── iron condor BS fallback ────────────────────────
-function buildCondorFromBS(spot, vix, dteCal, expiry){
-  // Strike grid, day-count and r/q are contract / config facts served by
-  // /api/contracts; without them there is nothing honest to estimate from.
-  const step=_contractField('strike_step'), dpy=_calendarDaysPerYear();
-  const pin=_CONTRACT && _CONTRACT.pricing_inputs;
-  if(!(step>0) || !(dpy>0) || !pin || pin.r==null || pin.q==null || !(dteCal>0)) return null;
-  const sigma=vix/100, T=dteCal/dpy, r=pin.r, q=pin.q, sFrac=0.02, wFrac=0.05;
-  const bsInputs=`S=${fmt(spot,0)}, σ=VIX ${fmt(vix,1)}%, T=${dteCal}/${dpy}, r=${fmt(r*100,1)}%, q=${fmt(q*100,1)}%`;
-  const grid=x=>Math.floor(x/step+0.5)*step;   // = contracts.round_to_strike
-  const sc=grid(spot*(1+sFrac));
-  const lc=grid(spot*(1+wFrac));
-  const sp=grid(spot*(1-sFrac));
-  const lp=grid(spot*(1-wFrac));
-  const atm=grid(spot);
-  const sellCe=_bsPrice(spot,sc,T,r,q,sigma,true);
-  const sellPe=_bsPrice(spot,sp,T,r,q,sigma,false);
-  const buyCe =_bsPrice(spot,lc,T,r,q,sigma,true);
-  const buyPe =_bsPrice(spot,lp,T,r,q,sigma,false);
-  const credit=sellCe+sellPe-buyCe-buyPe;
-  const maxLoss=(lc-sc)-credit;
-  return {sc,sp,lc,lp,atm,sellCe,sellPe,buyCe,buyPe,credit,maxLoss,expiry,spot,dteCal,source:'bs',bsInputs,type:'condor'};
+function _pricedAsOf(t, row){
+  const pr = t && t.pricing;
+  const asOf = (pr && pr.as_of) || (row && row.ts_ist);
+  return `chain ${fmtTs(row && row.ts_ist)} · priced ${pr && pr.model ? pr.model : '—'} as of ${asOf ? fmtTs(asOf) : '—'}`;
 }
 
-// ── iron condor from chain ─────────────────────────
-function buildCondorFromChain(snapData){
-  const d = snapData || chainSnap;
-  if(!d||!d.spot) return null;
-  const spot=d.spot;
-  const legs=d.legs||[];
-  const strikes=[...new Set(legs.map(l=>l.strike))].sort((a,b)=>a-b);
-  if(strikes.length<4) return null;
-  const atm=strikes.reduce((a,b)=>Math.abs(a-spot)<Math.abs(b-spot)?a:b);
-  const sFrac=0.02, wFrac=0.05;
-  const ceStrikes=strikes.filter(s=>s>atm);
-  const peStrikes=strikes.filter(s=>s<atm);
-  if(!ceStrikes.length||!peStrikes.length) return null;
-  const sc=ceStrikes.reduce((a,b)=>Math.abs(a-atm*(1+sFrac))<Math.abs(b-atm*(1+sFrac))?a:b);
-  const lc=ceStrikes.filter(s=>s>sc).reduce((a,b)=>Math.abs(a-atm*(1+wFrac))<Math.abs(b-atm*(1+wFrac))?a:b, ceStrikes[ceStrikes.length-1]);
-  const sp=peStrikes.reduce((a,b)=>Math.abs(a-atm*(1-sFrac))<Math.abs(b-atm*(1-sFrac))?a:b);
-  const lp=peStrikes.filter(s=>s<sp).reduce((a,b)=>Math.abs(a-atm*(1-wFrac))<Math.abs(b-atm*(1-wFrac))?a:b, peStrikes[0]);
-  if(sc===lc||sp===lp) return null;
-  const byKey={};
-  legs.forEach(l=>byKey[`${l.strike}_${l.opt_type}`]=l);
-  const get=(s,t)=>byKey[`${s}_${t}`]||{};
-  const scRow=get(sc,'CE'), lcRow=get(lc,'CE');
-  const spRow=get(sp,'PE'), lpRow=get(lp,'PE');
-  const sellCe=scRow.bid??scRow.ltp??0;
-  const sellPe=spRow.bid??spRow.ltp??0;
-  const buyCe =lcRow.ask??lcRow.ltp??0;
-  const buyPe =lpRow.ask??lpRow.ltp??0;
-  const credit =sellCe+sellPe-buyCe-buyPe;
-  const maxLoss=(lc-sc)-credit;
-  return {sc,sp,lc,lp,atm,sellCe,sellPe,buyCe,buyPe,credit,maxLoss,
-          expiry:d.expiry, spot, dteCal:d.dte_cal||null, source:'chain', type:'condor'};
-}
-
-// ── condor ticket card ─────────────────────────────
-function _condorTicketCard(t, isRecommended){
-  if(!t) return '<div class="empty">No condor data — not enough OTM strikes</div>';
-  const ls    = _LOT_SIZE;
-  if(!ls) return '<div class="empty">Lot size not loaded (/api/killswitch/portfolio) — refresh</div>';
-  const budget= _CAPITAL * _RISK_BUDGET_PCT / 100;
-  const mlInr = t.maxLoss * ls;
-  const sugLots=mlInr>0 ? Math.floor(budget/mlInr) : 0;
-  const crRatio=t.maxLoss>0 ? (t.credit/t.maxLoss*100).toFixed(0) : '—';
-  const dte   = t.dteCal ? Math.round(t.dteCal) : '?';
-  const expStr= t.expiry ? t.expiry.slice(5) : '?';
-  const isBs  = t.source==='bs';
-  const recBadge=isRecommended
-    ? '<span style="background:var(--accent);color:#000;font-size:9px;padding:2px 7px;border-radius:8px;font-weight:700;margin-left:6px">RECOMMENDED</span>':''
-  const srcLabel=isBs
-    ? `<span style="color:var(--yellow);font-size:10px" title="Not a market price. Flat-vol Black-Scholes computed in the browser with ${t.bsInputs||'VIX as σ'}. The backend never prices tickets this way.">⚡ estimate (client-side BS: ${t.bsInputs||'VIX σ'})</span>`
-    : '<span style="color:var(--green);font-size:10px">● live chain data</span>';
-  const lotsWarn=sugLots<1?'<span style="font-size:10px;color:var(--yellow)">⚠ 1 lot exceeds budget</span>':'';
-  const expId='condor_'+(t.expiry||'x').replace(/-/g,'');
-  const beUp=t.sc+t.credit, beDn=t.sp-t.credit;
-  const dec = ticketDecision('iron_condor');
-  const canLog = !dec || decisionTradeable(dec);
-  const decNote = dec && stratScore?.expiry && t.expiry && stratScore.expiry!==t.expiry
-    ? `<div style="font-size:10px;color:var(--dim)">decision evaluated on the ${stratScore.expiry.slice(5)} chain</div>` : '';
+function _structureCard(row, name, source, opts={}){
+  const label = STRUCT_LABEL[name] || name;
+  const expStr = row && row.expiry ? row.expiry.slice(5) : '?';
+  const dte = row && row.dte_cal!=null ? Math.round(row.dte_cal) : '?';
+  const tenor = row && row.tenor ? row.tenor : '';
+  const s = cmpStructure(row, name);
+  const headBase = `<span style="font-weight:700;font-size:13px">${expStr} expiry</span>
+        <span style="color:var(--muted);font-size:11px">${dte} cal days${tenor?' · '+escHtml(tenor):''}</span>`;
+  if(!s || !s.ticket){
+    return `<div style="border:1px solid var(--border);border-radius:7px;padding:12px;background:var(--surface2)">
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">${headBase}${opts.toggle||''}</div>
+      <div class="empty" style="padding:14px">No ${label} ticket for this expiry — the captured chain has too few priced strikes. Nothing is estimated in its place.</div>
+      <div style="font-size:10px;color:var(--dim)">chain ${fmtTs(row && row.ts_ist)||'—'}</div>
+    </div>`;
+  }
+  const t = s.ticket;
+  const dec = structureDecision(row, name);
+  const isRec = isRecommendedPair(row.expiry, name);
+  const err = s.error || null;
+  const lots = s.n_lots;
+  const canLog = !err && decisionTradeable(dec) && lots>=1 && t.net_credit>0 && t.max_loss>0;
+  const expId = `${source}-${name}-${row.expiry.replace(/-/g,'')}`;
+  const recBadge = isRec
+    ? `<span style="background:var(--green);color:#000;font-size:9px;padding:2px 7px;border-radius:8px;font-weight:700;margin-left:6px">RECOMMENDED</span>` : '';
+  const rankBadge = s.rank!=null
+    ? `<span class="badge-sm" title="expiry_score ${s.score!=null?s.score:'—'} — rank across every (expiry, structure) compared">#${s.rank} · ${s.score!=null?fmt(s.score,1):'—'}</span>` : '';
+  const legs = (t.legs||[]).map(l=>legHtml(String(l.action||'').toUpperCase(),
+      `${row.expiry} ${fmt(l.strike,0)} ${l.opt_type}${l.qty>1?' ×'+l.qty:''}`, l.price, l.action==='sell'?'bid':'ask')).join('');
+  const crPct = s.credit_to_risk!=null ? fmt(s.credit_to_risk*100,0)+'%' : '—';
+  const beTxt = (t.be_lower!=null && t.be_upper!=null) ? `${fmt(t.be_lower,0)} / ${fmt(t.be_upper,0)}` : '—';
+  const beSub = s.be_width_ratio!=null ? `width ${fmt(s.be_width_ratio,2)}× expected move (±${fmt(row.em,0)})` : (s.be_width!=null?`width ${fmt(s.be_width,0)} pts`:'');
+  const lotsTxt = err ? 'not sized' : (lots>=1 ? `${lots} lot${lots>1?'s':''}` : '0 lots');
+  const lotsSub = err ? '' : (lots>=1 ? `${fmtInr(s.capital_at_risk)} at risk` : 'one lot exceeds the risk budget');
+  const thetaTxt = s.theta_per_day_per_lot!=null ? fmtInr(s.theta_per_day_per_lot) : '—';
+  const errHtml = err ? `<div class="alert danger" style="margin:6px 0">Could not be evaluated: ${escHtml(err)}</div>` : '';
+  const btnLabel = err ? 'not evaluated' : (canLog ? `Log ${label.toLowerCase()} (${lotsTxt})` : `${(DECISION_STYLE[(dec||{}).final]||{}).label||'NO DECISION'} — not eligible`);
   return `
-    <div style="border:1px solid ${isRecommended?'var(--accent)':'var(--border)'};border-radius:7px;padding:12px;background:var(--surface2)">
+    <div style="border:1px solid ${isRec?'var(--green)':'var(--border)'};border-radius:7px;padding:12px;background:var(--surface2)">
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
-        <span style="font-weight:700;font-size:13px">${expStr} expiry</span>
-        <span style="color:var(--muted);font-size:11px">${dte} cal days</span>
+        ${headBase}
         ${recBadge}
         ${decisionBadge(dec)}
+        ${rankBadge}
         <div style="flex:1"></div>
-        ${srcLabel}
+        ${opts.toggle||''}
       </div>
-      ${dec ? `<div style="margin:-2px 0 8px">${decisionReasonsHtml(dec)}${decNote}</div>` : ''}
-      ${legHtml('SELL',`${t.expiry||''} ${t.sc} CE`,t.sellCe,isBs?'BS':'bid')}
-      ${legHtml('SELL',`${t.expiry||''} ${t.sp} PE`,t.sellPe,isBs?'BS':'bid')}
-      ${legHtml('BUY', `${t.expiry||''} ${t.lc} CE`,t.buyCe, isBs?'BS':'ask')}
-      ${legHtml('BUY', `${t.expiry||''} ${t.lp} PE`,t.buyPe, isBs?'BS':'ask')}
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:8px">
-        <div class="stat"><div class="sl">Credit</div><div class="sv a" style="font-size:14px">${fmt(t.credit,0)}</div><div class="ss">${fmtInr(t.credit*ls)}/lot</div></div>
-        <div class="stat"><div class="sl">Max Loss ⛨</div><div class="sv r" style="font-size:14px">${fmt(t.maxLoss,0)}</div><div class="ss">${fmtInr(t.maxLoss*ls)}/lot</div></div>
-        <div class="stat"><div class="sl">Cr/Risk</div><div class="sv" style="font-size:14px">${crRatio}%</div><div class="ss">of max loss</div></div>
-        <div class="stat"><div class="sl">Suggested</div><div class="sv ${sugLots>0?'g':'y'}" style="font-size:14px">${sugLots>0?sugLots+' lot'+(sugLots>1?'s':''):'over budget'}</div><div class="ss">${fmtInr(mlInr*Math.max(1,sugLots))} at risk</div></div>
-        <div class="stat" style="grid-column:span 2"><div class="sl">Breakevens</div><div class="sv" style="font-size:12px">${fmt(beDn,0)} / ${fmt(beUp,0)}</div><div class="ss">±from short strikes</div></div>
-        <div class="stat" style="grid-column:span 2"><div class="sl">Wing Width</div><div class="sv" style="font-size:12px">${fmt(t.lc-t.sc,0)} pts</div><div class="ss">per side · CAPPED</div></div>
+      ${errHtml}
+      ${dec ? `<div style="margin:-2px 0 8px">${decisionReasonsHtml(dec)}</div>` : '<div style="font-size:11px;color:var(--yellow);margin-bottom:8px">⚠ no eligibility decision on this row</div>'}
+      ${legs}
+      <div class="tstats">
+        <div class="stat"><div class="sl">Credit</div><div class="sv a" style="font-size:14px">${fmt(t.net_credit,0)}</div><div class="ss">${t.net_credit_inr_per_lot!=null?fmtInr(t.net_credit_inr_per_lot)+'/lot':'pts'}</div></div>
+        <div class="stat"><div class="sl">Max Loss ⛨</div><div class="sv r" style="font-size:14px">${t.max_loss!=null?fmt(t.max_loss,0):'uncapped'}</div><div class="ss">${t.max_loss_inr_per_lot!=null?fmtInr(t.max_loss_inr_per_lot)+'/lot':''}</div></div>
+        <div class="stat"><div class="sl">Cr/Risk</div><div class="sv" style="font-size:14px">${crPct}</div><div class="ss">of max loss</div></div>
+        <div class="stat"><div class="sl">Θ / day</div><div class="sv g" style="font-size:14px">${thetaTxt}</div><div class="ss">per lot · Black-76</div></div>
+        <div class="stat" style="grid-column:span 2"><div class="sl">Breakevens</div><div class="sv" style="font-size:12px">${beTxt}</div><div class="ss">${beSub}</div></div>
+        <div class="stat" style="grid-column:span 2"><div class="sl">Sized lots (config [risk])</div><div class="sv ${lots>=1?'g':'y'}" style="font-size:12px">${lotsTxt}</div><div class="ss">${lotsSub}</div></div>
       </div>
       <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <button class="btn ${isRecommended?'':'sec'}" id="${expId}-log-btn"
-          onclick="quickLogTrade('condor','${t.expiry}')"
-          ${canLog?'':'disabled'} title="${canLog?'':escHtml((DECISION_STYLE[dec.final]||{}).label+' — not eligible')}"
-          style="padding:5px 14px;font-size:12px;${canLog?(isRecommended?'background:var(--accent);color:#000;':''):'background:var(--surface);color:var(--dim);cursor:not-allowed;opacity:.6'}">
-          ${canLog ? 'Log condor trade' : `${(DECISION_STYLE[dec.final]||{}).label} — not eligible`}
+        <button class="btn" id="log-btn-${expId}" onclick="quickLogTrade('${name}','${row.expiry}','${source}')"
+          ${canLog?'':'disabled'} title="${canLog?'':escHtml(btnLabel)}"
+          style="background:${canLog?(isRec?'var(--green)':'var(--accent)'):'var(--surface)'};color:${canLog?'#000':'var(--dim)'};padding:5px 14px;font-size:12px;${canLog?'':'cursor:not-allowed;opacity:.6'}">
+          ${escHtml(btnLabel)}
         </button>
-        ${lotsWarn}
-        <span id="${expId}-log-status" style="font-size:11px"></span>
+        <span id="log-status-${expId}" style="font-size:11px"></span>
       </div>
+      <div style="font-size:10px;color:var(--dim);margin-top:6px">${_pricedAsOf(t,row)}</div>
     </div>`;
 }
 
@@ -1333,10 +1311,12 @@ function decisionReasonsHtml(d){
 function decisionTradeable(d){ return !!d && (d.final==='GREEN' || d.final==='AMBER'); }
 
 // Returns true if logging may proceed (AMBER asks first); explains otherwise.
-function confirmLogAllowed(structure){
-  const d = ticketDecision(structure);
+// `d` is the decision of the (expiry, structure) actually being logged —
+// the row's own, never the primary chain's.  No decision → no log.
+function confirmLogAllowed(d){
   if(!d){
-    return confirm('No eligibility decision loaded yet (strategy score not fetched).\nLog this trade anyway?');
+    alert('No eligibility decision for this expiry and structure — nothing is logged without one.');
+    return false;
   }
   if(!decisionTradeable(d)){
     alert(`${DECISION_STYLE[d.final].label}: this trade is not eligible.\n\n• ${(d.reasons_against||[]).join('\n• ')}`);
@@ -1461,6 +1441,7 @@ function renderStrategySelector(){
           <span style="color:var(--muted);font-size:11px;margin-left:10px">score ${confidence}/100</span>
           <span style="color:var(--dim);font-size:10px;margin-left:10px">${recIsfly?'ATM straddle + ±6% wings':'±2% OTM strangle + ±5% wings'}</span>
         </div>
+        ${expiryRankHtml()}
         ${decisionHtml}
         <div style="margin-top:6px;font-size:10px;color:var(--dim)">
           Short Strangle is scored for reference only — undefined max-loss, never recommended.
@@ -1487,65 +1468,20 @@ function renderStrategySelector(){
     </div>`;
 }
 
-function _ticketCard(t, snap, isRecommended){
-  if(!t) return '<div class="empty">No data</div>';
-  const ls     = _LOT_SIZE;
-  if(!ls) return '<div class="empty">Lot size not loaded (/api/killswitch/portfolio) — refresh</div>';
-  const budget = _CAPITAL * _RISK_BUDGET_PCT / 100;
-  const mlInr  = t.maxLoss * ls;
-  const sugLots= mlInr > 0 ? Math.floor(budget / mlInr) : 0;
-  const lotsTxt= sugLots > 0 ? `${sugLots} lot${sugLots>1?'s':''}` : '1 lot*';
-  const crRatio= t.maxLoss > 0 ? (t.credit/t.maxLoss*100).toFixed(0) : '—';
-  const dte    = t.dteCal ? Math.round(t.dteCal) : '?';
-  const _ann   = _annualised(t.credit / t.maxLoss * 100, t.dteCal);   // calendar clock from /api/contracts
-  const annCr  = _ann!=null ? _ann.toFixed(0) : '—';
-  const isBs   = t.source==='bs';
-  const srcLabel = isBs ? '<span style="color:var(--yellow);font-size:10px">⚡ estimate (client-side BS)</span>'
-                        : '<span style="color:var(--green);font-size:10px">● live chain data</span>';
-  const expStr = t.expiry ? t.expiry.slice(5).replace('-','-') : '?';
-  const recBadge = isRecommended
-    ? '<span style="background:var(--green);color:#000;font-size:9px;padding:2px 7px;border-radius:8px;font-weight:700;margin-left:6px">RECOMMENDED</span>' : '';
-  const lotsWarn = sugLots < 1
-    ? '<span style="font-size:10px;color:var(--yellow)">⚠ 1 lot exceeds budget</span>' : '';
-  const expId = t.expiry ? t.expiry.replace(/-/g,'') : 'x';
-  // Eligibility is evaluated on the primary snapshot; it gates every expiry's button.
-  const dec = ticketDecision('iron_fly');
-  const canLog = !dec || decisionTradeable(dec);
-  const decNote = dec && stratScore?.expiry && t.expiry && stratScore.expiry!==t.expiry
-    ? `<div style="font-size:10px;color:var(--dim)">decision evaluated on the ${stratScore.expiry.slice(5)} chain</div>` : '';
-  return `
-    <div style="border:1px solid ${isRecommended?'var(--green)':'var(--border)'};border-radius:7px;padding:12px;background:var(--surface2)">
-      <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
-        <span style="font-weight:700;font-size:13px">${expStr} expiry</span>
-        <span style="color:var(--muted);font-size:11px">${dte} cal days</span>
-        ${recBadge}
-        ${decisionBadge(dec)}
-        <div style="flex:1"></div>
-        ${srcLabel}
-      </div>
-      ${dec ? `<div style="margin:-2px 0 8px">${decisionReasonsHtml(dec)}${decNote}</div>` : ''}
-      ${legHtml('SELL',`${t.expiry||''} ${t.atm} CE`,t.sellCe,isBs?'BS':'bid')}
-      ${legHtml('SELL',`${t.expiry||''} ${t.atm} PE`,t.sellPe,isBs?'BS':'bid')}
-      ${legHtml('BUY', `${t.expiry||''} ${t.wingUp||'—'} CE`,t.buyCe,isBs?'BS':'ask')}
-      ${legHtml('BUY', `${t.expiry||''} ${t.wingDn||'—'} PE`,t.buyPe,isBs?'BS':'ask')}
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:8px">
-        <div class="stat"><div class="sl">Credit</div><div class="sv a" style="font-size:14px">${fmt(t.credit,0)}</div><div class="ss">${fmtInr(t.credit*ls)}/lot</div></div>
-        <div class="stat"><div class="sl">Max Loss ⛨</div><div class="sv r" style="font-size:14px">${fmt(t.maxLoss,0)}</div><div class="ss">${fmtInr(t.maxLoss*ls)}/lot</div></div>
-        <div class="stat"><div class="sl">Cr/Risk</div><div class="sv" style="font-size:14px">${crRatio}%</div><div class="ss">of max loss</div></div>
-        <div class="stat"><div class="sl">Ann. Cr/Risk</div><div class="sv" style="font-size:14px">${annCr}%</div><div class="ss">if repeated</div></div>
-        <div class="stat" style="grid-column:span 2"><div class="sl">Breakevens</div><div class="sv" style="font-size:12px">${fmt(t.atm-t.credit,0)} / ${fmt(t.atm+t.credit,0)}</div><div class="ss">±${fmt(t.credit/t.atm*100,1)}% from ATM</div></div>
-        <div class="stat" style="grid-column:span 2"><div class="sl">Suggested lots</div><div class="sv ${sugLots>0?'g':'y'}" style="font-size:12px">${lotsTxt}</div><div class="ss">${fmtInr(mlInr*Math.max(1,sugLots))} at risk</div></div>
-      </div>
-      <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <button class="btn" id="dash-log-btn-${expId}" onclick="quickLogTrade('dashboard','${t.expiry}')"
-          ${canLog?'':'disabled'} title="${canLog?'':escHtml((DECISION_STYLE[dec.final]||{}).label+' — not eligible')}"
-          style="background:${canLog?(isRecommended?'var(--green)':'var(--accent)'):'var(--surface)'};color:${canLog?'#000':'var(--dim)'};padding:5px 14px;font-size:12px;${canLog?'':'cursor:not-allowed;opacity:.6'}">
-          ${canLog ? `Log this trade (${lotsTxt})` : `${(DECISION_STYLE[dec.final]||{}).label} — not eligible`}
-        </button>
-        ${lotsWarn}
-        <span id="dash-log-status-${expId}" style="font-size:11px"></span>
-      </div>
-    </div>`;
+// Where the primary expiry stands among every captured expiry
+// (/api/strategy/score → expiry_rank / expiry_rank_detail).
+function expiryRankHtml(){
+  const d = stratScore && stratScore.expiry_rank_detail;
+  if(!d) return '';
+  const rec = d.recommended;
+  const recTxt = rec ? `recommended across expiries: <b style="color:var(--green)">${escHtml(rec.expiry)} ${escHtml(STRUCT_LABEL[rec.structure]||rec.structure)}</b> (score ${fmt(rec.score,1)})`
+                     : `<span style="color:var(--yellow)">no (expiry, structure) is GREEN/AMBER right now</span>`;
+  const rankTxt = d.rank!=null ? `This expiry (${escHtml(stratScore.expiry||'')}) ranks <b>${d.rank} of ${d.of}</b> by expiry_score${d.score!=null?' ('+fmt(d.score,1)+')':''}`
+                               : `This expiry is not ranked${d.excluded_reason?': '+escHtml(d.excluded_reason):''}`;
+  return `<div style="margin-top:6px;padding:6px 12px;border-radius:6px;border:1px solid var(--border);font-size:11px;color:var(--muted)">
+    <span style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;margin-right:8px">Across expiries</span>
+    ${rankTxt} · ${recTxt} · <span style="color:var(--dim)">see the Expiries table</span>
+  </div>`;
 }
 
 function selectDashboardExpiry(expiry){
@@ -1553,74 +1489,172 @@ function selectDashboardExpiry(expiry){
   renderDashboardTicket();
 }
 
+function _expiryPills(selected, onclickName){
+  const rows = cmpRows();
+  const pills = rows.map(r=>{
+    const isActive = r.expiry===selected;
+    const rec = cmpData && cmpData.recommended && cmpData.recommended.expiry===r.expiry ? ' ★' : '';
+    const label = `${r.expiry.slice(5)} · ${Math.round(r.dte_cal||0)}d · ${(r.tenor||'?')[0]}${rec}`;
+    return `<button class="pill ${isActive?'active':''}" onclick="${onclickName}('${r.expiry}')" title="${escHtml(r.tenor||'')} · chain ${fmtTs(r.ts_ist)} · decision ${(r.decision&&r.decision.final)||'—'}">${label}</button>`;
+  });
+  const excl = cmpExcluded().map(x=>
+    `<button class="pill" disabled title="${escHtml(x.reason||'excluded')}">${x.expiry.slice(5)} · excluded</button>`);
+  return pills.concat(excl).join('');
+}
+
 function renderDashboardTicket(){
   const el_d = el('d-ticket');
-  if(!chainSnap||!chainSnap.spot){ el_d.innerHTML='<div class="empty">No chain data</div>'; return; }
-
-  // Collect and sort all available expiries by DTE
-  const entries = Object.entries(allChainSnaps).sort(([,a],[,b])=>(a.dte_cal||999)-(b.dte_cal||999));
-  const available = (entries.length ? entries : [[chainSnap.expiry, chainSnap]])
-    .map(([exp,s])=>({exp, snap:s, dte: s.dte_cal||0}))
-    .filter(x=>x.dte>0);
-
-  // Auto-select on first load: prefer expiry nearest to 21 cal days (1 month out)
-  if(!_selectedDashboardExpiry || !available.find(x=>x.exp===_selectedDashboardExpiry)){
-    const best = available.reduce((a,b)=>Math.abs(a.dte-21)<Math.abs(b.dte-21)?a:b, available[0]);
-    _selectedDashboardExpiry = best?.exp;
+  if(!el_d) return;
+  const asOfEl = el('d-ticket-asof');
+  if(!cmpData){
+    el_d.innerHTML = '<div class="empty">Cross-expiry comparison not loaded (/api/expiries/compare) — click ↻ Refresh. No ticket is estimated in its place.</div>';
+    if(asOfEl) asOfEl.textContent = '';
+    return;
   }
-
-  const targetEntry = available.find(x=>x.exp===_selectedDashboardExpiry) || available[0];
-  const targetSnap  = targetEntry?.snap || chainSnap;
-
-  // Expiry selector pills
-  const pills = available.map(({exp, dte})=>{
-    const isActive = exp===_selectedDashboardExpiry;
-    const label = exp.slice(5)+' · '+dte+'d';
-    return `<button onclick="selectDashboardExpiry('${exp}')"
-      style="padding:3px 12px;font-size:11px;border-radius:12px;cursor:pointer;
-        font-family:var(--font);transition:all .15s;
-        border:1px solid ${isActive?'var(--accent)':'var(--border)'};
-        background:${isActive?'var(--accent)':'transparent'};
-        color:${isActive?'#000':'var(--muted)'};">${label}</button>`;
-  }).join('');
-
-  const rec = stratScore?.recommendation || 'iron_fly';
-
-  // Iron Fly
-  const flyT = buildTicketFromChain(targetSnap);
-  const flyHtml = flyT && flyT.credit>0
-    ? _ticketCard(flyT, targetSnap, rec==='iron_fly')
-    : '<div class="empty" style="padding:20px">No fly data</div>';
-
-  // Iron Condor — chain first, BS fallback
-  let condorT = buildCondorFromChain(targetSnap);
-  if((!condorT||condorT.credit<=0) && targetSnap.spot && (targetSnap.india_vix||chainSnap?.india_vix)){
-    const vix = targetSnap.india_vix||chainSnap.india_vix;
-    condorT = buildCondorFromBS(targetSnap.spot, vix, targetSnap.dte_cal, targetSnap.expiry);
+  const rows = cmpRows();
+  if(asOfEl) asOfEl.textContent = cmpData.as_of ? 'compared '+fmtTs(cmpData.as_of) : '';
+  if(!rows.length){
+    const why = cmpExcluded().map(x=>`<li>${escHtml(x.expiry)}: ${escHtml(x.reason||'excluded')}</li>`).join('');
+    el_d.innerHTML = `<div class="empty">No expiry has a fresh chain to price.${why?'<ul style="text-align:left;margin-top:8px;padding-left:18px">'+why+'</ul>':''}</div>`;
+    return;
   }
-  const condorHtml = condorT && condorT.credit>0
-    ? _condorTicketCard(condorT, rec==='iron_condor')
-    : '<div class="empty" style="padding:20px">No condor data</div>';
-
+  // Default to the API's recommended expiry (else its best-ranked, else nearest)
+  if(!_selectedDashboardExpiry || !cmpRow(_selectedDashboardExpiry)){
+    const p = focusPair();
+    _selectedDashboardExpiry = (p && p.expiry) || rows[0].expiry;
+  }
+  const row = cmpRow(_selectedDashboardExpiry) || rows[0];
+  const rowDec = row.decision;
+  const rowHead = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:11px;color:var(--muted)">
+      <span>${escHtml(row.expiry)} · ${escHtml(row.tenor||'')} · ${Math.round(row.dte_cal||0)}d</span>
+      ${decisionBadge(rowDec)}
+      ${rowDec && rowDec.structure ? `<span>${escHtml(STRUCT_LABEL[rowDec.structure]||rowDec.structure)} eligible (paper only)</span>` : ''}
+      <span style="color:var(--dim)">chain ${fmtTs(row.ts_ist)}</span>
+      ${row.data && row.data.blocked_reason ? `<span style="color:var(--yellow)">⚠ ${escHtml(row.data.blocked_reason)}</span>` : ''}
+    </div>`;
   el_d.innerHTML = `
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
       <span style="font-size:11px;color:var(--muted);white-space:nowrap">Expiry:</span>
-      ${pills}
+      ${_expiryPills(row.expiry, 'selectDashboardExpiry')}
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+    ${rowHead}
+    <div class="ticket-pair">
       <div>
         <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:8px;padding-bottom:4px;border-bottom:1px solid var(--border)">
           Iron Fly — ATM short straddle
         </div>
-        ${flyHtml}
+        ${_structureCard(row, 'iron_fly', 'dash')}
       </div>
       <div>
         <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:8px;padding-bottom:4px;border-bottom:1px solid var(--border)">
           Iron Condor — ±2% OTM strangle
         </div>
-        ${condorHtml}
+        ${_structureCard(row, 'iron_condor', 'dash')}
       </div>
     </div>`;
+}
+
+// ── Expiries table ─────────────────────────────────
+function toggleCmpRow(expiry){
+  _cmpExpanded = (_cmpExpanded===expiry) ? null : expiry;
+  renderExpiryTable();
+}
+
+function _cmpReasons(row){
+  // Everything the API says about this row, for the hover title and the
+  // expanded detail: score components, the gate's reasons, the RV window.
+  const out = [];
+  const best = row.best_structure ? cmpStructure(row, row.best_structure) : null;
+  if(row.decision){
+    out.push(`decision ${row.decision.final}${row.decision.structure?' — '+(STRUCT_LABEL[row.decision.structure]||row.decision.structure):''}`);
+  }
+  ['iron_fly','iron_condor'].forEach(n=>{
+    const s = cmpStructure(row, n);
+    if(!s) { out.push(`${STRUCT_LABEL[n]}: no ticket (too few priced strikes)`); return; }
+    if(s.error){ out.push(`${STRUCT_LABEL[n]}: not evaluated — ${s.error}`); return; }
+    const sd = s.score_detail || {};
+    const inp = sd.inputs || {};
+    const parts = [];
+    if(inp.vrp_horizon!=null) parts.push(`IV−RV (horizon) ${inp.vrp_horizon>=0?'+':''}${fmt(inp.vrp_horizon,2)} vp`);
+    if(inp.credit_to_risk!=null) parts.push(`credit/risk ${fmt(inp.credit_to_risk,2)}`);
+    if(inp.be_width_ratio!=null) parts.push(`BE width ${fmt(inp.be_width_ratio,2)}× EM`);
+    if(inp.theta_to_risk!=null) parts.push(`θ ${fmt(inp.theta_to_risk*100,2)}% of max loss/day`);
+    out.push(`${STRUCT_LABEL[n]} [${s.final||'—'}] score ${s.score!=null?fmt(s.score,1):'—'} rank ${s.rank!=null?'#'+s.rank:'—'}: ${parts.join(', ')}${(sd.missing||[]).length?'; missing '+sd.missing.join(', '):''}`);
+    const e = s.eligibility;
+    if(e && (e.reasons_against||[]).length) out.push(`  against: ${e.reasons_against.join(' · ')}`);
+    if(e && (e.reasons_for||[]).length) out.push(`  for: ${e.reasons_for.join(' · ')}`);
+  });
+  if(row.rv_window_basis) out.push(`RV window: ${row.rv_window_basis}`);
+  if(row.term_structure && row.term_structure.shape) out.push(`term structure: ${row.term_structure.shape} (${row.term_structure.iv_vs_near_vol_pts>=0?'+':''}${fmt(row.term_structure.iv_vs_near_vol_pts,2)} vp vs ${row.term_structure.near_expiry})`);
+  if(row.data && row.data.blocked_reason) out.push(`data: ${row.data.blocked_reason}`);
+  void best;
+  return out;
+}
+
+function renderExpiryTable(){
+  const box = el('cmp-table');
+  if(!box) return;
+  const tsEl = el('cmp-ts'), cntEl = el('cmp-count'), foot = el('cmp-foot');
+  if(!cmpData){
+    box.innerHTML = '<div class="empty">Comparison not loaded (/api/expiries/compare)</div>';
+    if(tsEl) tsEl.textContent=''; if(cntEl) cntEl.textContent=''; if(foot) foot.textContent='';
+    return;
+  }
+  const rows = cmpRows(), excl = cmpExcluded();
+  if(tsEl) tsEl.textContent = cmpData.as_of ? fmtTs(cmpData.as_of) : '';
+  if(cntEl) cntEl.textContent = `${rows.length} compared · ${excl.length} excluded · horizon ${cmpData.horizon_days!=null?cmpData.horizon_days+'d':'—'}`;
+  if(!rows.length && !excl.length){ box.innerHTML='<div class="empty">No captured expiry to compare</div>'; return; }
+  const recExp = cmpData.recommended ? cmpData.recommended.expiry : null;
+  const bestExp = cmpData.best_ranked ? cmpData.best_ranked.expiry : null;
+  const cr = (s)=> s && s.credit_to_risk!=null ? fmt(s.credit_to_risk*100,0)+'%' : (s && s.error ? 'err' : '—');
+  const body = rows.map(r=>{
+    const best = r.best_structure ? cmpStructure(r, r.best_structure) : null;
+    const fly = cmpStructure(r,'iron_fly'), condor = cmpStructure(r,'iron_condor');
+    const dec = r.decision || {};
+    const ds = DECISION_STYLE[dec.final] || DECISION_STYLE.RED;
+    const reasons = _cmpReasons(r);
+    const isRec = r.expiry===recExp;
+    const star = isRec ? '★ ' : (r.expiry===bestExp && !recExp ? '☆ ' : '');
+    const bestLbl = r.best_structure ? (r.best_structure==='iron_fly'?'fly':'condor') : '—';
+    const expanded = _cmpExpanded===r.expiry;
+    const main = `<tr class="cmp-row ${isRec?'cmp-rec':''}" onclick="toggleCmpRow('${r.expiry}')" title="${escHtml(reasons.join('\n'))}">
+      <td>${star}${r.expiry}<div style="font-size:10px;color:var(--muted)">${escHtml(r.tenor||'')} · ${fmtTs(r.ts_ist).slice(0,16)}</div></td>
+      <td>${r.dte_cal!=null?Math.round(r.dte_cal):'—'}</td>
+      <td>${r.atm_iv_vol_pts!=null?fmt(r.atm_iv_vol_pts,1)+'%':'—'}</td>
+      <td title="${escHtml(r.rv_window_basis||'')}">${r.rv_horizon_vol_pts!=null?fmt(r.rv_horizon_vol_pts,1)+'%':'—'}<div style="font-size:10px;color:var(--muted)">${r.rv_window!=null?r.rv_window+'d':''}</div></td>
+      <td style="color:${r.vrp_horizon==null?'var(--muted)':r.vrp_horizon>=0?'var(--green)':'var(--red)'}">${r.vrp_horizon!=null?(r.vrp_horizon>=0?'+':'')+fmt(r.vrp_horizon,2):'—'}</td>
+      <td>${r.em!=null?'±'+fmt(r.em,0):'—'}</td>
+      <td>${fly&&fly.ticket?fmt(fly.ticket.net_credit,0)+' / '+(fly.ticket.max_loss!=null?fmt(fly.ticket.max_loss,0):'∞')+'<div style="font-size:10px;color:var(--muted)">'+cr(fly)+'</div>':'<span class="muted">no ticket</span>'}</td>
+      <td>${condor&&condor.ticket?fmt(condor.ticket.net_credit,0)+' / '+(condor.ticket.max_loss!=null?fmt(condor.ticket.max_loss,0):'∞')+'<div style="font-size:10px;color:var(--muted)">'+cr(condor)+'</div>':'<span class="muted">no ticket</span>'}</td>
+      <td>${best&&best.theta_per_day_per_lot!=null?fmtInr(best.theta_per_day_per_lot):'—'}<div style="font-size:10px;color:var(--muted)">${bestLbl}</div></td>
+      <td>${best&&best.be_width_ratio!=null?fmt(best.be_width_ratio,2)+'×':'—'}</td>
+      <td><span style="color:${ds.color};font-weight:700">${ds.label}</span>${dec.structure?'<div style="font-size:10px;color:var(--muted)">'+(dec.structure==='iron_fly'?'fly':'condor')+'</div>':''}</td>
+      <td>${best&&best.score!=null?fmt(best.score,1):'—'}</td>
+      <td>${best&&best.rank!=null?'#'+best.rank:'—'}${best&&best.n_lots!=null?'<div style="font-size:10px;color:var(--muted)">'+best.n_lots+' lot'+(best.n_lots===1?'':'s')+'</div>':''}</td>
+    </tr>`;
+    const detail = expanded ? `<tr class="cmp-detail"><td colspan="13">${reasons.map(x=>`<div>${escHtml(x)}</div>`).join('')}</td></tr>` : '';
+    return main+detail;
+  }).join('');
+  const exclRows = excl.map(x=>`<tr class="cmp-excl" title="${escHtml(x.reason||'excluded')}">
+      <td>${x.expiry}<div style="font-size:10px;color:var(--muted)">${x.ts_ist?fmtTs(x.ts_ist).slice(0,16):''}</div></td>
+      <td colspan="12" style="text-align:left;color:var(--yellow)">excluded — ${escHtml(x.reason||'stale')}</td>
+    </tr>`).join('');
+  box.innerHTML = `<table class="tbl">
+    <thead><tr>
+      <th style="text-align:left">Expiry</th><th>DTE</th><th title="ATM implied vol of this chain">ATM IV</th>
+      <th title="Yang-Zhang realised vol over the sessions left to this expiry (min window from config)">RV horizon</th>
+      <th title="ATM IV − RV horizon, vol points">VRP</th><th title="Black-76 ATM straddle at this expiry's IV">EM</th>
+      <th title="iron fly: net credit / max loss (pts), credit÷risk">Fly cr/risk</th><th title="iron condor: net credit / max loss (pts), credit÷risk">Condor cr/risk</th>
+      <th title="net theta × lot size, ₹ per trading day, best structure">Θ/day</th><th title="breakeven width ÷ expected move, best structure">BE/EM</th>
+      <th>Decision</th><th title="expiry_score (config [expiry_compare] weights)">Score</th><th>Rank</th>
+    </tr></thead>
+    <tbody>${body}${exclRows}</tbody></table>`;
+  if(foot){
+    const rec = cmpData.recommended, br = cmpData.best_ranked;
+    foot.innerHTML = rec
+      ? `★ Recommended: <b style="color:var(--green)">${escHtml(rec.expiry)} ${escHtml(STRUCT_LABEL[rec.structure]||rec.structure)}</b> — ${escHtml((rec.reasons||[])[0]||'')} · ${escHtml(rec.execution||'PAPER_ONLY')}`
+      : (br ? `No (expiry, structure) is GREEN/AMBER. Best ranked: ${escHtml(br.expiry)} ${escHtml(STRUCT_LABEL[br.structure]||br.structure)} (score ${fmt(br.score,1)}) — blocked: ${escHtml((br.blocking_reasons||[]).join(' · ')||'—')}` : '');
+  }
 }
 
 async function refreshChains(){
@@ -1628,7 +1662,7 @@ async function refreshChains(){
   if(btn){ btn.disabled=true; btn.textContent='↻ Fetching…'; }
   try{
     await fetch('/api/admin/refresh-chains', {method:'POST'});
-    await loadChain();
+    await Promise.all([loadChain(), loadCompare(), loadStrategyScore()]);
   }catch(e){ console.error('refreshChains',e); }
   finally{ if(btn){ btn.disabled=false; btn.textContent='↻ Refresh All'; } }
 }
@@ -1638,14 +1672,15 @@ function legHtml(action,desc,px,type){
   return `<div class="leg"><span class="la ${cls}">${action}</span><span class="ld">NIFTY ${desc}</span><span class="lp">${fmt(px,1)}</span><span class="lt">${type}</span></div>`;
 }
 
-// Ticket-tab net Greeks: the backend's fly ticket (chain-row Black-76 greeks,
-// per unit × qty, conventions in /api/definitions pricing_*). Nothing is
-// computed here.
+// Ticket-tab net Greeks of the focused (recommended / best-ranked) ticket:
+// the row's chain-row Black-76 greeks, per unit × qty. Nothing is computed here.
 function renderTicketGreeks(){
-  const t = stratScore && stratScore.fly_ticket;
-  const pr = (t && t.pricing) || (stratScore && stratScore.pricing) || null;
+  const p = focusPair();
+  const s = focusStructure();
+  const t = s && s.ticket;
+  const pr = (t && t.pricing) || null;
   const set = (id, v, dp) => { const e = el(id); if(e) e.textContent = (v==null) ? '—' : fmt(v, dp); };
-  if(!t){ set('g-delta'); set('g-gamma'); set('g-vega'); set('g-theta'); return; }
+  if(!t){ set('g-delta'); set('g-gamma'); set('g-vega'); set('g-theta'); const m=el('g-meta'); if(m) m.textContent='No API ticket to show greeks for'; return; }
   set('g-delta', t.net_delta, 3);
   set('g-gamma', t.net_gamma, 6);
   set('g-vega',  t.net_vega,  2);
@@ -1655,87 +1690,131 @@ function renderTicketGreeks(){
   setTip('g-vega',  'pricing_vega',  pr && pr.as_of);
   setTip('g-theta', 'pricing_theta', pr && pr.as_of);
   const m = el('g-meta');
-  if(m && pr) m.textContent = `${t.name} · ${pr.model} · IV: ${pr.iv_source.split(' (')[0]} · T: ${pr.t_convention} · as of ${pr.as_of ? fmtTs(pr.as_of) : '—'}`;
+  if(m) m.textContent = `${p.expiry} ${t.name}${pr?` · ${pr.model} · IV: ${String(pr.iv_source||'').split(' (')[0]} · T: ${pr.t_convention} · as of ${pr.as_of ? fmtTs(pr.as_of) : '—'}`:''}`;
+}
+
+function selectTicketStructure(expiry, name){
+  _ticketStructureSel[expiry] = name;
+  renderFullTicket();
+}
+
+function _structureToggle(expiry, current){
+  return ['iron_fly','iron_condor'].map(n=>
+    `<button class="pill mini ${n===current?'active':''}" onclick="selectTicketStructure('${expiry}','${n}')">${n==='iron_fly'?'Fly':'Condor'}</button>`).join('');
 }
 
 function renderFullTicket(){
-  // Show all available expiries side-by-side on the Ticket tab too
-  const entries = Object.entries(allChainSnaps).sort(([,a],[,b])=>(a.dte_cal||999)-(b.dte_cal||999));
   const fullEl = el('full-ticket');
   if(!fullEl) return;
+  if(!cmpData){
+    fullEl.innerHTML='<div class="empty">Cross-expiry comparison not loaded — click ↻ Refresh or wait for the next scheduled tick</div>';
+    const tl=el('ticket-log-row'); if(tl) tl.innerHTML='';
+    renderSizingPanel(null, null);
+    return;
+  }
+  const rows = cmpRows();
+  if(!rows.length){
+    const why = cmpExcluded().map(x=>`<li>${escHtml(x.expiry)}: ${escHtml(x.reason||'excluded')}</li>`).join('');
+    fullEl.innerHTML=`<div class="empty">No expiry has a fresh chain to price.${why?'<ul style="text-align:left;margin-top:8px;padding-left:18px">'+why+'</ul>':''}</div>`;
+    const tl=el('ticket-log-row'); if(tl) tl.innerHTML='';
+    renderSizingPanel(null, null);
+    return;
+  }
+  const focus = focusPair();
+  // One card per expiry: the structure the API recommends for it (the
+  // recommended pair, else the row's best-scored structure), switchable.
+  const cards = rows.map(r=>{
+    const def = (focus && focus.expiry===r.expiry) ? focus.structure : (r.best_structure || 'iron_fly');
+    const name = _ticketStructureSel[r.expiry] || def;
+    return _structureCard(r, name, 'ticket', {toggle:_structureToggle(r.expiry, name)});
+  });
+  const excl = cmpExcluded().map(x=>`<div style="border:1px dashed var(--border);border-radius:7px;padding:12px;color:var(--muted);font-size:11px">
+      <b>${escHtml(x.expiry)}</b> — excluded: ${escHtml(x.reason||'stale')}${x.ts_ist?` (chain ${fmtTs(x.ts_ist)})`:''}</div>`);
+  fullEl.innerHTML = `<div class="tcards">${cards.concat(excl).join('')}</div>`;
 
-  if(!chainSnap||!chainSnap.spot){ fullEl.innerHTML='<div class="empty">No chain data — click Refresh or wait for the next scheduled tick</div>'; return; }
-
-  const tickets = (entries.length ? entries : [[chainSnap.expiry, chainSnap]])
-    .map(([exp, snap])=>{ const t=buildTicketFromChain(snap); return {exp,snap,t,dte:snap.dte_cal||0}; })
-    .filter(x=>x.t && x.t.credit>0 && x.t.maxLoss>0);
-
-  if(!tickets.length){ fullEl.innerHTML='<div class="empty">No valid tickets</div>'; return; }
-
-  const monthly = tickets.filter(x=>x.dte>=20);
-  const recExp  = monthly.length
-    ? monthly.reduce((a,b)=>Math.abs(a.dte-27)<Math.abs(b.dte-27)?a:b).exp
-    : tickets.reduce((a,b)=>( (a.t.credit/a.t.maxLoss)>(b.t.credit/b.t.maxLoss)?a:b )).exp;
-
-  fullEl.innerHTML = tickets.length > 1
-    ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">`
-        + tickets.map(({exp,snap,t})=>_ticketCard(t,snap,exp===recExp)).join('')
-        + `</div>`
-    : _ticketCard(tickets[0].t, tickets[0].snap, true);
-
-  // Update sizing panel with recommended ticket
-  const recTicket = tickets.find(x=>x.exp===recExp)?.t || tickets[0].t;
-  const ls = _LOT_SIZE;
-  if(!ls){ setText('sz-mllot','lot size not loaded'); return; }
-  const budget = _CAPITAL * _RISK_BUDGET_PCT / 100;
-  const mlInr  = recTicket.maxLoss * ls;
-  const lots   = mlInr > 0 ? Math.floor(budget / mlInr) : 0;
-  setText('sz-capital', fmtInr(_CAPITAL));
-  setText('sz-budget', fmtInr(budget)+` (${fmt(_RISK_BUDGET_PCT,0)}%)`);
-  setText('sz-mllot', fmtInr(mlInr)+' / lot ('+recTicket.expiry+')');
-  setText('sz-lots', lots>0?lots+' lot'+(lots>1?'s':''):'1 lot (over budget)');
-  el('sz-lots').className='v '+(lots>0?'g':'y');
-  setText('sz-atrisk', fmtInr(mlInr*Math.max(1,lots)));
-  setText('sz-pct', fmt(mlInr*Math.max(1,lots)/_CAPITAL*100,1)+'%');
-
-  // Log button row (for the recommended ticket)
+  // Sizing panel + log row: the focused pair
+  const fs = focusStructure();
+  renderSizingPanel(focus, fs);
   const tickLogEl = el('ticket-log-row');
   if(tickLogEl){
-    const lotsLabel = `${Math.max(1,lots)} lot${Math.max(1,lots)>1?'s':''}`;
-    const dec = ticketDecision('iron_fly');
-    const canLog = !dec || decisionTradeable(dec);
-    tickLogEl.innerHTML = `<button class="btn" id="ticket-log-btn"
-      onclick="quickLogTrade('ticket','${recExp}')" ${canLog?'':'disabled'}
-      style="${canLog?'background:var(--green);color:#000':'background:var(--surface);color:var(--dim);cursor:not-allowed;opacity:.6'}">
-      ${canLog ? `Log RECOMMENDED (${recExp} · ${lotsLabel})` : `${(DECISION_STYLE[dec.final]||{}).label} — not eligible`}
-    </button>
-    ${decisionBadge(dec)}
-    <span id="ticket-log-status" style="font-size:11px;color:var(--muted);margin-left:10px"></span>
-    ${dec ? decisionReasonsHtml(dec) : ''}`;
+    if(!focus || !fs || !fs.ticket){
+      tickLogEl.innerHTML = '<span style="font-size:11px;color:var(--muted)">No API ticket to log.</span>';
+    } else {
+      const row = cmpRow(focus.expiry);
+      const dec = structureDecision(row, focus.structure);
+      const lots = fs.n_lots;
+      const canLog = !fs.error && decisionTradeable(dec) && lots>=1;
+      const lbl = `${focus.recommended?'RECOMMENDED':'best ranked (blocked)'} · ${focus.expiry} ${STRUCT_LABEL[focus.structure]} · ${lots!=null?lots+' lot'+(lots===1?'':'s'):'unsized'}`;
+      tickLogEl.innerHTML = `<button class="btn" id="log-btn-focus" onclick="quickLogTrade('${focus.structure}','${focus.expiry}','focus')" ${canLog?'':'disabled'}
+        style="${canLog?'background:var(--green);color:#000':'background:var(--surface);color:var(--dim);cursor:not-allowed;opacity:.6'}">
+        ${canLog ? 'Log '+escHtml(lbl) : escHtml(((DECISION_STYLE[(dec||{}).final]||{}).label||'NO DECISION')+' — not eligible')}
+      </button>
+      ${decisionBadge(dec)}
+      <span id="log-status-focus" style="font-size:11px;color:var(--muted);margin-left:10px"></span>
+      ${dec ? decisionReasonsHtml(dec) : ''}`;
+    }
   }
+  renderTicketGreeks();
   renderPayoff();
 }
 
+// Sizing panel: the API's numbers for the focused ticket (config.toml [risk]
+// via /api/expiries/compare.sizing and the row's n_lots / capital_at_risk).
+// The browser-stored capital / risk % appear only as a labelled what-if.
+function renderSizingPanel(focus, s){
+  const sz = cmpData && cmpData.sizing;
+  const t = s && s.ticket;
+  setText('sz-ticket', focus ? `${focus.expiry} ${STRUCT_LABEL[focus.structure]||focus.structure}` : '—');
+  setText('sz-capital', sz ? fmtInr(sz.capital) : '—');
+  setText('sz-budget', sz ? `${fmtInr(sz.risk_budget_inr)} (${fmt(sz.risk_per_trade*100,1)}% per trade)` : '—');
+  setText('sz-mllot', t && t.max_loss_inr_per_lot!=null ? `${fmtInr(t.max_loss_inr_per_lot)} / lot (${fmt(t.max_loss,0)} pts × ${t.lot_size})` : (t ? 'lot size unknown' : '—'));
+  const lotsEl = el('sz-lots');
+  if(s && !s.error && s.n_lots!=null){
+    setText('sz-lots', s.n_lots>=1 ? `${s.n_lots} lot${s.n_lots>1?'s':''}` : '0 lots — one lot exceeds the budget');
+    if(lotsEl) lotsEl.className = 'v '+(s.n_lots>=1?'g':'y');
+  } else { setText('sz-lots', s && s.error ? 'not sized ('+s.error+')' : '—'); if(lotsEl) lotsEl.className='v'; }
+  setText('sz-atrisk', s && s.capital_at_risk!=null ? fmtInr(s.capital_at_risk) : '—');
+  setText('sz-pct', s && s.capital_at_risk_pct!=null ? fmt(s.capital_at_risk_pct,2)+'%' : '—');
+  const srcEl = el('sz-src'); if(srcEl && sz) srcEl.textContent = (sz.source||'config.toml [risk]')+' via API';
+  const w = el('sz-whatif');
+  if(w){
+    if(_WHATIF_CAPITAL>0 && _WHATIF_RISK_PCT>0){
+      const budget = _WHATIF_CAPITAL*_WHATIF_RISK_PCT/100;
+      w.innerHTML = `<b>What-if (browser only, never logged):</b> capital ${fmtInr(_WHATIF_CAPITAL)} × ${fmt(_WHATIF_RISK_PCT,1)}% = budget ${fmtInr(budget)}`
+        + (t && t.max_loss_inr_per_lot>0 ? ` → ${Math.floor(budget/t.max_loss_inr_per_lot)} lot(s) of this ticket` : '')
+        + ` — the Log buttons use the API's ${s && s.n_lots!=null ? s.n_lots : '—'} lot(s).`;
+    } else {
+      w.innerHTML = 'What-if sizing: set a capital / risk % on the Risk tab (browser only; the logged lot count always comes from the API).';
+    }
+  }
+}
+
+// Payoff at expiry of the focused ticket — the API's payoff points
+// (ticket.payoff: per lot, index points and ₹, exact at every kink).  The
+// canvas joins them with straight lines and draws nothing else.
 function renderPayoff(){
-  const t = buildTicketFromChain();
   const canvas = el('payoff-canvas');
-  if(!canvas||!t||!t.atm) return;
+  if(!canvas) return;
+  const p = focusPair();
+  const s = focusStructure();
+  const t = s && s.ticket;
+  const po = t && t.payoff;
+  const pts = po && Array.isArray(po.points) ? po.points.filter(x=>x.spot!=null && x.pnl_pts!=null) : [];
   const W=canvas.offsetWidth||600, H=120;
   canvas.width=W; canvas.height=H;
   const ctx=canvas.getContext('2d');
   ctx.clearRect(0,0,W,H);
-
-  const K=t.atm, Ku=t.wingUp||K*1.06, Kd=t.wingDn||K*0.94, credit=t.credit;
-  const lo=Kd*0.97, hi=Ku*1.03;
-  const maxP=credit, maxL=-(Ku-K-credit);
-  const totalRange=maxP-maxL;
-  const xS=(s)=>(s-lo)/(hi-lo)*W;
-  const yS=(p)=>H*0.9-(p-maxL)/totalRange*(H*0.8);
-  const pnl=(s)=>{
-    const intr=Math.max(s-K,0)+Math.max(K-s,0);
-    const wing=Math.max(s-Ku,0)+Math.max(Kd-s,0);
-    return credit-intr+wing;
-  };
+  ctx.font='10px '+getComputedStyle(document.body).fontFamily;
+  if(pts.length<2){
+    ctx.fillStyle='#8b949e';
+    ctx.fillText('No API payoff to draw (no ticket for the focused expiry)',4,14);
+    return;
+  }
+  const lo=pts[0].spot, hi=pts[pts.length-1].spot;
+  const maxP=Math.max(...pts.map(x=>x.pnl_pts)), minP=Math.min(...pts.map(x=>x.pnl_pts));
+  const totalRange=(maxP-minP)||1;
+  const xS=(sp)=>(sp-lo)/(hi-lo||1)*W;
+  const yS=(pnl)=>H*0.9-(pnl-minP)/totalRange*(H*0.8);
 
   // zero line
   const y0=yS(0);
@@ -1743,37 +1822,30 @@ function renderPayoff(){
   ctx.beginPath(); ctx.moveTo(0,y0); ctx.lineTo(W,y0); ctx.stroke();
   ctx.setLineDash([]);
 
-  // fill under curve
-  const steps=120;
+  // fill under the polyline
   ctx.beginPath();
-  for(let i=0;i<=steps;i++){
-    const s=lo+(hi-lo)*i/steps, p=pnl(s), y=yS(p);
-    i===0?ctx.moveTo(xS(s),y):ctx.lineTo(xS(s),y);
-  }
-  ctx.lineTo(W,yS(maxL)); ctx.lineTo(0,yS(maxL)); ctx.closePath();
+  pts.forEach((x,i)=>{ const X=xS(x.spot), Y=yS(x.pnl_pts); i===0?ctx.moveTo(X,Y):ctx.lineTo(X,Y); });
+  ctx.lineTo(W,yS(minP)); ctx.lineTo(0,yS(minP)); ctx.closePath();
   ctx.fillStyle='rgba(63,185,80,0.08)'; ctx.fill();
 
   // payoff line
   ctx.beginPath(); ctx.strokeStyle='#3fb950'; ctx.lineWidth=2;
-  for(let i=0;i<=steps;i++){
-    const s=lo+(hi-lo)*i/steps, p=pnl(s), y=yS(p);
-    i===0?ctx.moveTo(xS(s),y):ctx.lineTo(xS(s),y);
-  }
+  pts.forEach((x,i)=>{ const X=xS(x.spot), Y=yS(x.pnl_pts); i===0?ctx.moveTo(X,Y):ctx.lineTo(X,Y); });
   ctx.stroke();
 
-  // ATM line
+  // strike markers (from the ticket legs)
+  const strikes=[...new Set((t.legs||[]).map(l=>l.strike))].sort((a,b)=>a-b);
   ctx.strokeStyle='#58a6ff'; ctx.lineWidth=1; ctx.setLineDash([2,4]);
-  ctx.beginPath(); ctx.moveTo(xS(K),0); ctx.lineTo(xS(K),H); ctx.stroke();
+  strikes.forEach(k=>{ ctx.beginPath(); ctx.moveTo(xS(k),0); ctx.lineTo(xS(k),H); ctx.stroke(); });
   ctx.setLineDash([]);
-  ctx.fillStyle='#58a6ff'; ctx.font='10px '+getComputedStyle(document.body).fontFamily;
-  ctx.fillText(fmt(K,0),xS(K)+2,12);
+  ctx.fillStyle='#58a6ff';
+  strikes.forEach((k,i)=>ctx.fillText(fmt(k,0), Math.min(xS(k)+2, W-40), i%2?H-4:12));
 
-  // labels
+  // labels: the API's max profit / max loss per lot
   ctx.fillStyle='#8b949e';
-  ctx.fillText('Max profit +'+fmt(credit,0),4,14);
-  ctx.fillText('Max loss −'+fmt(Ku-K-credit,0),4,H-4);
-  ctx.fillText(fmt(Kd,0),xS(Kd)-22,H-4);
-  ctx.fillText(fmt(Ku,0),xS(Ku)+2,H-4);
+  const inr = v => v!=null ? ' ('+fmtInr(v)+')' : '';
+  ctx.fillText(`${p.expiry} ${t.name} · max profit +${fmt(po.max_profit_pts,0)}${inr(po.max_profit_inr)}`,4,24);
+  ctx.fillText(`max loss −${fmt(po.max_loss_pts,0)}${inr(po.max_loss_inr)} per lot · breakevens ${(po.breakevens||[]).map(b=>fmt(b,0)).join(' / ')||'—'}`,4,36);
 }
 
 // ── positions ──────────────────────────────────────
@@ -1816,96 +1888,78 @@ document.addEventListener('DOMContentLoaded',()=>{
   el('pos-entry-date').value=_todayISO();
   // Risk settings inputs: populate from globals on load
   const ci=el('inp-capital'), ri=el('inp-risk-pct');
-  if(ci) ci.value=_CAPITAL;
-  if(ri) ri.value=_RISK_BUDGET_PCT;
+  if(ci && _WHATIF_CAPITAL)  ci.value=_WHATIF_CAPITAL;
+  if(ri && _WHATIF_RISK_PCT) ri.value=_WHATIF_RISK_PCT;
   // Live preview of budget as you type (no need to click Apply)
   function _riskPreview(){
     const c=parseFloat(el('inp-capital').value)||0;
     const r=parseFloat(el('inp-risk-pct').value)||0;
     if(c>0&&r>0){
       const b=c*r/100;
-      el('r-settings-status').innerHTML=`<span style="color:var(--muted)">Budget preview: ${fmtInr(b)} (${fmt(r,1)}% of ${fmtInr(c)})</span>`;
+      el('r-settings-status').innerHTML=`<span style="color:var(--muted)">What-if budget preview: ${fmtInr(b)} (${fmt(r,1)}% of ${fmtInr(c)}) — browser only</span>`;
     }
   }
   if(ci) ci.addEventListener('input',_riskPreview);
   if(ri) ri.addEventListener('input',_riskPreview);
 });
 
-async function quickLogTrade(source, expiry){
-  // Get the right ticket — from a specific expiry or the default chain
-  let t;
-  if(expiry && allChainSnaps[expiry]){
-    const snap = allChainSnaps[expiry];
-    t = buildTicketFromChain(snap);
-  } else {
-    t = buildTicketFromChain();
-  }
-  if(!t || !t.expiry || !t.credit || t.credit <= 0 || t.wingUp==null || t.wingDn==null){
-    alert('No live ticket — click ↻ Refresh All first.');
-    return;
-  }
+async function quickLogTrade(structure, expiry, source){
+  // The ticket is the API's: /api/expiries/compare row `expiry`, structure
+  // `structure` (iron_fly | iron_condor).  Its legs, prices, max loss and
+  // the sizer's n_lots are sent as they are — nothing is rebuilt here, and
+  // a condor logs condor legs under strategy_name 'iron_condor'.
+  const row = cmpRow(expiry);
+  const s = cmpStructure(row, structure);
+  const t = s && s.ticket;
+  if(!row || !t){ alert('No API ticket for this expiry and structure — click ↻ Refresh All first.'); return; }
+  if(s.error){ alert('This ticket could not be evaluated by the server: '+s.error); return; }
+  if(!(t.net_credit > 0) || !(t.max_loss > 0)){ alert('The API ticket has no positive credit / capped max loss — not logging.'); return; }
+  if(!(t.legs||[]).length){ alert('The API ticket carries no legs — not logging.'); return; }
 
-  // Eligibility gate: RED / NO TRADE never logs; AMBER asks first.
-  // (Every source here journals an iron fly — see the legs below.)
-  if(!confirmLogAllowed('iron_fly')) return;
+  // Eligibility gate on THIS row's decision: RED / NO TRADE never logs; AMBER asks first.
+  if(!confirmLogAllowed(structureDecision(row, structure))) return;
 
-  const ls     = _LOT_SIZE;
-  if(!ls){ alert('Lot size not loaded from the server — refresh the page first.'); return; }
-  const budget = _CAPITAL * _RISK_BUDGET_PCT / 100;
-  const mlInr  = t.maxLoss * ls;
-  const sugLots= mlInr > 0 ? Math.floor(budget / mlInr) : 0;
-  const lots   = Math.max(1, sugLots);
-  const overBudget = sugLots < 1;
+  const lots = s.n_lots;
+  if(!(lots >= 1)){ alert('The API sizer gives 0 lots for this ticket (one lot exceeds the risk budget in config.toml [risk]) — not logging.'); return; }
 
-  // Button/status IDs depend on source and expiry
-  const expId  = t.expiry ? t.expiry.replace(/-/g,'') : 'x';
-  const btnId  = source === 'ticket' ? 'ticket-log-btn'
-               : `dash-log-btn-${expId}`;
-  const statusId = source === 'ticket' ? 'ticket-log-status'
-                 : `dash-log-status-${expId}`;
-  const btn    = el(btnId);
-  const status = el(statusId);
-
+  const expId  = `${source}-${structure}-${row.expiry.replace(/-/g,'')}`;
+  const btn    = el(source==='focus' ? 'log-btn-focus' : `log-btn-${expId}`);
+  const status = el(source==='focus' ? 'log-status-focus' : `log-status-${expId}`);
+  const prevLabel = btn ? btn.textContent : '';
   if(btn){ btn.disabled = true; btn.textContent = 'Logging…'; }
   if(status) status.innerHTML = '';
 
-  const isBs = t.source === 'bs';
-  const notesStr = `ATM ${t.atm} | Wings ${t.wingDn}/${t.wingUp} | credit ${Math.round(t.credit)} pts`
-                 + (isBs ? ' | BS estimate' : ' | live chain');
+  const legs = t.legs.map(l=>({strike:l.strike, opt_type:l.opt_type, direction:l.action, entry_price:l.price}));
+  const legsTxt = t.legs.map(l=>`${l.action==='sell'?'S':'B'} ${fmt(l.strike,0)}${l.opt_type}@${fmt(l.price,1)}`).join(' ');
+  const notesStr = `${structure} ${expiry} | ${legsTxt} | credit ${fmt(t.net_credit,1)} pts | API ticket, chain ${row.ts_ist||'—'} | sized ${lots} lot(s) by config [risk]`;
 
   try{
     const d = await api('/api/positions/manual', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
-        strategy_name: 'iron_fly',
-        expiry_date:   t.expiry,
+        strategy_name: structure,
+        expiry_date:   row.expiry,
         n_lots:        lots,
-        entry_credit:  Math.round(t.credit * 10) / 10,
-        max_loss_pts:  Math.round(t.maxLoss),
-        entry_spot:    t.spot,
-        entry_iv:      (chainSnap && chainSnap.india_vix) || null,
+        entry_credit:  t.net_credit,
+        max_loss_pts:  t.max_loss,
+        entry_spot:    row.spot,
+        entry_iv:      row.india_vix!=null ? row.india_vix : null,
         entry_date:    _todayISO(),
         notes:         notesStr,
-        legs: [
-          {strike:t.atm,    opt_type:'CE', direction:'sell', entry_price:t.sellCe},
-          {strike:t.atm,    opt_type:'PE', direction:'sell', entry_price:t.sellPe},
-          {strike:t.wingUp, opt_type:'CE', direction:'buy',  entry_price:t.buyCe},
-          {strike:t.wingDn, opt_type:'PE', direction:'buy',  entry_price:t.buyPe},
-        ].filter(l=>l.strike!=null && isFinite(l.entry_price)),
+        legs:          legs,
       }),
     });
     const capRisk = Math.round(d.capital_at_risk_inr||0).toLocaleString('en-IN');
-    const warn = overBudget ? `<span style="color:var(--yellow)"> ⚠ exceeds risk budget</span>` : '';
-    const bsNote = isBs ? `<span style="color:var(--yellow)"> (BS estimate — verify before placing)</span>` : '';
-    if(status) status.innerHTML = `<span style="color:var(--green)">✓ #${d.id} [${d.status}] ${lots} lot | ₹${capRisk} at risk | PT ≤${Math.round(d.profit_target_pts)} | SL >${Math.round(d.stop_loss_pts)} pts</span>${warn}${bsNote}`;
-    if(btn){ btn.textContent = '✓ Logged'; setTimeout(()=>{ btn.disabled=false; btn.textContent=`Log this trade (${lots} lot${lots>1?'s':''})`; }, 5000); }
+    if(status) status.innerHTML = `<span style="color:var(--green)">✓ #${d.id} [${d.status}] ${lots} lot${lots>1?'s':''} | ₹${capRisk} at risk | PT ≤${Math.round(d.profit_target_pts)} | SL >${Math.round(d.stop_loss_pts)} pts</span>`;
+    if(btn){ btn.textContent = '✓ Logged'; setTimeout(()=>{ btn.disabled=false; btn.textContent=prevLabel; }, 5000); }
     loadPositions();
+    loadPortfolio();
     document.querySelectorAll('.tab').forEach((tab,i)=>{ if(i===4) tab.style.color='var(--green)'; });
     setTimeout(()=>document.querySelectorAll('.tab').forEach((tab,i)=>{ if(i===4) tab.style.color=''; }),3000);
   }catch(ex){
     if(status) status.innerHTML = `<span style="color:var(--red)">Error: ${ex.message}</span>`;
-    if(btn){ btn.disabled=false; btn.textContent=`Log this trade (${lots} lot${lots>1?'s':''})`; }
+    if(btn){ btn.disabled=false; btn.textContent=prevLabel; }
   }
 }
 
@@ -2392,20 +2446,20 @@ async function runBacktest(){
 
 // ── risk + killswitch ──────────────────────────────
 
-function _recomputePortfolioDisplay(capitalAtRiskInr){
-  // Uses current _CAPITAL and _RISK_BUDGET_PCT globals
-  const budget   = _CAPITAL * _RISK_BUDGET_PCT / 100;
-  const used     = capitalAtRiskInr || 0;
-  const usedPct  = _CAPITAL > 0 ? (used / _CAPITAL * 100) : 0;
-  const budgetPct= _CAPITAL > 0 ? (used / budget * 100)   : 0;
-  const remaining= Math.max(0, budget - used);
-  const overBudget = used > budget;
-
-  setText('r-budget',  fmtInr(budget)+` (${fmt(_RISK_BUDGET_PCT,1)}% of ₹${(_CAPITAL/1e5).toFixed(1)}L)`);
+// Live portfolio figures straight from /api/killswitch/portfolio: capital and
+// the per-trade risk budget are config.toml [risk]; capital at risk is the sum
+// over open positions (each at its own contract lot size).
+function _renderPortfolioDisplay(d){
+  const capital = d.capital || 0;
+  const budget  = capital * (d.risk_budget_pct || 0) / 100;
+  const used    = d.capital_at_risk_inr || 0;
+  const budgetPct = budget > 0 ? (used / budget * 100) : 0;
+  const overBudget = !!d.over_budget;
+  setText('r-budget',  fmtInr(budget)+` (${fmt(d.risk_budget_pct,1)}% of ${fmtInr(capital)} — config [risk])`);
   setText('r-atrisk',  fmtInr(used));
   const pctEl=el('r-pct');
   if(pctEl){ pctEl.textContent=fmt(budgetPct,1)+'%'; pctEl.className='v '+(overBudget?'r':'g'); }
-  setText('r-remain',  fmtInr(remaining));
+  setText('r-remain',  d.budget_remaining_inr!=null ? fmtInr(d.budget_remaining_inr) : '—');
   setBar('r-bar', Math.min(budgetPct, 200)); // allow bar to fill >100% if over budget
   const barVal=el('r-bar-val'); if(barVal) barVal.textContent=fmt(budgetPct,1)+'%';
   el('r-over-budget').style.display=overBudget?'flex':'none';
@@ -2427,6 +2481,7 @@ async function loadContracts(){
 async function loadPortfolio(){
   try{
     const d=await api('/api/killswitch/portfolio');
+    _PORTFOLIO = d;
     // Lot size always comes from backend (NSE regulatory, not user-editable)
     if(d.lot_size) _LOT_SIZE = d.lot_size;
     if(d.contract && !_CONTRACT) _CONTRACT={...d.contract};
@@ -2435,20 +2490,13 @@ async function loadPortfolio(){
       const eff=(d.contract&&d.contract.effective_from)?` · effective ${d.contract.effective_from}`:'';
       lsEl.innerHTML=`${_LOT_SIZE} <span style="font-size:10px">(config.toml [contracts.${(d.contract&&d.contract.symbol)||'NIFTY'}]${eff})</span>`;
     }
-
-    // Only use backend capital/risk if user hasn't set their own values
-    const hasLocalCapital  = localStorage.getItem('irondesk_capital')   !== null;
-    const hasLocalRiskPct  = localStorage.getItem('irondesk_risk_pct')  !== null;
-    if(!hasLocalCapital)  _CAPITAL         = d.capital         || _CAPITAL;
-    if(!hasLocalRiskPct)  _RISK_BUDGET_PCT = d.risk_budget_pct || _RISK_BUDGET_PCT;
-
-    // Populate inputs (only if empty / first load)
+    // The what-if inputs start from the config values when nothing is stored
+    // in this browser; they never flow back into sizing.
     const capInp=el('inp-capital'), riskInp=el('inp-risk-pct');
-    if(capInp  && !capInp.value)  capInp.value  = _CAPITAL;
-    if(riskInp && !riskInp.value) riskInp.value = _RISK_BUDGET_PCT;
-
+    if(capInp  && !capInp.value)  capInp.value  = _WHATIF_CAPITAL  || d.capital || '';
+    if(riskInp && !riskInp.value) riskInp.value = _WHATIF_RISK_PCT || d.risk_budget_pct || '';
     setText('r-npos', d.open_positions||0);
-    _recomputePortfolioDisplay(d.capital_at_risk_inr);
+    _renderPortfolioDisplay(d);
   }catch(e){console.error('portfolio',e);}
 }
 
@@ -2460,21 +2508,17 @@ function applyRiskSettings(){
   if(!capVal || capVal <= 0){ status.innerHTML='<span style="color:var(--red)">Capital must be > 0</span>'; return; }
   if(!riskVal || riskVal <= 0){ status.innerHTML='<span style="color:var(--red)">Risk % must be > 0</span>'; return; }
 
-  _CAPITAL         = capVal;
-  _RISK_BUDGET_PCT = riskVal;
-  localStorage.setItem('irondesk_capital',  _CAPITAL);
-  localStorage.setItem('irondesk_risk_pct', _RISK_BUDGET_PCT);
+  _WHATIF_CAPITAL  = capVal;
+  _WHATIF_RISK_PCT = riskVal;
+  localStorage.setItem('irondesk_capital',  _WHATIF_CAPITAL);
+  localStorage.setItem('irondesk_risk_pct', _WHATIF_RISK_PCT);
 
-  // Re-render everywhere that uses these globals
-  _recomputePortfolioDisplay(null); // we don't have fresh live data — re-fetch
-  renderDashboardTicket();
+  // Only the labelled what-if line on the Ticket tab reads these.
   if(el('page-ticket').classList.contains('active')) renderFullTicket();
+  else renderSizingPanel(focusPair(), focusStructure());
 
-  const budget = _CAPITAL * _RISK_BUDGET_PCT / 100;
-  status.innerHTML=`<span style="color:var(--green)">✓ Applied — budget ${fmtInr(budget)} (${fmt(_RISK_BUDGET_PCT,1)}% of ${fmtInr(_CAPITAL)})</span>`;
-
-  // Reload live portfolio numbers with new settings applied
-  loadPortfolio();
+  const budget = _WHATIF_CAPITAL * _WHATIF_RISK_PCT / 100;
+  status.innerHTML=`<span style="color:var(--green)">✓ Saved as what-if — budget ${fmtInr(budget)} (${fmt(_WHATIF_RISK_PCT,1)}% of ${fmtInr(_WHATIF_CAPITAL)}). Logged lot counts still come from the API (config.toml [risk]).</span>`;
 }
 
 async function loadKS(){
@@ -2542,7 +2586,7 @@ async function refreshAll(){
   // Lot size first: every ₹ figure on the page multiplies by it.  Metric
   // definitions once: the ⓘ tooltips are built from them.
   await Promise.all([loadContracts(), loadPortfolio(), _DEFS ? Promise.resolve() : loadDefinitions()]);
-  await Promise.all([loadHealth(), loadChain(), loadFeatures(), loadStrategyScore(), loadPositions()]);
+  await Promise.all([loadHealth(), loadChain(), loadCompare(), loadFeatures(), loadStrategyScore(), loadPositions()]);
   renderFullTicket();
 }
 
@@ -2552,7 +2596,7 @@ setInterval(refreshAll, 5*60*1000);
 // Spot/VIX refresh — every 30 s, independent of the full chain refresh
 // so the displayed spot stays current even when chain snapshots are stale.
 setInterval(loadLiveSpot, 30*1000);
-window.addEventListener('resize', ()=>{ if(chainSnap) renderPayoff(); });
+window.addEventListener('resize', ()=>{ if(cmpData) renderPayoff(); });
 </script>
 </body>
 </html>

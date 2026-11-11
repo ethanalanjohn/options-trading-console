@@ -510,7 +510,7 @@ class TestApi:
         body = client.get("/api/definitions").json()
         for name in ("contract_lot_size", "contract_strike_step", "contract_tick_size", "contract_settlement"):
             assert name in body["metrics"]
-        assert body["definitions_version"] == DEFINITIONS_VERSION == "1.2.0"
+        assert body["definitions_version"] == DEFINITIONS_VERSION == "1.3.0"
 
 
 # ── 8. calendar / pricing read the spec ───────────────────────────────────────
@@ -581,9 +581,10 @@ class TestFrontend:
         assert 'step="50"' not in self.html
         assert re.search(r"_LOT_SIZE\s*\|\|\s*65", js) is None
 
-    def test_bs_fallback_refuses_without_the_spec(self):
+    def test_no_bs_fallback_remains(self):
+        # S3 removed the client-side Black-Scholes condor fallback outright;
+        # a row without a ticket is rendered as such (tests/test_frontend_canonical.py).
         js = self.html[self.html.find("<script>"):]
-        fn = js[js.find("function buildCondorFromBS"):]
-        fn = fn[:fn.find("\n}\n")]
-        assert "_contractField('strike_step')" in fn and "return null" in fn
+        assert "function buildCondorFromBS" not in js
+        assert "_bsPrice" not in js and "_normCDF" not in js
         assert "dteCal||30" not in js

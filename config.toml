@@ -22,6 +22,17 @@ expiry_extra_end   = "14:50"
 expiry_extra_interval_min = 10
 eod_time   = "16:00"            # daily EOD: bhavcopy + feature recompute
 weekly_refit_time = "10:00"     # Sunday: WEEKEND_WEIGHT refit
+# Sleep/wake catch-up: every catch_up_interval_s the scheduler checks whether
+# the session is open and the newest ok snapshot is older (market time) than
+# catch_up_after_s, and if so runs one refresh.  catch_up_after_s unset =
+# twice the longest gap between regular_times (60 min with the list above).
+catch_up_interval_s = 60
+# catch_up_after_s  = 3600
+# Snapshot every exchange-listed expiry within this many calendar days on each
+# tick (the weekly/monthly targets are always fetched first, horizon or not).
+capture_horizon_days = 45
+# Minimum pause between consecutive feed requests in one refresh pass.
+fetch_spacing_s = 1.0
 
 [quant]
 r = 0.065
@@ -40,6 +51,21 @@ rv_window       = 20
 ema_short       = 20
 ema_long        = 50
 adx_period      = 14
+# Horizon-matched realised vol (cross-expiry comparison): Yang-Zhang over the
+# trading sessions left in (data date, expiry], but never fewer than this.
+rv_horizon_min_window = 5
+
+[expiry_compare]
+# Cross-expiry ranking (backend/quant/expiry_compare.py, GET /api/expiries/compare).
+# expiry_score = 100 × Σ w·component / Σ w; each component = clip(value / *_full, 0, 1).
+w_vrp_horizon    = 0.35     # ATM IV − horizon-matched realised vol (vol pts)
+w_credit_to_risk = 0.20     # net credit / contractual max loss
+w_be_width_ratio = 0.25     # (be_upper − be_lower) / expected move (model straddle)
+w_theta_to_risk  = 0.20     # net theta per trading day / contractual max loss
+vrp_horizon_full_vol_pts = 3.0   # full marks at +3 vol pts
+credit_to_risk_full      = 0.50  # full marks when the credit is half the max loss
+be_width_ratio_full      = 2.0   # full marks when each breakeven is one expected move away
+theta_to_risk_full       = 0.05  # full marks at 5 % of max loss decaying per trading day
 
 [regimes]
 r1_iv_percentile_min  = 55

@@ -189,7 +189,7 @@ def strategy_score(
     plus chain-priced tickets for both defined-risk structures.
     """
     from backend.quant.strategy_scorer import score_strategies
-    from backend.quant.strategies import build_iron_fly, build_iron_condor, risk_profile_of
+    from backend.quant.strategies import build_iron_fly, build_iron_condor
     from backend.db.models import ChainRow
 
     from backend.api.common import primary_snapshot, features_for
@@ -210,41 +210,15 @@ def strategy_score(
     }
     dte = float(snap.dte_cal or 0)
 
-    # Build chain-priced tickets for both structures
+    # Build chain-priced tickets for both structures.  The ticket serialiser
+    # is shared with /api/expiries/compare (api.common.ticket_payload) so a
+    # structure on a given snapshot prints the same numbers in both places.
     chain_rows = db.query(ChainRow).filter(ChainRow.snapshot_id == snap.id).all()
-    from backend.quant.pricing import snapshot_pricing_meta
-    _pricing_block = snapshot_pricing_meta(snap) | {"price_source": "chain fills: sell at bid, buy at ask"}
+    from backend.api.common import ticket_payload, ticket_pricing_block
+    _pricing_block = ticket_pricing_block(snap)
 
     def _ticket(cand) -> Optional[dict]:
-        if cand is None:
-            return None
-        rp = risk_profile_of(cand, spot=float(snap.spot or 0) or None)
-        return {
-            "name":       cand.name,
-            "legs": [
-                {
-                    "strike":   leg.strike,
-                    "opt_type": leg.opt_type,
-                    "action":   leg.action,
-                    "qty":      leg.qty,
-                    "price":    round(price, 2),
-                }
-                for leg, price in zip(cand.legs, cand.leg_prices)
-            ],
-            "net_credit": round(cand.net_credit, 2),
-            "max_profit": round(cand.max_profit, 2),
-            "max_loss":   round(cand.max_loss, 2) if cand.max_loss < float("inf") else None,
-            "be_lower":   round(cand.be_lower, 2) if cand.be_lower is not None else None,
-            "be_upper":   round(cand.be_upper, 2) if cand.be_upper is not None else None,
-            "net_delta":  round(cand.net_delta, 4),
-            "net_gamma":  round(cand.net_gamma, 6),
-            "net_vega":   round(cand.net_vega, 4),
-            "net_theta":  round(cand.net_theta, 4),
-            "risk_profile": rp.to_dict(),
-            # legs are chain-filled (bid/ask); the greeks are the chain rows'
-            # Black-76 greeks (per unit × qty) under the pipeline conventions
-            "pricing":    _pricing_block,
-        }
+        return ticket_payload(cand, snap, _pricing_block)
 
     fly    = build_iron_fly(snap, chain_rows)
     condor = build_iron_condor(snap, chain_rows)
@@ -256,7 +230,7 @@ def strategy_score(
         "iron_condor": condor,
     })
 
-    from backend.api.common import data_status
+    from backend.api.common import data_status, now_ist
     from backend.settings import get_settings
     cfg = get_settings()
     # Freshness is judged on *this* contract's chain, the same row the
@@ -311,6 +285,15 @@ def strategy_score(
     except _contracts.ContractSpecError as exc:
         _contract = {"error": str(exc)}
 
+    # Where this expiry stands among every captured expiry (same builder,
+    # sizer and gate as above, run for each contract — quant/expiry_compare).
+    # Never lets a comparison failure take the single-expiry answer down.
+    from backend.quant.expiry_compare import expiry_rank_for
+    try:
+        _expiry_rank = expiry_rank_for(db, symbol, snap.expiry, now_ist(), cfg)
+    except Exception as exc:                       # pragma: no cover - defensive
+        _expiry_rank = {"rank": None, "of": 0, "error": str(exc)}
+
     return {
         # Scores rank fly vs condor only; they do not ask whether selling
         # vol is appropriate at all — that is what `decision` answers.
@@ -336,6 +319,10 @@ def strategy_score(
         "fly_ticket":    _ticket(fly),
         "condor_ticket": _ticket(condor),
         "pricing":       _pricing_block,
+        # 1 = best-scored expiry among those compared (null when this
+        # expiry was excluded from the comparison, e.g. a stale chain).
+        "expiry_rank":   _expiry_rank.get("rank"),
+        "expiry_rank_detail": _expiry_rank,
     }
 
 

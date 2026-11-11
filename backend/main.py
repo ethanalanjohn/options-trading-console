@@ -5,7 +5,10 @@ Start with:  uvicorn backend.main:app --port 8420 --reload
 Or via:      ./run.sh
 
 The scheduler runs in a BackgroundScheduler (sync thread pool) so it
-doesn't fight asyncio.  Every tick calls write_snapshot() which:
+doesn't fight asyncio.  Every tick runs refresh_all_chains(): one sequential,
+paced pass over the weekly target, the monthly target, every exchange-listed
+expiry inside [schedule].capture_horizon_days and every open position's
+expiry.  Each contract goes through write_snapshot() which:
   1. Picks the expiry from the exchange's own expiry list (calendar fallback)
   2. Calls the active feed to get the option chain
   3. Stamps the snapshot with the exchange's "data as of" time and skips it
@@ -18,6 +21,11 @@ doesn't fight asyncio.  Every tick calls write_snapshot() which:
 Staleness guard: the /recommend endpoint (M5) will refuse to emit a
 recommendation if the most recent snapshot is older than
 killswitch.data_staleness_min minutes.  /health surfaces this flag.
+
+Sleep/wake: every chain job has misfire_grace_time=None + coalesce=True, so a
+tick the machine slept through runs exactly once on wake; a `catch_up`
+interval job additionally refreshes when the session is open and the newest
+ok snapshot is older than [schedule].catch_up_after_s of market time.
 """
 from __future__ import annotations
 import datetime as dt
@@ -30,6 +38,7 @@ from contextlib import asynccontextmanager
 import pytz
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -48,7 +57,7 @@ from backend.feed import build_feed, set_active_feed, get_active_feed
 from backend.feed.calendar import (
     is_trading_day, is_expiry_tuesday, is_nse_open_now,
     nearest_expiry, resolve_expiry,
-    last_completed_session_date,
+    last_completed_session_date, market_age_seconds,
     SESSION_CLOSE, CLOSING_PRINT_GRACE,
 )
 from backend.feed.base import ChainSnapshot
@@ -65,6 +74,7 @@ from backend.api.routes import journal as journal_routes
 from backend.api.routes import backtest as backtest_routes
 from backend.api.routes import killswitch as killswitch_routes
 from backend.api.routes import contracts as contracts_routes
+from backend.api.routes import expiries as expiries_routes
 from backend.quant.pipeline import compute_quant_for_snapshot
 from backend.quant.playbook import mark_position
 from backend.db.models import DailyOHLC, Position, PositionMark
@@ -82,6 +92,13 @@ _EXPIRY_LIST_TTL_S = 3600.0
 
 _last_fetch: dict[tuple[str, str], float] = {}
 _expiry_cache: dict[tuple[str, str], tuple[float, list[dt.date]]] = {}
+
+# Indirections so tests can pin the clock and skip the inter-request pause.
+_sleep = time.sleep
+
+
+def _now_ist() -> dt.datetime:
+    return dt.datetime.now(IST)
 
 
 # ---------------------------------------------------------------------------
@@ -122,6 +139,52 @@ def _is_expiry_day(symbol: str, today: dt.date) -> bool:
     return today in _listed_expiries(symbol) or is_expiry_tuesday(today)
 
 
+# The two target contracts, in the order they are fetched on every pass.
+TARGETS: tuple[tuple[str, int], ...] = (("weekly", 5), ("monthly", 21))
+
+
+def horizon_expiries(symbol: str, today: dt.date, horizon_days: int) -> list[dt.date]:
+    """Every exchange-listed expiry with 0 < calendar DTE <= horizon_days."""
+    return sorted(
+        e for e in set(_listed_expiries(symbol))
+        if 0 < (e - today).days <= int(horizon_days)
+    )
+
+
+def tracked_expiries(
+    symbol: str, today: dt.date, horizon_days: int | None = None,
+) -> list[tuple[str, dt.date | None]]:
+    """Ordered (label, expiry) pairs one refresh pass fetches.
+
+    The weekly and monthly targets come first — so a failure part-way through
+    the pass still leaves the primary chain fresh — followed by every other
+    listed expiry inside the capture horizon, nearest first.  A target that
+    cannot be resolved is kept as (label, None) so write_snapshot reports it.
+    The targets are always included even when they lie beyond the horizon
+    (e.g. a 45-day horizon on 2026-11-11 excludes the 2026-12-29 monthly).
+    Both target entries are always present (when the weekly and the monthly
+    resolve to the same date the second fetch is simply throttled, as before).
+    """
+    if horizon_days is None:
+        horizon_days = get_settings().schedule.capture_horizon_days
+    out: list[tuple[str, dt.date | None]] = []
+    seen: set[dt.date] = set()
+    for expiry_type, target_dte in TARGETS:
+        try:
+            e = target_expiry(symbol, today, expiry_type, target_dte)
+        except Exception as exc:
+            log.error("Could not determine %s expiry: %s", expiry_type, exc)
+            out.append((expiry_type, None))
+            continue
+        seen.add(e)
+        out.append((expiry_type, e))
+    for e in horizon_expiries(symbol, today, horizon_days):
+        if e not in seen:
+            seen.add(e)
+            out.append(("horizon", e))
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Core snapshot writer — called by scheduler on every tick
 # ---------------------------------------------------------------------------
@@ -149,7 +212,7 @@ def write_snapshot(
             log.warning("write_snapshot called before feed is initialised")
             return "skipped:no_feed"
 
-        now_ist = dt.datetime.now(IST)
+        now_ist = _now_ist()
         sym = symbol or settings.symbols.symbol
 
         if not force and not is_trading_day(now_ist.date()):
@@ -464,14 +527,38 @@ def _persist_snapshot(snap: ChainSnapshot) -> int:
     return snap_id
 
 
-def snapshot_position_expiries(symbol: str | None = None, *, force: bool = False) -> list[str]:
+class _Pacer:
+    """Keeps consecutive feed requests in one pass at least `spacing` s apart.
+
+    `before()` pauses only when an earlier request in this pass actually hit
+    the feed (a throttled or otherwise skipped contract costs nothing).
+    """
+
+    def __init__(self, spacing: float) -> None:
+        self.spacing = max(0.0, float(spacing))
+        self.requests = 0
+
+    def before(self) -> None:
+        if self.requests and self.spacing > 0:
+            _sleep(self.spacing)
+
+    def after(self, outcome: str) -> None:
+        if not outcome.startswith("skipped:"):
+            self.requests += 1
+
+
+def snapshot_position_expiries(
+    symbol: str | None = None, *, force: bool = False, pacer: _Pacer | None = None,
+) -> list[str]:
     """Snapshot the contract month of every open position.
 
     The two tracked targets (weekly, monthly) roll forward over time; without
     this an open position would silently lose its chain and stop being marked.
+    `pacer` (from refresh_all_chains) spaces these requests like the rest of
+    the pass.
     """
     sym = symbol or get_settings().symbols.symbol
-    today = dt.datetime.now(IST).date()
+    today = _now_ist().date()
     with get_session() as db:
         raw = {
             e for (e,) in db.query(Position.expiry)
@@ -485,20 +572,114 @@ def snapshot_position_expiries(symbol: str | None = None, *, force: bool = False
         except ValueError:
             continue
         if exp >= today:
-            outcomes.append(f"{e}:{write_snapshot(symbol=sym, expiry=exp, force=force)}")
+            if pacer is not None:
+                pacer.before()
+            outcome = write_snapshot(symbol=sym, expiry=exp, force=force)
+            if pacer is not None:
+                pacer.after(outcome)
+            outcomes.append(f"{e}:{outcome}")
     return outcomes
 
 
-def refresh_all_chains(*, force: bool = False) -> list[dict]:
-    """Weekly target, monthly target and every open position's expiry."""
-    sym = get_settings().symbols.symbol
-    results = []
-    for expiry_type, target_dte in (("weekly", 5), ("monthly", 21)):
-        outcome = write_snapshot(symbol=sym, expiry_type=expiry_type, target_dte=target_dte, force=force)
-        results.append({"expiry_type": expiry_type, "status": outcome})
-    for item in snapshot_position_expiries(sym, force=force):
-        results.append({"expiry_type": "position", "status": item})
+def _request_spacing_s(settings, feed) -> float:
+    """Pause between consecutive feed requests in one pass: the configured
+    spacing, or the feed's own token-bucket interval if that is longer."""
+    spacing = float(settings.schedule.fetch_spacing_s)
+    limiter = getattr(feed, "limiter", None)
+    rate = getattr(limiter, "rate", None)
+    if rate:
+        spacing = max(spacing, 1.0 / float(rate))
+    return max(0.0, spacing)
+
+
+def refresh_all_chains(symbol: str | None = None, *, force: bool = False) -> list[dict]:
+    """One sequential pass over every tracked contract.
+
+    Order: weekly target, monthly target, every other listed expiry inside
+    [schedule].capture_horizon_days (nearest first), then every open
+    position's expiry.  Requests are paced by [schedule].fetch_spacing_s (or
+    the feed's limiter, whichever is slower); a contract fetched within the
+    last _FETCH_MIN_INTERVAL_S is skipped by write_snapshot's throttle, so
+    calling this repeatedly is cheap.  Each result carries `expiry_type`,
+    `status` and (new) `expiry`.
+    """
+    settings = get_settings()
+    sym = symbol or settings.symbols.symbol
+    today = _now_ist().date()
+    pacer = _Pacer(_request_spacing_s(settings, get_active_feed()))
+    results: list[dict] = []
+
+    for label, expiry in tracked_expiries(sym, today):
+        pacer.before()
+        if expiry is None:
+            # Target unresolved: let write_snapshot resolve/report it itself.
+            target_dte = dict(TARGETS)[label]
+            outcome = write_snapshot(symbol=sym, expiry_type=label, target_dte=target_dte, force=force)
+        else:
+            outcome = write_snapshot(symbol=sym, expiry=expiry, force=force)
+        pacer.after(outcome)
+        results.append({
+            "expiry_type": label,
+            "expiry": expiry.isoformat() if expiry else None,
+            "status": outcome,
+        })
+    for item in snapshot_position_expiries(sym, force=force, pacer=pacer):
+        results.append({"expiry_type": "position", "expiry": item.split(":", 1)[0], "status": item})
     return results
+
+
+def _newest_ok_market_age_s(symbol: str, now: dt.datetime) -> float | None:
+    """Market-time age of the newest ok snapshot of any contract, or None
+    when there is no snapshot at all (treated as infinitely stale)."""
+    with get_session() as db:
+        row = (
+            db.query(SnapModel.ts_ist)
+            .filter(SnapModel.symbol == symbol, SnapModel.status == "ok")
+            .order_by(SnapModel.ts_ist.desc(), SnapModel.id.desc())
+            .first()
+        )
+    if row is None or not row[0]:
+        return None
+    try:
+        return market_age_seconds(str(row[0]), now)
+    except (TypeError, ValueError):
+        return None
+
+
+def _chain_is_stale(symbol: str, now: dt.datetime, settings) -> tuple[bool, float | None, int]:
+    """(stale?, age_s, limit_s) under the catch-up rule."""
+    limit = settings.schedule.catch_up_after_seconds()
+    age = _newest_ok_market_age_s(symbol, now)
+    return (age is None or age > limit), age, limit
+
+
+def catch_up_job(symbol: str | None = None) -> str:
+    """Interval job: fetch once when the session is open and the newest ok
+    snapshot is older (market time) than [schedule].catch_up_after_s.
+
+    Covers a machine that slept through its cron ticks (the ticks are also
+    given misfire_grace_time=None, but a laptop can wake after the last tick
+    of the day) and a feed outage.  Never fetches outside session hours and
+    goes through write_snapshot's per-contract throttle.  Never raises.
+    """
+    try:
+        settings = get_settings()
+        sym = symbol or settings.symbols.symbol
+        now = _now_ist()
+        if not is_nse_open_now(now):
+            return "skipped:market_closed"
+        stale, age, limit = _chain_is_stale(sym, now, settings)
+        if not stale:
+            return "fresh"
+        log.warning(
+            "catch_up: newest ok snapshot is %s of market time old (limit %d s) — refreshing all chains",
+            "absent" if age is None else f"{age:.0f} s", limit,
+        )
+        refresh_all_chains(sym, force=False)
+        return "triggered"
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("catch_up job failed: %s", exc)
+        return "failed"
 
 
 # ---------------------------------------------------------------------------
@@ -576,15 +757,48 @@ def refresh_daily_ohlc(symbol: str | None = None, days: int = 400) -> dict:
 
 def _startup_refresh() -> None:
     """Runs once after startup, off the event loop: bring price history up to
-    date first (features depend on it), then pick up any chain data we lack."""
+    date first (features depend on it), then pick up any chain data we lack.
+
+    The chain refresh follows the catch-up rule: it only fetches when the
+    newest ok snapshot is older, in market time, than
+    [schedule].catch_up_after_s (or there is none).  A restart in the evening
+    after the close was captured therefore makes no feed request; a restart
+    after a missed close still does (force=True keeps the non-trading-day
+    shortcut out of the way, and the exchange-time stamping in
+    _stamp_and_persist decides whether anything is actually stored).
+    """
     try:
         refresh_daily_ohlc()
     except Exception as exc:
         log.error("startup OHLC refresh failed: %s", exc)
     try:
-        log.info("startup chain refresh: %s", refresh_all_chains(force=True))
+        settings = get_settings()
+        sym = settings.symbols.symbol
+        stale, age, limit = _chain_is_stale(sym, _now_ist(), settings)
+        if not stale:
+            log.info(
+                "startup chain refresh skipped: newest ok snapshot is %.0f s of market time old (limit %d s)",
+                age, limit,
+            )
+            return
+        log.info("startup chain refresh: %s", refresh_all_chains(sym, force=True))
     except Exception as exc:
         log.error("startup chain refresh failed: %s", exc)
+
+
+# Options shared by every chain/snapshot job.  misfire_grace_time=None: a tick
+# the process could not fire on time (machine asleep, long GC, feed hang) is
+# still run as soon as the scheduler wakes instead of being logged as missed —
+# APScheduler's default grace is 1 s, which silently dropped every 09:20–13:50
+# IST tick on 2026-11-11 after an overnight sleep.  coalesce=True folds all
+# missed runs of a job into exactly one catch-up run; max_instances=1 stops
+# that run from overlapping the next scheduled one.
+_CHAIN_JOB_OPTS = dict(
+    replace_existing=True,
+    coalesce=True,
+    max_instances=1,
+    misfire_grace_time=None,
+)
 
 
 def _build_scheduler(settings) -> BackgroundScheduler:
@@ -592,35 +806,20 @@ def _build_scheduler(settings) -> BackgroundScheduler:
     scheduler = BackgroundScheduler(timezone=tz)
     sym = settings.symbols.symbol
 
-    # Regular trading-hours snapshots — weekly (near) AND monthly (target ~21 td)
+    # Regular trading-hours snapshots: one sequential pass per tick over the
+    # weekly target, the monthly target, every listed expiry inside the
+    # capture horizon and every open position's expiry (refresh_all_chains).
+    # One job per tick (not three firing in the same second) so the feed's
+    # single requests.Session is never used from two threads at once and the
+    # inter-request pacing holds.
     for time_str in settings.schedule.regular_times:
         h, m = (int(x) for x in time_str.split(":"))
         scheduler.add_job(
-            write_snapshot,
+            _tick_snapshot,
             CronTrigger(hour=h, minute=m, timezone=tz, day_of_week="mon-fri"),
-            kwargs={"symbol": sym, "expiry_type": "weekly", "target_dte": 5},
-            id=f"snap_{h:02d}{m:02d}",
-            replace_existing=True,
-            coalesce=True,
-            max_instances=1,
-        )
-        scheduler.add_job(
-            write_snapshot,
-            CronTrigger(hour=h, minute=m, timezone=tz, day_of_week="mon-fri"),
-            kwargs={"symbol": sym, "expiry_type": "monthly", "target_dte": 21},
-            id=f"snap_monthly_{h:02d}{m:02d}",
-            replace_existing=True,
-            coalesce=True,
-            max_instances=1,
-        )
-        scheduler.add_job(
-            snapshot_position_expiries,
-            CronTrigger(hour=h, minute=m, second=20, timezone=tz, day_of_week="mon-fri"),
             kwargs={"symbol": sym},
-            id=f"snap_positions_{h:02d}{m:02d}",
-            replace_existing=True,
-            coalesce=True,
-            max_instances=1,
+            id=f"snap_{h:02d}{m:02d}",
+            **_CHAIN_JOB_OPTS,
         )
 
     # Expiry-day extra: every 10 min from 13:00 to 14:50
@@ -640,9 +839,7 @@ def _build_scheduler(settings) -> BackgroundScheduler:
             CronTrigger(hour=h, minute=m, timezone=tz, day_of_week="mon-fri"),
             kwargs={"symbol": sym},
             id=f"expiry_extra_{extra_idx}",
-            replace_existing=True,
-            coalesce=True,
-            max_instances=1,
+            **_CHAIN_JOB_OPTS,
         )
         extra_idx += 1
         total_m = h * 60 + m + interval
@@ -654,9 +851,18 @@ def _build_scheduler(settings) -> BackgroundScheduler:
         _eod_job,
         CronTrigger(hour=eod_h, minute=eod_m, timezone=tz, day_of_week="mon-fri"),
         id="eod",
-        replace_existing=True,
-        coalesce=True,
-        max_instances=1,
+        **_CHAIN_JOB_OPTS,
+    )
+
+    # Sleep/wake + outage watchdog: cheap DB check every catch_up_interval_s,
+    # fetches only when the session is open and the data is stale (see
+    # catch_up_job).  Also a chain job, so the same misfire handling applies.
+    scheduler.add_job(
+        catch_up_job,
+        IntervalTrigger(seconds=int(settings.schedule.catch_up_interval_s), timezone=tz),
+        kwargs={"symbol": sym},
+        id="catch_up",
+        **_CHAIN_JOB_OPTS,
     )
 
     # Weekly Sunday refit (10:00 IST)
@@ -673,12 +879,23 @@ def _build_scheduler(settings) -> BackgroundScheduler:
     return scheduler
 
 
+def _tick_snapshot(symbol: str) -> list[dict]:
+    """Regular tick: one sequential pass over every tracked expiry."""
+    try:
+        return refresh_all_chains(symbol)
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("tick snapshot failed: %s", exc)
+        return []
+
+
 def _expiry_day_snapshot(symbol: str) -> None:
-    """Extra snapshots on expiry day — only fires if today is actually one."""
-    today = dt.datetime.now(IST).date()
+    """Extra snapshots on expiry day — only fires if today is actually one.
+    Refreshes every tracked expiry, not only the weekly target, so the
+    monthly is also current on expiry afternoons.  (Today's own expiring
+    contract is fetched only when an open position holds it, as before.)"""
+    today = _now_ist().date()
     if _is_expiry_day(symbol, today):
-        write_snapshot(symbol=symbol)
-        snapshot_position_expiries(symbol)
+        _tick_snapshot(symbol)
 
 
 # Backwards-compatible name
@@ -773,6 +990,7 @@ app.include_router(journal_routes.router,    prefix="/api", tags=["journal"])
 app.include_router(backtest_routes.router,   prefix="/api", tags=["backtest"])
 app.include_router(killswitch_routes.router, prefix="/api", tags=["killswitch"])
 app.include_router(contracts_routes.router,  prefix="/api", tags=["contracts"])
+app.include_router(expiries_routes.router,   prefix="/api", tags=["expiries"])
 
 
 _FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")
@@ -867,6 +1085,7 @@ def admin_refresh_chains():
     Fetch chain snapshots for all tracked expiries now:
       - nearest weekly  (target ~5 trading days)
       - nearest monthly (target ~21 trading days)
+      - every other listed expiry within [schedule].capture_horizon_days
       - the expiry of every open position
 
     Safe to call repeatedly: fetches are throttled and a snapshot is only

@@ -42,6 +42,48 @@ class ScheduleSettings(BaseModel):
     expiry_extra_interval_min: int = 10
     eod_time: str = "16:00"
     weekly_refit_time: str = "10:00"
+    # Sleep/wake resilience (S1): a lightweight interval job checks, every
+    # `catch_up_interval_s`, whether the session is open and the newest ok
+    # snapshot is older (in market time) than `catch_up_after_s`; if so it
+    # runs one catch-up refresh.  `catch_up_after_s = None` means "twice the
+    # longest gap between consecutive `regular_times`" (see
+    # catch_up_after_seconds()), so a healthy tick cycle never trips it.
+    catch_up_interval_s: int = 60
+    catch_up_after_s: Optional[int] = None
+    # Multi-expiry capture: every exchange-listed expiry with
+    # 0 < calendar days-to-expiry <= capture_horizon_days is snapshotted on
+    # each tick, in addition to the weekly/monthly targets (which are always
+    # fetched first, even when they fall outside the horizon).
+    capture_horizon_days: int = 45
+    # Minimum pause between two consecutive feed requests inside one refresh
+    # pass (seconds).  A feed that exposes its own token-bucket `limiter` is
+    # paced at max(this, 1 / limiter.rate).
+    fetch_spacing_s: float = 1.0
+
+    def regular_minutes(self) -> list[int]:
+        """`regular_times` as sorted minutes-since-midnight."""
+        out = []
+        for t in self.regular_times:
+            h, m = (int(x) for x in t.split(":"))
+            out.append(h * 60 + m)
+        return sorted(set(out))
+
+    def catch_up_after_seconds(self) -> int:
+        """Market-time staleness (s) beyond which the catch-up job fires.
+
+        Explicit `catch_up_after_s` wins.  Otherwise twice the longest gap
+        between consecutive regular ticks: during normal operation data is
+        never older than one gap, so only a missed tick can exceed this.
+        """
+        if self.catch_up_after_s is not None:
+            return int(self.catch_up_after_s)
+        mins = self.regular_minutes()
+        gaps = [b - a for a, b in zip(mins, mins[1:]) if b > a]
+        if not gaps:
+            # Fewer than two regular ticks: nothing to derive the spacing
+            # from, so fall back to twice the polling interval.
+            return 2 * int(self.catch_up_interval_s)
+        return 2 * max(gaps) * 60
 
 
 class QuantSettings(BaseModel):
@@ -62,6 +104,50 @@ class FeaturesSettings(BaseModel):
     ema_short: int = 20
     ema_long: int = 50
     adx_period: int = 14
+    # Horizon-matched realised vol (quant/expiry_compare.py): the Yang-Zhang
+    # window for an expiry is the number of trading sessions left in
+    # (data date, expiry] — the same day set dte_eff counts — but never fewer
+    # than this many bars (a 2-session window is noise, not a vol estimate).
+    rv_horizon_min_window: int = 5
+
+
+class ExpiryCompareSettings(BaseModel):
+    """[expiry_compare] — the cross-expiry ranking (quant/expiry_compare.py).
+
+    expiry_score for one (expiry, structure) = 100 × Σ w_i·c_i / Σ w_i over
+    four components, each clipped to [0, 1] as value / *_full (0 at ≤ 0):
+      vrp_horizon     ATM IV − horizon-matched realised vol, in vol points
+      credit_to_risk  net credit / contractual max loss
+      be_width_ratio  (be_upper − be_lower) / expected move (model straddle)
+      theta_to_risk   net theta per trading day / contractual max loss
+    A component that cannot be computed contributes 0 and is listed under
+    `missing` in the response.  Weights are relative (they need not sum to 1).
+    """
+    w_vrp_horizon: float = 0.35
+    w_credit_to_risk: float = 0.20
+    w_be_width_ratio: float = 0.25
+    w_theta_to_risk: float = 0.20
+    # value at which each component saturates at 1.0
+    vrp_horizon_full_vol_pts: float = 3.0   # IV 3 vol pts above matched RV = full marks
+    credit_to_risk_full: float = 0.50       # credit = half the max loss
+    be_width_ratio_full: float = 2.0        # breakevens one expected move away on each side
+    theta_to_risk_full: float = 0.05        # 5 % of max loss decays per trading day
+
+    def weights(self) -> dict[str, float]:
+        return {
+            "vrp_horizon":    float(self.w_vrp_horizon),
+            "credit_to_risk": float(self.w_credit_to_risk),
+            "be_width_ratio": float(self.w_be_width_ratio),
+            "theta_to_risk":  float(self.w_theta_to_risk),
+        }
+
+    def full_values(self) -> dict[str, float]:
+        return {
+            "vrp_horizon":    float(self.vrp_horizon_full_vol_pts),
+            "credit_to_risk": float(self.credit_to_risk_full),
+            "be_width_ratio": float(self.be_width_ratio_full),
+            "theta_to_risk":  float(self.theta_to_risk_full),
+        }
 
 
 class RegimesSettings(BaseModel):
@@ -211,6 +297,7 @@ class Settings(BaseModel):
     features: FeaturesSettings = Field(default_factory=FeaturesSettings)
     regimes: RegimesSettings = Field(default_factory=RegimesSettings)
     eligibility: EligibilitySettings = Field(default_factory=EligibilitySettings)
+    expiry_compare: ExpiryCompareSettings = Field(default_factory=ExpiryCompareSettings)
     risk: RiskSettings = Field(default_factory=RiskSettings)
     exits: ExitsSettings = Field(default_factory=ExitsSettings)
     costs: CostsSettings = Field(default_factory=CostsSettings)

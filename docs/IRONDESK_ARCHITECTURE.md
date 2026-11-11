@@ -50,12 +50,15 @@ backend/
     strategy_scorer.py   fly-vs-condor environment score (separate path)
     eligibility.py   five-layer trade/no-trade decision (Phase 0)
     recommender.py   build_recommendation: enumerate → score → evaluate → decide
+    expiry_compare.py  S2: the same tickets/sizer/gate for EVERY fresh expiry, horizon-matched RV,
+                     expiry_score ([expiry_compare] weights), recommended / best_ranked
     playbook.py      current value, greeks, exit rules, mark_position (pure)
     backtest.py bhavcopy.py importer.py journal.py timeweight.py rnd.py   (see CURRENT_STATE)
   api/
-    common.py        primary_snapshot, features_for, data_status, snapshot_market_age_s
+    common.py        primary_snapshot, features_for, data_status, snapshot_market_age_s,
+                     ticket_payload (THE chain-ticket serialiser: /strategy/score + /expiries/compare)
     routes/          health chain features(+definitions,+strategy/score) candidates recommend
-                     positions journal backtest killswitch
+                     positions journal backtest killswitch expiries(/expiries/compare)
 frontend/index.html  single page, 7 tabs
 scripts/rebuild_derived.py   recompute iv_own/features/regime for stored snapshots
 tests/               13 files, 729 tests
@@ -221,7 +224,7 @@ market data ─► validation ─► canonical snapshot ─► quant ─► feat
 | **Execution** | `layer_execution_approval()` returns `PAPER_ONLY` | a broker execution adapter would replace this layer's verdict; nothing else needs to know. |
 | **Persistence of decisions** | `recommendation` table (declared, empty) | write one row per evaluated candidate per snapshot with the decision JSON; gives a point-in-time record and an OOS test set for the recommender. |
 | **Positions** | `playbook.mark_position` (pure), `positions.py` routes | `legs_json` mandatory; server-side P&L via `journal.py`; one `pct_of_stop`; per-strategy stop multiples; generic breakevens/fallback by structure. |
-| **Frontend tickets** | `/api/strategy/score.fly_ticket/condor_ticket` (already chain-priced with `risk_profile`, greeks, breakevens) | render these, delete `buildTicketFromChain`/`buildCondorFromBS`, size from `eligibility.layers.trade_eligibility` / `n_lots`, fail closed. |
+| **Frontend tickets** | `/api/expiries/compare` rows (`structures.iron_fly/iron_condor.ticket` with `payoff`, `n_lots`, `capital_at_risk`, `eligibility`, per-row `decision`) | **done (S3)**: `frontend/index.html` renders these (`_structureCard`, `renderExpiryTable`, `renderPayoff`); the page prices, sizes and gates nothing itself and fails closed (no ticket → no number, Log disabled). |
 | **Schema evolution** | Alembic skeleton | regenerate `001` from models, add `alembic_version`, run `upgrade head` in lifespan instead of `create_all`. |
 | **Backtest** | `backtest._simulate_exits` (walk-forward, correct), `_terminal_pnl*`, `compute_metrics` | replace the constant σ with a per-day σ path from `eod_chain`; expiry calendar from the exchange list; label runs theoretical; OOS split. |
 

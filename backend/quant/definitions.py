@@ -27,7 +27,7 @@ import math
 from dataclasses import dataclass, field, asdict
 from typing import Optional
 
-DEFINITIONS_VERSION = "1.2.0"
+DEFINITIONS_VERSION = "1.3.0"
 
 # Conventions shared by every definition below.
 _RV_BASIS = "252 trading days"
@@ -435,6 +435,75 @@ _DEFS: list[MetricDefinition] = [
        units="n/a", horizon="expiry", source_module="backend.quant.contracts.settlement_datetime",
        notes="Settled at the daily close print (NSE's last-30-minute weighted average is not "
              "modelled). Expiry weekday ([contracts].expiry_weekday, Tuesday) feeds feed/calendar."),
+
+    # ── cross-expiry comparison (quant/expiry_compare.py; GET /api/expiries/compare) ──
+    # Every captured, fresh expiry gets the same tickets, sizer and gate as
+    # /api/strategy/score; the entries below are the per-expiry numbers that
+    # put those tickets on a common footing.
+    _d(name="rv_horizon", label="Realised vol (horizon-matched Yang-Zhang)",
+       formula="yang_zhang(daily_ohlc, window = max([features].rv_horizon_min_window, "
+               "trading sessions in (data date, expiry]))",
+       inputs=("daily_ohlc open/high/low/close", "expiry", "data_ts_ist", "holiday calendar"),
+       window="as many complete daily bars as there are sessions left to expiry (the same "
+              "day set dte_eff counts), floored at rv_horizon_min_window; bars known as of "
+              "the snapshot time",
+       annualisation=_RV_BASIS,
+       units="decimal annualised vol",
+       horizon="backward-looking, over a span equal to the contract's remaining life",
+       source_module="backend.quant.expiry_compare.horizon_rv",
+       notes="rv_20 compares a 6-day weekly and a 48-day monthly with the same trailing 20 "
+             "sessions; this window grows with the contract so each IV is set against a "
+             "realised vol of its own span. The window actually used is reported per row."),
+    _d(name="vrp_horizon", label="IV−RV spread (horizon-matched)",
+       formula="(iv_atm − rv_horizon) × 100",
+       inputs=("iv_atm", "rv_horizon"),
+       window="iv_atm: the expiry's own snapshot; rv_horizon: see rv_horizon",
+       annualisation="mixed: iv_atm on weighted trading time, rv_horizon on 252 trading days",
+       units="vol points",
+       horizon="to expiry vs trailing span of equal length",
+       source_module="backend.quant.expiry_compare.compare_expiries",
+       notes="Like `vrp`, a volatility-point spread, not a variance risk premium. The "
+             "eligibility gate still uses the stored `vrp` (20-day); this one only ranks."),
+    _d(name="credit_to_risk", label="Credit / max loss",
+       formula="net_credit / contractual max loss (sizing_max_loss of the payoff)",
+       inputs=("ticket.net_credit", "ticket.max_loss"),
+       window="current snapshot", annualisation="n/a",
+       units="ratio (0.5 = credit is half the capped loss)", horizon="at expiry",
+       source_module="backend.quant.expiry_compare.structure_metrics",
+       notes="None when the loss is uncapped or the credit is not positive."),
+    _d(name="theta_per_day_per_lot", label="Theta per day per lot",
+       formula="net_theta × lot_size, net_theta = Σ (+1 buy / −1 sell) × qty × chain_row.theta",
+       inputs=("ticket.net_theta", "contract_lot_size"),
+       window="current snapshot", annualisation=_B76_BASIS,
+       units="index points per trading day per lot (× multiplier = ₹ per day per lot); "
+             "positive = decay earned by a net-short structure",
+       horizon="next trading day",
+       source_module="backend.quant.expiry_compare.structure_metrics",
+       notes="Chain-row theta is per day of the weighted trading clock (pricing_theta). The "
+             "ranking uses theta_to_risk = net_theta / max_loss so lot size cancels."),
+    _d(name="be_width_ratio", label="Breakeven width / expected move",
+       formula="(be_upper − be_lower) / em_model; em_model = Black-76 ATM straddle at the "
+               "expiry's own iv_atm with T = dte_eff",
+       inputs=("ticket.be_lower", "ticket.be_upper", "em_model"),
+       window="current snapshot", annualisation="n/a",
+       units="ratio (2.0 = each breakeven about one expected move from the forward, for a "
+             "symmetric structure)",
+       horizon="at expiry",
+       source_module="backend.quant.expiry_compare.structure_metrics",
+       notes="None when a breakeven is missing on either side or em_model is unavailable."),
+    _d(name="expiry_score", label="Cross-expiry score",
+       formula="100 × Σ w_i·c_i / Σ w_i over c ∈ {vrp_horizon, credit_to_risk, be_width_ratio, "
+               "theta_to_risk}, c_i = clip(value_i / full_i, 0, 1); weights w_i and full_i "
+               "from config.toml [expiry_compare]",
+       inputs=("vrp_horizon", "credit_to_risk", "be_width_ratio", "theta_per_day_per_lot",
+               "ticket.max_loss", "config.toml [expiry_compare]"),
+       window="current snapshots of every compared expiry", annualisation="n/a",
+       units="0–100 per (expiry, structure)", horizon="to each expiry",
+       source_module="backend.quant.expiry_compare.expiry_score",
+       notes="A ranking, not permission: only a structure whose eligibility is GREEN/AMBER "
+             "can be `recommended`; when none is, the response says recommended = null and "
+             "names the best-ranked row with its blocking reasons. A missing component "
+             "scores 0 and is listed under `missing`."),
 ]
 
 REGISTRY: dict[str, MetricDefinition] = {d.name: d for d in _DEFS}

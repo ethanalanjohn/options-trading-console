@@ -303,6 +303,10 @@ class TestFrontendUsesApiNumbers:
         assert "/api/definitions" in self.html
         assert "setTip('t-vrp', 'vrp'" in self.html
 
-    def test_client_side_black_scholes_is_labelled(self):
-        assert "buildTicketFromBS" not in self.html          # dead code removed
-        assert "estimate (client-side BS" in self.html
+    def test_no_client_side_black_scholes(self):
+        # S3: the page prices nothing itself — tickets come from /api/expiries/compare
+        assert "buildTicketFromBS" not in self.html
+        assert "buildCondorFromBS" not in self.html
+        assert "_bsPrice" not in self.html
+        assert "estimate (client-side BS" not in self.html
+        assert "api('/api/expiries/compare')" in self.html
