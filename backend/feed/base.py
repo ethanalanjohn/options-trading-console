@@ -80,6 +80,10 @@ class ChainSnapshot:
     dte_eff: Optional[float] = None
     weekend_weight: Optional[float] = None
     r: Optional[float] = None
+    # Wall-clock IST time of the request (set by the scheduler; persisted as
+    # chain_snapshot.fetched_ts_ist).  Last so positional construction is
+    # unchanged.
+    fetched_ts_ist: Optional[str] = None
 
     @classmethod
     def failed(

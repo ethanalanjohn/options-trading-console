@@ -55,6 +55,14 @@ def main(argv=None) -> int:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=60000")
 
+    if not args.dry_run:
+        # The ORM models may name nullable columns a DB created before them
+        # lacks (H2: chain_snapshot.data_ts_ist / fetched_ts_ist).  Additive
+        # and idempotent; the app does the same at startup.
+        from backend.db.migrate import ensure_additive_columns
+        for col in ensure_additive_columns(engine):
+            print(f"[migrate] added column {col}")
+
     Session = sessionmaker(bind=engine, autoflush=False)
     quant_kw = dict(
         r=cfg.quant.r, q=cfg.quant.q, min_price=cfg.quant.min_option_price,

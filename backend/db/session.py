@@ -40,10 +40,19 @@ SessionLocal = sessionmaker(bind=_engine, autocommit=False, autoflush=False)
 # Public helpers
 # ---------------------------------------------------------------------------
 
-def create_all_tables() -> None:
-    """Create all tables if they don't already exist (idempotent)."""
+def db_path() -> Path:
+    """The app's SQLite file (data/irondesk.db)."""
+    return _DB_PATH
+
+
+def create_all_tables() -> list[str]:
+    """Create all tables if they don't already exist, then add any nullable
+    column a model gained since the DB was created (idempotent; see
+    db/migrate.py).  Returns the columns added."""
+    from .migrate import ensure_additive_columns
     _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=_engine)
+    return ensure_additive_columns(_engine)
 
 
 @contextmanager

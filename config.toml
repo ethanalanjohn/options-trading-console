@@ -10,12 +10,32 @@ symbol = "NIFTY"
 
 [schedule]
 timezone = "Asia/Kolkata"
-# Regular snapshots (HH:MM, IST)
+# Regular snapshots (HH:MM, IST) — each is one full pass over every tracked
+# expiry.  10:00 is the IRON_CONDOR_V1 decision time (H2).
 regular_times = [
-    "09:20","09:35","10:05","10:35","11:05","11:35",
+    "09:20","09:35","10:00","10:05","10:35","11:05","11:35",
     "12:05","12:35","13:05","13:35","14:05","14:35",
     "15:05","15:15","15:25"
 ]
+# V1 evaluation time; always a full-pass tick even if dropped from regular_times.
+v1_decision_time = "10:00"
+# 15-min marking grid (H2): a chain capture every mark_interval_min from
+# mark_start to mark_end, so every horizon expiry is sampled at <= 15-min
+# spacing.  Grid times that are already regular ticks (10:00, 15:15) are not
+# registered twice.  mark_scope: "full" = same expiries as a regular tick;
+# "band" = only calendar DTE in [mark_band_dte_min, mark_band_dte_max] (plus
+# open positions); "auto" = full unless the estimated pass time
+# (contracts × (fetch_spacing_s + measured fetch time)) exceeds
+# mark_tick_budget_s.  est_chain_fetch_s is the fetch time assumed before
+# any latency has been measured.
+mark_start = "09:30"
+mark_end   = "15:15"
+mark_interval_min = 15
+mark_scope = "auto"
+mark_band_dte_min = 7
+mark_band_dte_max = 21
+mark_tick_budget_s = 600
+est_chain_fetch_s = 2.0
 # On expiry Tuesday, add every-10-min from 13:00 to 14:50
 expiry_extra_start = "13:00"
 expiry_extra_end   = "14:50"
@@ -31,8 +51,19 @@ catch_up_interval_s = 60
 # Snapshot every exchange-listed expiry within this many calendar days on each
 # tick (the weekly/monthly targets are always fetched first, horizon or not).
 capture_horizon_days = 45
+# (>= 21 covers IRON_CONDOR_V1's 11-17 DTE entry window with room to spare.)
 # Minimum pause between consecutive feed requests in one refresh pass.
 fetch_spacing_s = 1.0
+# Evening history job (H2): H1 NSE F&O bhavcopy ingest for today (plus a
+# resumable retry of the last history_eod_backfill_days) and an India VIX
+# refresh.  Runs in the scheduler's thread pool, never on the API.  NSE
+# publishes the bhavcopy in the evening; a file not out yet is logged as
+# holiday_or_missing and re-checked on the next run.
+history_eod_enabled = true
+history_eod_time = "18:45"
+history_eod_backfill_days = 7
+history_vix_lookback_days = 10
+history_archive_dir = "data/bhavcopy_raw"
 
 [quant]
 r = 0.065

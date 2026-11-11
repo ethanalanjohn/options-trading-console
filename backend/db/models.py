@@ -42,6 +42,17 @@ class ChainSnapshot(Base):
     source: Mapped[Optional[str]] = mapped_column(String(30))         # dhan|upstox|nse_scrape
     status: Mapped[Optional[str]] = mapped_column(String(20))         # ok|failed
     latency_ms: Mapped[Optional[int]] = mapped_column(Integer)
+    # H2 (additive, nullable; added to an existing DB by
+    # backend/db/migrate.ensure_additive_columns at startup):
+    #   data_ts_ist     the feed's own "data as of" stamp exactly as reported
+    #                   (NSE records.timestamp, parsed to ISO IST); NULL when
+    #                   the feed gave none.  ts_ist equals it when it was usable.
+    #   fetched_ts_ist  wall-clock IST time we made the request.  Lets a reader
+    #                   tell an exchange-stamped ts_ist from a fetch-time one
+    #                   and measure quote age (fetched − data).
+    # Rows written before H2 have both NULL.
+    data_ts_ist: Mapped[Optional[str]] = mapped_column(String(30))
+    fetched_ts_ist: Mapped[Optional[str]] = mapped_column(String(30))
 
     rows: Mapped[list["ChainRow"]] = relationship(
         "ChainRow", back_populates="snapshot", cascade="all, delete-orphan"
@@ -366,3 +377,97 @@ class KillswitchState(Base):
     reason: Mapped[Optional[str]] = mapped_column(String(100))
     triggered_ist: Mapped[Optional[str]] = mapped_column(String(30))
     reset_ist: Mapped[Optional[str]] = mapped_column(String(30))
+
+
+# ===========================================================================
+# Historical (Tier B-daily / Tier D) tables — H1 history ingest.
+#
+# Additive only: these tables are written by scripts/ingest_history.py and
+# read by scripts/history_report.py and GET /api/history/coverage.  Nothing in
+# the live intraday pipeline reads them, so an EOD bhavcopy row can never
+# become a "latest" chain snapshot.  Dates are ISO strings like the rest of
+# the schema.
+# ===========================================================================
+
+class FoBhavcopyRow(Base):
+    """One NSE F&O bhavcopy row for a NIFTY index option on one trade date.
+
+    Units (normalised across the two NSE formats):
+      volume        number of contracts traded   (legacy CONTRACTS, UDiFF TtlTradgVol)
+      traded_value  notional turnover in rupees  (legacy VAL_INLAKH × 1e5, UDiFF TtlTrfVal)
+      oi, oi_change open interest in units       (legacy OPEN_INT/CHG_IN_OI, UDiFF OpnIntrst/ChngInOpnIntrst)
+    Prices are stored exactly as published.  On a day with volume 0 NSE still
+    prints a carried-forward close and a theoretical settle; those are NOT
+    trade prices, so `traded` is False and readers must not use them as marks.
+    """
+    __tablename__ = "fo_bhavcopy_row"
+    __table_args__ = (
+        UniqueConstraint("trade_date", "symbol", "expiry", "strike", "opt_type",
+                         name="uq_fo_bhavcopy_contract_day"),
+        Index("ix_fo_bhavcopy_contract", "symbol", "expiry", "strike", "opt_type", "trade_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    trade_date: Mapped[str] = mapped_column(String(10), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    instrument: Mapped[str] = mapped_column(String(10), nullable=False)   # OPTIDX
+    expiry: Mapped[str] = mapped_column(String(10), nullable=False)
+    strike: Mapped[float] = mapped_column(Float, nullable=False)
+    opt_type: Mapped[str] = mapped_column(String(2), nullable=False)      # CE|PE
+    open: Mapped[Optional[float]] = mapped_column(Float)
+    high: Mapped[Optional[float]] = mapped_column(Float)
+    low: Mapped[Optional[float]] = mapped_column(Float)
+    close: Mapped[Optional[float]] = mapped_column(Float)
+    settle: Mapped[Optional[float]] = mapped_column(Float)
+    prev_close: Mapped[Optional[float]] = mapped_column(Float)            # UDiFF only
+    volume: Mapped[Optional[int]] = mapped_column(BigInteger)
+    traded_value: Mapped[Optional[float]] = mapped_column(Float)
+    oi: Mapped[Optional[int]] = mapped_column(BigInteger)
+    oi_change: Mapped[Optional[int]] = mapped_column(BigInteger)
+    underlying_price: Mapped[Optional[float]] = mapped_column(Float)      # UDiFF only
+    n_trades: Mapped[Optional[int]] = mapped_column(BigInteger)           # UDiFF only
+    lot_size: Mapped[Optional[int]] = mapped_column(Integer)              # UDiFF only
+    traded: Mapped[bool] = mapped_column(Boolean, nullable=False)         # volume > 0
+    source_format: Mapped[str] = mapped_column(String(10), nullable=False)  # legacy|udiff
+    source_file: Mapped[str] = mapped_column(String(200), nullable=False)
+    ingested_at: Mapped[str] = mapped_column(String(30), nullable=False)
+
+
+class BhavcopyFileLog(Base):
+    """One row per (trade_date, format) fetch attempt — makes ingest resumable."""
+    __tablename__ = "bhavcopy_file_log"
+    __table_args__ = (
+        UniqueConstraint("trade_date", "format", name="uq_bhavcopy_file_log"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    trade_date: Mapped[str] = mapped_column(String(10), nullable=False)
+    format: Mapped[str] = mapped_column(String(10), nullable=False)       # legacy|udiff
+    url: Mapped[Optional[str]] = mapped_column(String(300))
+    status: Mapped[str] = mapped_column(String(20), nullable=False)       # ok|holiday_or_missing|error
+    http_status: Mapped[Optional[int]] = mapped_column(Integer)
+    rows_kept: Mapped[Optional[int]] = mapped_column(Integer)
+    sha256: Mapped[Optional[str]] = mapped_column(String(64))
+    detail: Mapped[Optional[str]] = mapped_column(Text)
+    fetched_at: Mapped[str] = mapped_column(String(30), nullable=False)
+
+
+class IndiaVixDaily(Base):
+    """India VIX daily bar.  A 30-day implied-vol index: an IV proxy for
+    regime/filter research (Tier D), not the IV of any 14-DTE contract."""
+    __tablename__ = "india_vix_daily"
+    __table_args__ = (UniqueConstraint("date", name="uq_india_vix_daily_date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    date: Mapped[str] = mapped_column(String(10), nullable=False)
+    open: Mapped[Optional[float]] = mapped_column(Float)
+    high: Mapped[Optional[float]] = mapped_column(Float)
+    low: Mapped[Optional[float]] = mapped_column(Float)
+    close: Mapped[Optional[float]] = mapped_column(Float)
+    prev_close: Mapped[Optional[float]] = mapped_column(Float)            # null when the source omits it
+    source: Mapped[str] = mapped_column(String(30), nullable=False)
+    ingested_at: Mapped[str] = mapped_column(String(30), nullable=False)
+
+
+# The only tables the history ingest may create (Base.metadata.create_all(tables=...)).
+HISTORY_TABLES = (FoBhavcopyRow.__table__, BhavcopyFileLog.__table__, IndiaVixDaily.__table__)

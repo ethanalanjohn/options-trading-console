@@ -34,7 +34,7 @@ class SymbolSettings(BaseModel):
 class ScheduleSettings(BaseModel):
     timezone: str = "Asia/Kolkata"
     regular_times: list[str] = Field(default_factory=lambda: [
-        "09:20","09:35","10:05","10:35","11:05","11:35",
+        "09:20","09:35","10:00","10:05","10:35","11:05","11:35",
         "12:05","12:35","13:05","13:35","14:05","14:35",
         "15:05","15:15","15:25",
     ])
@@ -61,6 +61,53 @@ class ScheduleSettings(BaseModel):
     # paced at max(this, 1 / limiter.rate).
     fetch_spacing_s: float = 1.0
 
+    # ── H2: V1-grade forward capture ────────────────────────────────────────
+    # IRON_CONDOR_V1 evaluates at this time; it is always a full-pass tick
+    # (added to regular_times by full_tick_times() even if missing there).
+    v1_decision_time: str = "10:00"
+    # 15-minute marking grid, mark_start → mark_end inclusive.  A grid time
+    # that is already a full tick is not registered twice.
+    mark_start: str = "09:30"
+    mark_end: str = "15:15"
+    mark_interval_min: int = 15
+    # Which expiries a mark tick fetches:
+    #   "full" – everything a regular tick fetches;
+    #   "band" – only listed expiries with mark_band_dte_min <= calendar DTE
+    #            <= mark_band_dte_max (plus open positions' expiries);
+    #   "auto" – "full" unless the estimated pass time exceeds
+    #            mark_tick_budget_s, then "band".
+    mark_scope: str = "auto"
+    mark_band_dte_min: int = 7
+    mark_band_dte_max: int = 21
+    mark_tick_budget_s: float = 600.0
+    # Per-contract fetch time assumed by the estimate when the DB holds no
+    # measured latency yet (seconds; NSE needs 2 requests per chain).
+    est_chain_fetch_s: float = 2.0
+
+    # ── H2: evening history job (H1 bhavcopy ingest + India VIX refresh) ────
+    history_eod_enabled: bool = True
+    history_eod_time: str = "18:45"        # NSE publishes the F&O bhavcopy in the evening
+    history_eod_backfill_days: int = 7     # also retry the last N days (resumable; done days are skipped)
+    history_vix_lookback_days: int = 10
+    history_archive_dir: Optional[str] = "data/bhavcopy_raw"   # raw zips kept for provenance; "" = none
+
+    def full_tick_times(self) -> list[str]:
+        """regular_times ∪ {v1_decision_time}, as sorted unique "HH:MM"."""
+        return _sorted_hhmm([*self.regular_times, self.v1_decision_time])
+
+    def mark_times(self) -> list[str]:
+        """The 15-minute grid mark_start..mark_end (inclusive), "HH:MM"."""
+        start, end = _hhmm_minutes(self.mark_start), _hhmm_minutes(self.mark_end)
+        step = int(self.mark_interval_min)
+        if step <= 0:
+            return []
+        return [f"{m // 60:02d}:{m % 60:02d}" for m in range(start, end + 1, step)]
+
+    def mark_only_times(self) -> list[str]:
+        """Grid times that are not already full ticks."""
+        full = set(self.full_tick_times())
+        return [t for t in self.mark_times() if t not in full]
+
     def regular_minutes(self) -> list[int]:
         """`regular_times` as sorted minutes-since-midnight."""
         out = []
@@ -85,6 +132,18 @@ class ScheduleSettings(BaseModel):
             # from, so fall back to twice the polling interval.
             return 2 * int(self.catch_up_interval_s)
         return 2 * max(gaps) * 60
+
+
+def _hhmm_minutes(s: str) -> int:
+    h, m = (int(x) for x in str(s).split(":"))
+    if not (0 <= h < 24 and 0 <= m < 60):
+        raise ValueError(f"bad HH:MM time {s!r}")
+    return h * 60 + m
+
+
+def _sorted_hhmm(times) -> list[str]:
+    mins = sorted({_hhmm_minutes(t) for t in times})
+    return [f"{m // 60:02d}:{m % 60:02d}" for m in mins]
 
 
 class QuantSettings(BaseModel):

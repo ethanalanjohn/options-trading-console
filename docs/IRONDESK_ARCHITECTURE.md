@@ -21,7 +21,8 @@ backend/
     ratelimit.py     TokenBucket
     __init__.py      build_feed / get_active_feed / set_active_feed (process-global)
   db/
-    models.py        12 tables; session.py (SQLite WAL, FK on); migrations/ (stale, unused)
+    models.py        12 tables + 3 history tables (fo_bhavcopy_row, bhavcopy_file_log,
+                     india_vix_daily; H1, additive); session.py (SQLite WAL, FK on); migrations/ (stale, unused)
   quant/
     pipeline.py      compute_quant_for_snapshot: forward → iv_own → smile → greeks → features → regime
     pricing.py       THE pricing engine (Phase 1): PricingInputs → PricingResult, price_legs,
@@ -59,8 +60,17 @@ backend/
                      ticket_payload (THE chain-ticket serialiser: /strategy/score + /expiries/compare)
     routes/          health chain features(+definitions,+strategy/score) candidates recommend
                      positions journal backtest killswitch expiries(/expiries/compare)
+                     history(/history/coverage, read-only)
 frontend/index.html  single page, 7 tabs
 scripts/rebuild_derived.py   recompute iv_own/features/regime for stored snapshots
+scripts/ingest_history.py    resumable NSE F&O bhavcopy (NIFTY OPTIDX, legacy+UDiFF) + India VIX
+                             ingest (backend/history/); TIER_B_DAILY, EOD only
+scripts/history_report.py    read-only per-year coverage report of the history tables
+H2 capture (main._build_scheduler): snap_HHMM full passes at regular_times ∪ {v1_decision_time=10:00};
+                             mark_HHMM 15-min grid 09:30–15:15 (_mark_tick; mark_scope auto/full/band,
+                             band = 7–21 DTE, chosen when the estimated pass exceeds mark_tick_budget_s);
+                             one pass at a time (_PASS_LOCK); history_eod 18:45 Mon–Fri = H1 bhavcopy
+                             ingest for today (+7-day resumable backfill) and India VIX refresh
 tests/               13 files, 729 tests
 ```
 
@@ -146,7 +156,7 @@ not even by the kill switch) and the page's own client-side ticket/lot computati
 |---|---|---|
 | `chain_snapshot.ts_ist` | **The exchange's own "as of" time** for the chain (`records.timestamp`), ISO-8601 with `+05:30`, seconds precision. For NSE rows written since 6369ed5 this is market time, not fetch time. | main.py:203 |
 | `chain_snapshot.ts_utc` | derived from `ts_ist` (`…Z`). DB uniqueness is `(symbol, expiry, ts_utc)`. | main.py:204–207 |
-| wall-clock fetch time | **not stored**. `latency_ms` is the only ingestion-side field. There is no `ingested_at`. | — |
+| wall-clock fetch time | `chain_snapshot.fetched_ts_ist` (H2); `chain_snapshot.data_ts_ist` keeps the exchange stamp as reported. Both NULL on rows written before H2. Added to an existing DB by `db/migrate.ensure_additive_columns` at startup (nullable ADD COLUMN, idempotent). | main.py `_stamp_and_persist` / `_persist_snapshot` |
 | legacy rows (≤ 2026-11-09 before the fix) | `ts_ist` = download wall-clock. ~11,000 of 14,983 rows are after-hours replays stamped this way; indistinguishable by schema. | CURRENT_STATE §7 |
 | Dhan/Upstox rows (none exist) | would be download time (no `data_ts_ist`). | main.py:214 |
 | `dte_cal` | `(expiry − as_of_date).days`, as_of_date = date of `ts_ist`. | main.py:228 |

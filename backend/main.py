@@ -22,6 +22,11 @@ Staleness guard: the /recommend endpoint (M5) will refuse to emit a
 recommendation if the most recent snapshot is older than
 killswitch.data_staleness_min minutes.  /health surfaces this flag.
 
+H2 (V1-grade forward capture): a full-pass tick at [schedule].v1_decision_time
+(10:00), a 15-min mark grid (`mark_HHMM` → _mark_tick, 09:30–15:15), the
+exchange "as of" stamp and our fetch time on every chain_snapshot, and an
+evening `history_eod` job (H1 bhavcopy ingest + India VIX refresh).
+
 Sleep/wake: every chain job has misfire_grace_time=None + coalesce=True, so a
 tick the machine slept through runs exactly once on wake; a `catch_up`
 interval job additionally refreshes when the session is open and the newest
@@ -32,6 +37,7 @@ import datetime as dt
 import logging
 import os
 import sys
+import threading
 import time
 from contextlib import asynccontextmanager
 
@@ -75,6 +81,7 @@ from backend.api.routes import backtest as backtest_routes
 from backend.api.routes import killswitch as killswitch_routes
 from backend.api.routes import contracts as contracts_routes
 from backend.api.routes import expiries as expiries_routes
+from backend.api.routes import history as history_routes
 from backend.quant.pipeline import compute_quant_for_snapshot
 from backend.quant.playbook import mark_position
 from backend.db.models import DailyOHLC, Position, PositionMark
@@ -243,6 +250,8 @@ def write_snapshot(
 
 def _stamp_and_persist(snap: ChainSnapshot, now_ist: dt.datetime, settings) -> str:
     """Validate, time-stamp and store one fetched snapshot."""
+    # When we asked; kept even when ts_ist is re-stamped to the exchange time.
+    snap.fetched_ts_ist = now_ist.isoformat(timespec="seconds")
     in_session = is_nse_open_now(now_ist) or (
         is_trading_day(now_ist.date()) and SESSION_CLOSE < now_ist.time() <= _CLOSE_GRACE
     )
@@ -459,6 +468,8 @@ def _persist_snapshot(snap: ChainSnapshot) -> int:
             source=snap.source,
             status=snap.status,
             latency_ms=snap.latency_ms,
+            data_ts_ist=snap.data_ts_ist,
+            fetched_ts_ist=getattr(snap, "fetched_ts_ist", None),
         )
         db.add(row)
         db.flush()   # get the auto-increment id
@@ -592,7 +603,22 @@ def _request_spacing_s(settings, feed) -> float:
     return max(0.0, spacing)
 
 
-def refresh_all_chains(symbol: str | None = None, *, force: bool = False) -> list[dict]:
+# Only one refresh pass at a time.  Regular ticks, 15-min mark ticks,
+# expiry-day extras (13:00/13:30/14:00/14:30 coincide with the mark grid),
+# catch-up and manual refreshes all go through refresh_all_chains; the lock
+# keeps the feed's single requests.Session on one thread and the pacing
+# intact.  A pass that has to wait runs after the current one (its contracts
+# fetched < _FETCH_MIN_INTERVAL_S ago are then throttled, costing nothing).
+_PASS_LOCK = threading.Lock()
+_PASS_LOCK_TIMEOUT_S = 900.0
+_monotonic = time.monotonic
+
+
+def refresh_all_chains(
+    symbol: str | None = None, *, force: bool = False,
+    entries: list[tuple[str, dt.date | None]] | None = None,
+    budget_s: float | None = None,
+) -> list[dict]:
     """One sequential pass over every tracked contract.
 
     Order: weekly target, monthly target, every other listed expiry inside
@@ -602,14 +628,36 @@ def refresh_all_chains(symbol: str | None = None, *, force: bool = False) -> lis
     last _FETCH_MIN_INTERVAL_S is skipped by write_snapshot's throttle, so
     calling this repeatedly is cheap.  Each result carries `expiry_type`,
     `status` and (new) `expiry`.
+
+    `entries` (H2 mark ticks) replaces the tracked list; open positions'
+    expiries are always fetched.  `budget_s` stops the tracked loop once that
+    much wall time has passed (remaining entries report
+    "skipped:tick_budget"), so a feed outage with retries cannot make one
+    tick run into the next.
     """
+    if not _PASS_LOCK.acquire(timeout=_PASS_LOCK_TIMEOUT_S):
+        log.error("refresh pass skipped: another pass held the lock for %.0f s", _PASS_LOCK_TIMEOUT_S)
+        return []
+    try:
+        return _refresh_all_chains_locked(symbol, force=force, entries=entries, budget_s=budget_s)
+    finally:
+        _PASS_LOCK.release()
+
+
+def _refresh_all_chains_locked(symbol, *, force, entries, budget_s) -> list[dict]:
     settings = get_settings()
     sym = symbol or settings.symbols.symbol
     today = _now_ist().date()
     pacer = _Pacer(_request_spacing_s(settings, get_active_feed()))
     results: list[dict] = []
+    t0 = _monotonic()
 
-    for label, expiry in tracked_expiries(sym, today):
+    for label, expiry in (tracked_expiries(sym, today) if entries is None else entries):
+        if budget_s is not None and _monotonic() - t0 > budget_s:
+            results.append({"expiry_type": label,
+                            "expiry": expiry.isoformat() if expiry else None,
+                            "status": "skipped:tick_budget"})
+            continue
         pacer.before()
         if expiry is None:
             # Target unresolved: let write_snapshot resolve/report it itself.
@@ -625,7 +673,108 @@ def refresh_all_chains(symbol: str | None = None, *, force: bool = False) -> lis
         })
     for item in snapshot_position_expiries(sym, force=force, pacer=pacer):
         results.append({"expiry_type": "position", "expiry": item.split(":", 1)[0], "status": item})
+    skipped_budget = sum(1 for r in results if r["status"] == "skipped:tick_budget")
+    if skipped_budget:
+        log.warning("refresh pass hit its %.0f s budget: %d contract(s) not fetched",
+                    budget_s, skipped_budget)
     return results
+
+
+# ---------------------------------------------------------------------------
+# H2 — 15-minute mark ticks: which expiries, and how long a pass takes
+# ---------------------------------------------------------------------------
+
+def band_entries(
+    entries: list[tuple[str, dt.date | None]], today: dt.date, dte_min: int, dte_max: int,
+) -> list[tuple[str, dt.date | None]]:
+    """Keep only entries whose calendar DTE is in [dte_min, dte_max].
+    An unresolved target (expiry None) is dropped: the regular ticks report it."""
+    return [
+        (label, e) for label, e in entries
+        if e is not None and int(dte_min) <= (e - today).days <= int(dte_max)
+    ]
+
+
+def estimate_pass_seconds(n_contracts: int, spacing_s: float, per_fetch_s: float) -> float:
+    """Wall time of one sequential pass: every fetch plus the pause before
+    every fetch but the first (see _Pacer)."""
+    n = max(0, int(n_contracts))
+    return n * max(0.0, per_fetch_s) + max(0, n - 1) * max(0.0, spacing_s)
+
+
+def _recent_fetch_seconds(symbol: str, n: int = 40) -> float | None:
+    """Median measured fetch time (latency_ms) of the newest `n` snapshots,
+    failed ones included (a failure's latency includes its retries).  None
+    when nothing has been measured yet."""
+    with get_session() as db:
+        vals = [
+            v for (v,) in db.query(SnapModel.latency_ms)
+            .filter(SnapModel.symbol == symbol, SnapModel.latency_ms.isnot(None))
+            .order_by(SnapModel.id.desc())
+            .limit(int(n))
+        ]
+    if not vals:
+        return None
+    vals.sort()
+    mid = len(vals) // 2
+    med = vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2.0
+    return float(med) / 1000.0
+
+
+def plan_mark_tick(symbol: str, today: dt.date, settings) -> dict:
+    """Decide what one 15-min mark tick fetches.
+
+    Returns {"scope", "entries", "n_full", "estimate_full_s", "per_fetch_s",
+    "spacing_s", "budget_s"}.  scope "full" re-uses the regular tick's list;
+    "band" keeps calendar DTE in [mark_band_dte_min, mark_band_dte_max].
+    With mark_scope="auto" the band is used only when the full pass is
+    estimated to exceed mark_tick_budget_s.
+    """
+    cfg = settings.schedule
+    full = tracked_expiries(symbol, today)
+    spacing = _request_spacing_s(settings, get_active_feed())
+    measured = _recent_fetch_seconds(symbol)
+    per_fetch = measured if measured is not None else float(cfg.est_chain_fetch_s)
+    est_full = estimate_pass_seconds(len(full), spacing, per_fetch)
+    budget = float(cfg.mark_tick_budget_s)
+    mode = str(cfg.mark_scope).lower()
+    if mode not in ("auto", "full", "band"):
+        log.warning("unknown [schedule].mark_scope %r — using 'auto'", cfg.mark_scope)
+        mode = "auto"
+    if mode == "auto":
+        mode = "band" if est_full > budget else "full"
+    entries = full if mode == "full" else band_entries(
+        full, today, cfg.mark_band_dte_min, cfg.mark_band_dte_max)
+    return {
+        "scope": mode, "entries": entries, "n_full": len(full),
+        "estimate_full_s": est_full, "per_fetch_s": per_fetch,
+        "per_fetch_measured": measured is not None,
+        "spacing_s": spacing, "budget_s": budget,
+    }
+
+
+def _mark_tick(symbol: str) -> list[dict]:
+    """15-min mark tick: a chain capture of every horizon expiry (or, when a
+    full pass would not fit mark_tick_budget_s, of the DTE band), plus every
+    open position's expiry.  Never raises."""
+    try:
+        now = _now_ist()
+        if not is_trading_day(now.date()):
+            return []
+        settings = get_settings()
+        plan = plan_mark_tick(symbol, now.date(), settings)
+        log.info(
+            "mark tick %s: scope=%s, %d of %d tracked expiries; full pass est. %.0f s "
+            "(%.2f s/fetch %s + %.1f s spacing), budget %.0f s",
+            now.strftime("%H:%M"), plan["scope"], len(plan["entries"]), plan["n_full"],
+            plan["estimate_full_s"], plan["per_fetch_s"],
+            "measured" if plan["per_fetch_measured"] else "assumed",
+            plan["spacing_s"], plan["budget_s"],
+        )
+        return refresh_all_chains(symbol, entries=plan["entries"], budget_s=plan["budget_s"])
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("mark tick failed: %s", exc)
+        return []
 
 
 def _newest_ok_market_age_s(symbol: str, now: dt.datetime) -> float | None:
@@ -812,13 +961,26 @@ def _build_scheduler(settings) -> BackgroundScheduler:
     # One job per tick (not three firing in the same second) so the feed's
     # single requests.Session is never used from two threads at once and the
     # inter-request pacing holds.
-    for time_str in settings.schedule.regular_times:
+    # full_tick_times() = regular_times ∪ {v1_decision_time} (10:00).
+    for time_str in settings.schedule.full_tick_times():
         h, m = (int(x) for x in time_str.split(":"))
         scheduler.add_job(
             _tick_snapshot,
             CronTrigger(hour=h, minute=m, timezone=tz, day_of_week="mon-fri"),
             kwargs={"symbol": sym},
             id=f"snap_{h:02d}{m:02d}",
+            **_CHAIN_JOB_OPTS,
+        )
+
+    # H2: 15-minute marking grid (09:30 → 15:15).  Times already covered by a
+    # full tick above are not registered again; the rest run _mark_tick.
+    for time_str in settings.schedule.mark_only_times():
+        h, m = (int(x) for x in time_str.split(":"))
+        scheduler.add_job(
+            _mark_tick,
+            CronTrigger(hour=h, minute=m, timezone=tz, day_of_week="mon-fri"),
+            kwargs={"symbol": sym},
+            id=f"mark_{h:02d}{m:02d}",
             **_CHAIN_JOB_OPTS,
         )
 
@@ -853,6 +1015,19 @@ def _build_scheduler(settings) -> BackgroundScheduler:
         id="eod",
         **_CHAIN_JOB_OPTS,
     )
+
+    # H2: evening history job (bhavcopy ingest + India VIX), Mon–Fri.
+    if settings.schedule.history_eod_enabled:
+        he_h, he_m = (int(x) for x in settings.schedule.history_eod_time.split(":"))
+        if (he_h, he_m) < (18, 30):
+            log.warning("[schedule].history_eod_time %s is before 18:30 IST; NSE may not "
+                        "have published today's bhavcopy yet", settings.schedule.history_eod_time)
+        scheduler.add_job(
+            history_eod_job,
+            CronTrigger(hour=he_h, minute=he_m, timezone=tz, day_of_week="mon-fri"),
+            id="history_eod",
+            **_CHAIN_JOB_OPTS,
+        )
 
     # Sleep/wake + outage watchdog: cheap DB check every catch_up_interval_s,
     # fetches only when the session is open and the data is stale (see
@@ -911,6 +1086,91 @@ def _eod_job() -> None:
     refresh_daily_ohlc()
 
 
+def _history_target_date(now: dt.datetime, eod_time: str) -> dt.date:
+    """The trade date the evening job is for: today once the configured time
+    has passed, else yesterday (a run delayed past midnight by sleep still
+    asks for the evening it was scheduled on)."""
+    h, m = (int(x) for x in eod_time.split(":"))
+    return now.date() if now.time() >= dt.time(h, m) else now.date() - dt.timedelta(days=1)
+
+
+def _history_archive_dir(settings):
+    raw = settings.schedule.history_archive_dir
+    if not raw:
+        return None
+    from pathlib import Path
+    p = Path(raw)
+    return p if p.is_absolute() else Path(os.path.dirname(os.path.dirname(__file__))) / p
+
+
+def history_eod_job() -> dict:
+    """Evening job: H1 bhavcopy ingest for today's trade date (plus a
+    resumable retry of the last history_eod_backfill_days) and an India VIX
+    refresh.  Runs in the scheduler's thread pool, never on the API; logs
+    every outcome and never raises.  Only the three H1 history tables are
+    written (backend/history/store.py)."""
+    from backend.db.session import db_path
+    from backend.history import store
+    from backend.history.fetch import HttpFetcher, ingest_range
+    from backend.history.vix import SOURCE_YF, fetch_vix_yfinance
+    from sqlalchemy.orm import Session as _Session
+
+    out: dict = {"bhavcopy": None, "vix": None}
+    try:
+        settings = get_settings()
+        cfg = settings.schedule
+        now = _now_ist()
+        target = _history_target_date(now, cfg.history_eod_time)
+        start = target - dt.timedelta(days=max(0, int(cfg.history_eod_backfill_days)))
+        out["date"] = target.isoformat()
+        engine = store.make_engine(db_path())
+    except Exception as exc:
+        log.exception("history EOD job could not start: %s", exc)
+        out["error"] = f"{type(exc).__name__}: {exc}"
+        return out
+
+    try:
+        s = ingest_range(
+            engine, start, target, fetcher=HttpFetcher(), symbol=settings.symbols.symbol,
+            archive_dir=_history_archive_dir(settings), today=target,
+        )
+        out["bhavcopy"] = {
+            "ok": s.ok, "missing": s.missing, "error": s.error, "skipped_done": s.skipped_done,
+            "rows_kept": s.rows_kept, "requests": s.requests, "last_ok": s.last_ok,
+            "errors": s.errors[:5],
+        }
+        log.log(
+            logging.ERROR if s.error else logging.INFO,
+            "history EOD bhavcopy %s→%s: ok %d, missing %d, error %d, already done %d, "
+            "rows %d, requests %d%s",
+            start, target, s.ok, s.missing, s.error, s.skipped_done, s.rows_kept, s.requests,
+            f", errors {s.errors[:3]}" if s.errors else "",
+        )
+    except Exception as exc:
+        log.exception("history EOD bhavcopy ingest failed: %s", exc)
+        out["bhavcopy"] = {"error": f"{type(exc).__name__}: {exc}"}
+
+    try:
+        vstart = target - dt.timedelta(days=max(1, int(cfg.history_vix_lookback_days)))
+        rows, dropped = fetch_vix_yfinance(vstart, target)
+        store.ensure_history_tables(engine)
+        with _Session(engine) as db, db.begin():
+            n = store.upsert_vix(db, rows, SOURCE_YF)
+        out["vix"] = {"stored": n, "dropped": dropped,
+                      "last": rows[-1]["date"] if rows else None}
+        log.info("history EOD India VIX %s→%s: %d day(s) stored, %d dropped, last %s",
+                 vstart, target, n, dropped, out["vix"]["last"])
+    except Exception as exc:
+        log.exception("history EOD India VIX refresh failed: %s", exc)
+        out["vix"] = {"error": f"{type(exc).__name__}: {exc}"}
+    finally:
+        try:
+            engine.dispose()
+        except Exception:
+            pass
+    return out
+
+
 def _weekly_refit() -> None:
     """Sunday 10:00: WEEKEND_WEIGHT refit + backtest regeneration — added in M9."""
     log.info("Weekly refit job triggered")
@@ -929,7 +1189,9 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
 
     # Database
-    create_all_tables()
+    added = create_all_tables()
+    if added:
+        log.info("Database migrated: added nullable column(s) %s", ", ".join(added))
     log.info("Database ready: %s", "data/irondesk.db")
 
     # Seed killswitch row if absent
@@ -991,6 +1253,7 @@ app.include_router(backtest_routes.router,   prefix="/api", tags=["backtest"])
 app.include_router(killswitch_routes.router, prefix="/api", tags=["killswitch"])
 app.include_router(contracts_routes.router,  prefix="/api", tags=["contracts"])
 app.include_router(expiries_routes.router,   prefix="/api", tags=["expiries"])
+app.include_router(history_routes.router,    prefix="/api", tags=["history"])
 
 
 _FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")
