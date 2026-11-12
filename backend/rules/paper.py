@@ -51,7 +51,7 @@ from sqlalchemy.orm import Session
 from . import registry
 from .evaluate import evaluate_session
 from .experiment import (LiveProvider, SessionPlan, _decision_ts, ensure_experiment_tables, resolve_equity,
-                         ExperimentError)
+                         ExperimentError, special_session)
 from .ledger import Ledger, LedgerError, LedgerRefusal
 from .models import RuleEvaluationRow, ShadowLedgerRow, ShadowMarkRow, ShadowPositionRow
 from .store import record_evaluation, register_all
@@ -168,6 +168,10 @@ def run_paper_evaluation(engine, *, now: Optional[dt.datetime] = None, symbol: s
     from backend.feed.calendar import is_trading_day
     now = (now or _now()).astimezone(IST)
     day = now.date()
+    why = special_session(day)
+    if why is not None:
+        log.info("V1 paper evaluation %s: %s — skipped", day, why)
+        return {"date": day.isoformat(), "skipped": why}
     if not is_trading_day(day):
         log.info("V1 paper evaluation %s: not a trading day — skipped", day)
         return {"date": day.isoformat(), "skipped": "not a trading day"}
@@ -271,6 +275,12 @@ def run_paper_marks(engine, *, now: Optional[dt.datetime] = None, symbol: str = 
     live_clock = now is None
     now = (now or _now()).astimezone(IST)
     out = {"ts": now.isoformat(), "positions": {}}
+    why = special_session(now.date())
+    if why is not None:
+        # same handling as the experiment LiveProvider (special session: no
+        # marks, no exits that day); listed MUHURAT_SESSIONS dates only
+        log.info("V1 paper mark %s: %s — skipped", now.date(), why)
+        return {**out, "skipped": why}
     if not is_trading_day(now.date()):
         return {**out, "skipped": "not a trading day"}
     ensure_experiment_tables(engine)
@@ -304,6 +314,8 @@ def run_paper_marks(engine, *, now: Optional[dt.datetime] = None, symbol: str = 
                 t = _parse_ts(ts)
                 if t is None or t <= since or t > hi or t in seen:
                     continue
+                if special_session(t.astimezone(IST).date()) is not None:
+                    continue                            # never marked on a special session, even on a later tick
                 seen.add(t)
                 dec = led.process_mark(pos, live_mark_from_snapshot(engine, sid, legs, expiry=pos.expiry,
                                                                     symbol=symbol))

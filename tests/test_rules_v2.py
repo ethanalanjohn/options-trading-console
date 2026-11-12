@@ -405,9 +405,10 @@ class TestPaperOnVersion2:
 
     @pytest.mark.parametrize("snap_at, status, why", [
         # 15:19 (laptop opened 15:20, the late full pass): outside the live
-        # picker's 15-min window → no chain at all; the funnel names it at the
-        # DTE gate ("listed DTEs: none"), the existing live-tier convention
-        (dt.time(15, 19), "REJECTED_DTE", "listed DTEs: none"),
+        # picker's 15-min window → no chain at all: a data-quality rejection
+        # naming the missing decision-window snapshot (was REJECTED_DTE
+        # "listed DTEs: none" — the wrong cause)
+        (dt.time(15, 19), "REJECTED_DATA_QUALITY", "inside the decision window 14:45"),
         # 15:10 (opened ~15:10): a chain exists but is ~600 s after the decision → I6
         (dt.time(15, 10), "REJECTED_DATA_QUALITY", "after the decision"),
     ])

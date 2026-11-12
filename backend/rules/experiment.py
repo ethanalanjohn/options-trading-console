@@ -253,6 +253,30 @@ def _has_table(bind, name: str) -> bool:
     return name in set(inspect(bind).get_table_names())
 
 
+def special_session(d: dt.date) -> Optional[str]:
+    """Why `d` is NOT a normal decision session, or None.
+
+    A Diwali Muhurat session is a one-hour special session (hours per the NSE
+    circular saved for it, forecast.stress_labels.MUHURAT_SESSIONS — the one
+    cited list; a date is never added from memory).  It has no template
+    decision instant (10:00 / 15:00 IST) and does not close at
+    feed.calendar.SESSION_CLOSE (15:30), so it is neither a decision session,
+    nor an execution session (a daily fill stamped 15:30), nor a daily mark
+    session.  Its stored closes stay in the price SERIES (IV / RV / event
+    windows), exactly as stress_labels keeps them.
+
+    Only dates listed in MUHURAT_SESSIONS are recognised: the list holds past,
+    circular-backed dates, so a FUTURE Muhurat session is treated as a normal
+    session unless its date is added (with its saved NSE circular) before the
+    day."""
+    from backend.forecast.stress_labels import MUHURAT_SESSIONS
+    m = MUHURAT_SESSIONS.get(d)
+    if m is None:
+        return None
+    return (f"special session: Diwali Muhurat {m['hours_ist']} IST ({m['circular']}) — no template decision "
+            f"instant and no 15:30 IST close, so not a decision, execution or mark session")
+
+
 def _calendar_trading_days(a: dt.date, b: dt.date) -> list[dt.date]:
     from backend.feed.calendar import is_trading_day
     out, d = [], a
@@ -272,6 +296,11 @@ class SessionPlan:
     missing_reason: Optional[str]
     source: str
     notes: list = field(default_factory=list)
+    special: Optional[str] = None          # special_session(d): not a decision/execution/mark session
+
+
+def _special_plan(d: dt.date, why: str, src: str) -> SessionPlan:
+    return SessionPlan(d, False, why, src, special=why)
 
 
 @dataclass
@@ -426,7 +455,10 @@ class DailyProvider(_GateInputsMixin):
             src = ("bhavcopy trade dates ∪ feed.calendar trading days" if complete else
                    "bhavcopy trade dates only (feed.calendar has no complete holiday list for this year: a day "
                    "with no file cannot be told apart from a holiday)")
-            if d in have:
+            why = special_session(d)
+            if why is not None:
+                out.append(_special_plan(d, why, src))
+            elif d in have:
                 notes = [] if (not complete or is_trading_day(d)) else \
                     ["feed.calendar lists this date as a holiday/weekend, but the bhavcopy has rows (kept)"]
                 out.append(SessionPlan(d, True, None, src, notes))
@@ -512,6 +544,12 @@ class DailyProvider(_GateInputsMixin):
         if exec_plan is None:
             return Execution(None, None, refusal="no next exchange session in the experiment range")
         nd = exec_plan.session_date
+        if exec_plan.special:
+            # the daily fill is stamped at the 15:30 close; a special session
+            # closes at another time, so it is never filled (nor substituted)
+            return Execution(None, None, refusal=f"next session {nd} is a {exec_plan.special}: no fill at its "
+                                                 f"closes, and no later day is substituted",
+                             refusal_status=research.missing_price_status if research is not None else None)
         if not exec_plan.data_present:
             return Execution(None, None, refusal=f"next session {nd} has no data ({exec_plan.missing_reason}); "
                                                  f"no later day is substituted",
@@ -654,7 +692,10 @@ class LiveProvider(_GateInputsMixin):
         out = []
         for d in sorted(have | cal):
             src = "live chain_snapshot days ∪ feed.calendar trading days"
-            if d in have:
+            why = special_session(d)
+            if why is not None:
+                out.append(_special_plan(d, why, src))
+            elif d in have:
                 out.append(SessionPlan(d, True, None, src))
             else:
                 out.append(SessionPlan(d, False, f"exchange trading day per feed.calendar, but no ok chain_snapshot "
@@ -669,6 +710,21 @@ class LiveProvider(_GateInputsMixin):
         later = [p for p in plans if p.session_date > d]
         return later[0] if later else None
 
+    def _no_window_reason(self, d: dt.date, dts: dt.datetime) -> str:
+        from .select import _parse_ts
+        w = self.live.window
+        lo, hi = (dts - w).astimezone(IST), (dts + w).astimezone(IST)
+        with self.engine.connect() as c:
+            stamps = [_parse_ts(r[0]) for r in c.execute(text(
+                "SELECT ts_ist FROM chain_snapshot WHERE symbol = :s AND status = 'ok' AND substr(ts_ist, 1, 10) = :d"),
+                {"s": self.symbol, "d": d.isoformat()})]
+        stamps = sorted(t for t in stamps if t is not None)
+        near = min(stamps, key=lambda t: abs((t - dts).total_seconds())) if stamps else None
+        return (f"no ok chain_snapshot for {self.symbol} inside the decision window {lo:%H:%M}–{hi:%H:%M} IST "
+                f"(decision {dts:%H:%M} ± {int(w.total_seconds() // 60)} min) on {d}; "
+                + (f"{len(stamps)} ok snapshot(s) that day, nearest at {near:%H:%M:%S} IST (outside the window: "
+                   f"a late or missed decision capture, not used)" if near else "no ok snapshot that day"))
+
     def prepare(self, plan: SessionPlan) -> Prepared:
         from backend.forecast import bars as BARS
         from backend.quant.contracts import spec_for
@@ -679,6 +735,22 @@ class LiveProvider(_GateInputsMixin):
         if not plan.data_present:
             return Prepared(d, dts, _missing_inputs(d, dts, self.data_tier, plan.missing_reason))
         chain = self.live.load(d, dts, template=self.T)
+        if not chain.chains:
+            # The session has ok snapshots, but none inside the adapter's
+            # decision window (e.g. the job ran late): a DATA problem, not a
+            # DTE verdict on an empty listing.  The real exchange listing is
+            # kept when there is one, so the dte gate evaluates normally and
+            # the data_quality gate rejects ("no session data: no ok
+            # chain_snapshot ... inside the decision window"); only when there
+            # is no listing at all (same-day run, no bhavcopy yet, no captured
+            # expiries) is listed_expiries None, which the dte gate reports as
+            # REJECTED_DATA_QUALITY with the same reason.  Any session with at
+            # least one snapshot in the window is untouched by this branch.
+            why = self._no_window_reason(d, dts)
+            inp = EvaluationInputs(session_date=d, decision_ts_ist=dts, open_positions_this_variant=0,
+                                   data_tier=self.data_tier, listed_expiries=chain.listed_expiries or None,
+                                   missing_data_reason=why)
+            return Prepared(d, dts, inp, chain=chain, notes={"selector": "no decision-window snapshot"})
         ch = select_expiry(d, chain.listed_expiries, self.T.dte)
         ec = chain.chains.get(ch.expiry) if ch.expiry else None
         sessions = self._session_list(d + dt.timedelta(days=60))

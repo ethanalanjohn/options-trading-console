@@ -1133,10 +1133,15 @@ def _expiry_day_snapshot(symbol: str) -> None:
     """Extra snapshots on expiry day — only fires if today is actually one.
     Refreshes every tracked expiry, not only the weekly target, so the
     monthly is also current on expiry afternoons.  (Today's own expiring
-    contract is fetched only when an open position holds it, as before.)"""
-    today = _now_ist().date()
-    if _is_expiry_day(symbol, today):
-        _tick_snapshot(symbol)
+    contract is fetched only when an open position holds it, as before.)
+    Never raises: is_expiry_tuesday() reads the contract spec and raises
+    ContractSpecError when config does not state the expiry weekday."""
+    try:
+        today = _now_ist().date()
+        if _is_expiry_day(symbol, today):
+            _tick_snapshot(symbol)
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("expiry-day snapshot failed: %s", exc)
 
 
 # Backwards-compatible name
@@ -1149,7 +1154,10 @@ def _eod_job() -> None:
         refresh_all_chains()
     except Exception as exc:
         log.error("EOD chain refresh failed: %s", exc)
-    refresh_daily_ohlc()
+    try:
+        refresh_daily_ohlc()
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("EOD OHLC refresh failed: %s", exc)
 
 
 def _history_target_date(now: dt.datetime, eod_time: str) -> dt.date:

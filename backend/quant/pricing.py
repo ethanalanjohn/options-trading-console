@@ -156,10 +156,16 @@ def _as_ist_datetime(as_of: Union[dt.datetime, dt.date, str]) -> dt.datetime:
     """Normalise an as-of value to a naive IST datetime.
 
     A bare date means the close of that day (15:30 IST), matching how the
-    integer-day clocks were read before intraday fractions existed.
+    integer-day clocks were read before intraday fractions existed.  That
+    holds for a bare ISO date STRING too ("2026-11-12"): fromisoformat would
+    otherwise read it as 00:00, i.e. a full session (1/252 yr) longer than the
+    same date passed as a dt.date (review 2026-11-12).
     """
     if isinstance(as_of, str):
-        as_of = dt.datetime.fromisoformat(as_of)
+        s = as_of.strip()
+        if len(s) == 10:
+            return dt.datetime.combine(dt.date.fromisoformat(s), EXPIRY_CLOSE_IST)
+        as_of = dt.datetime.fromisoformat(s)
     if isinstance(as_of, dt.datetime):
         if as_of.tzinfo is not None:
             import pytz
@@ -345,15 +351,26 @@ def price(inputs: PricingInputs) -> PricingResult:
                        float(inputs.r), float(inputs.sigma))
     dpy = inputs.days_per_year
     is_call = inputs.is_call
+    if not all(math.isfinite(x) for x in (F, K, T, r, sig)):
+        # NaN used to slip past the `<= 0` checks and come back as a NaN price.
+        raise ValueError(f"non-finite pricing input (F={F}, K={K}, T={T}, r={r}, sigma={sig})")
     if F <= 0 or K <= 0:
         raise ValueError(f"F and K must be positive (F={F}, K={K})")
     if T <= 0 or sig <= 0:
-        # Expired (or a degenerate vol): intrinsic, no optionality.
+        # Expired: intrinsic, no optionality.  Degenerate vol with T > 0: the
+        # σ → 0 limit of Black-76, i.e. the DISCOUNTED intrinsic e^{-rT}·max(±(F−K), 0)
+        # with delta ±e^{-rT}, theta r·P per year and rho −T·P (review
+        # 2026-11-12: this branch used to return the undiscounted intrinsic).
+        Tpos = max(T, 0.0)
+        df = math.exp(-r * Tpos)
         intr = _intrinsic(F, K, is_call)
-        d = (1.0 if F > K else 0.0) if is_call else (-1.0 if F < K else 0.0)
-        return PricingResult(price=intr, delta=d, gamma=0.0, vega_per_volpt=0.0,
-                             theta_per_day=0.0, rho=0.0, d1=math.inf if F > K else -math.inf,
-                             d2=math.inf if F > K else -math.inf, theta_per_year=0.0,
+        px = df * intr
+        d = (df if F > K else 0.0) if is_call else (-df if F < K else 0.0)
+        th_yr = r * px if Tpos > 0 else 0.0
+        return PricingResult(price=px, delta=d, gamma=0.0, vega_per_volpt=0.0,
+                             theta_per_day=th_yr / dpy, rho=-Tpos * px,
+                             d1=math.inf if F > K else -math.inf,
+                             d2=math.inf if F > K else -math.inf, theta_per_year=th_yr,
                              vega_per_vol=0.0, t_convention=inputs.t_convention, days_per_year=dpy)
     ot = "CE" if is_call else "PE"
     d1, d2 = _kernel._d1d2(F, K, T, sig)
@@ -399,26 +416,48 @@ def price_many(
     """Vectorised over strikes (one opt_type, one T).  Returns arrays keyed
     price/delta/gamma/vega/theta/rho/d1/d2 in the module units."""
     r = resolve_rate(r)
+    F = float(F)
+    T = float(T)
+    if not (math.isfinite(F) and F > 0):
+        raise ValueError(f"F must be positive and finite (F={F})")
     K = np.asarray(strikes, dtype=float)
     sig = np.broadcast_to(np.asarray(sigmas, dtype=float), K.shape)
     dpy = DAYS_PER_YEAR[t_convention]
+    is_call = opt_type.upper().startswith("C")
     if T <= 0:
-        is_call = opt_type.upper().startswith("C")
         intr = np.maximum(F - K, 0.0) if is_call else np.maximum(K - F, 0.0)
         z = np.zeros_like(K)
         d = ((F > K).astype(float)) if is_call else (-(F < K).astype(float))
+        inf = np.where(F > K, np.inf, -np.inf)       # same limits as price()
         return {"price": intr, "delta": d, "gamma": z, "vega": z, "theta": z, "rho": z,
-                "d1": z, "d2": z}
-    d1, d2 = _kernel._d1d2(F, K, T, sig)
-    ot = "CE" if opt_type.upper().startswith("C") else "PE"
+                "d1": inf, "d2": inf.copy()}
+    # Elements with σ ≤ 0 (or non-finite) get the σ → 0 limit that price()
+    # returns instead of NaN/inf from the kernel's division by σ√T.
+    bad = ~(np.isfinite(sig) & (sig > 0))
+    sig_safe = np.where(bad, 1.0, sig)
+    d1, d2 = _kernel._d1d2(F, K, T, sig_safe)
+    ot = "CE" if is_call else "PE"
     out = {
-        "price": np.asarray(_kernel.price(F, K, T, r, sig, ot), dtype=float),
-        "delta": np.asarray(_kernel.delta(F, K, T, r, sig, ot), dtype=float),
-        "gamma": np.asarray(_kernel.gamma(F, K, T, r, sig), dtype=float),
-        "vega":  np.asarray(_kernel.vega(F, K, T, r, sig), dtype=float) * VOL_POINT,
-        "theta": np.asarray(_kernel.theta(F, K, T, r, sig, ot), dtype=float) / dpy,
+        "price": np.asarray(_kernel.price(F, K, T, r, sig_safe, ot), dtype=float),
+        "delta": np.asarray(_kernel.delta(F, K, T, r, sig_safe, ot), dtype=float),
+        "gamma": np.asarray(_kernel.gamma(F, K, T, r, sig_safe), dtype=float),
+        "vega":  np.asarray(_kernel.vega(F, K, T, r, sig_safe), dtype=float) * VOL_POINT,
+        "theta": np.asarray(_kernel.theta(F, K, T, r, sig_safe, ot), dtype=float) / dpy,
         "d1": np.asarray(d1, dtype=float), "d2": np.asarray(d2, dtype=float),
     }
+    if bad.any():
+        df = math.exp(-r * T)
+        intr = np.maximum(F - K, 0.0) if is_call else np.maximum(K - F, 0.0)
+        lim_px = df * intr
+        lim_d = (df * (F > K)) if is_call else (-df * (F < K))
+        inf = np.where(F > K, np.inf, -np.inf)
+        out["price"] = np.where(bad, lim_px, out["price"])
+        out["delta"] = np.where(bad, lim_d, out["delta"])
+        out["gamma"] = np.where(bad, 0.0, out["gamma"])
+        out["vega"] = np.where(bad, 0.0, out["vega"])
+        out["theta"] = np.where(bad, r * lim_px / dpy, out["theta"])
+        out["d1"] = np.where(bad, inf, out["d1"])
+        out["d2"] = np.where(bad, inf, out["d2"])
     out["rho"] = -T * out["price"]
     return out
 
@@ -585,7 +624,7 @@ def price_legs(
     for leg in legs:
         K, ot, sign, qty = _leg_fields(leg)
         sig = _sigma_for(sigma, K, ot)
-        if sig is None or sig <= 0:
+        if sig is None or not math.isfinite(float(sig)) or sig <= 0:
             all_ok = False
             out.append(LegPricing(K, ot, "buy" if sign > 0 else "sell", qty, None,
                                   None, None, None, None, None, None, missing=True))
@@ -700,14 +739,24 @@ def validate_greeks_fd(
     function and compare with the analytic value.
 
     Bumps default to scale-aware steps: F by 1 % of the one-σ move F·σ√T
-    (gamma 5 %), σ by 1e-4, T by 0.1 % of T, r by 1e-4.  Returns
+    (gamma 5 %), σ by min(1e-4, σ/2), T by 0.1 % of T, r by 1e-4.  Returns
       {greek: {analytic, fd, abs_err, rel_err}}  plus  {"max": {abs_err, rel_err}}.
     `rel_err` is abs_err / max(|analytic|, 1e-12).
+
+    A Greek whose bump step is zero has no central difference and is left
+    out of the report (and of "max") rather than dividing by zero: vega when
+    σ ≤ 0 (the price is not differentiable in σ at the σ→0 limit), theta when
+    T ≤ 0 (expired / at settlement).
     """
     F, K, T, r, sig = inputs.F, inputs.K, inputs.T_years, inputs.r, inputs.sigma
     ot, conv = inputs.opt_type, inputs.t_convention
-    width = max(F * sig * math.sqrt(max(T, 1e-12)), 1e-6)
-    h = {"F": 0.01 * width, "F2": 0.05 * width, "sigma": 1e-4, "T": 1e-3 * T, "r": 1e-4}
+    # floor relative to F: at σ√T → 0 an absolute 1e-6 step drowns the
+    # gamma difference in round-off (only degenerate inputs reach the floor)
+    width = max(F * sig * math.sqrt(max(T, 1e-12)), F * 1e-6)
+    # σ − h must stay > 0 or the lower bump prices on the σ ≤ 0 branch
+    # (intrinsic) and the vega FD is garbage; cap the step at σ/2.
+    h = {"F": 0.01 * width, "F2": 0.05 * width, "sigma": min(1e-4, 0.5 * sig),
+         "T": 1e-3 * T, "r": 1e-4}
     if bump:
         h.update(bump)
 
@@ -715,14 +764,16 @@ def validate_greeks_fd(
         return price(PricingInputs(F_, K, T_, r_, s_, ot, conv)).price
 
     res = price(inputs)
-    fd = {
+    fd: dict[str, float] = {
         "delta": (P(F_=F + h["F"]) - P(F_=F - h["F"])) / (2 * h["F"]),
         "gamma": (P(F_=F + h["F2"]) - 2 * P() + P(F_=F - h["F2"])) / (h["F2"] ** 2),
-        "vega_per_volpt": (P(s_=sig + h["sigma"]) - P(s_=sig - h["sigma"])) / (2 * h["sigma"]) * VOL_POINT,
-        # theta is ∂P/∂t = −∂P/∂T, per one day of the clock
-        "theta_per_day": -(P(T_=T + h["T"]) - P(T_=T - h["T"])) / (2 * h["T"]) / res.days_per_year,
-        "rho": (P(r_=r + h["r"]) - P(r_=r - h["r"])) / (2 * h["r"]),
     }
+    if h["sigma"] > 0:
+        fd["vega_per_volpt"] = (P(s_=sig + h["sigma"]) - P(s_=sig - h["sigma"])) / (2 * h["sigma"]) * VOL_POINT
+    if h["T"] > 0:
+        # theta is ∂P/∂t = −∂P/∂T, per one day of the clock
+        fd["theta_per_day"] = -(P(T_=T + h["T"]) - P(T_=T - h["T"])) / (2 * h["T"]) / res.days_per_year
+    fd["rho"] = (P(r_=r + h["r"]) - P(r_=r - h["r"])) / (2 * h["r"])
     out: dict[str, dict[str, float]] = {}
     max_abs = max_rel = 0.0
     for g, fd_val in fd.items():

@@ -228,6 +228,17 @@ def spec_for(symbol: Optional[str] = None, as_of: AsOf = None, cfg: Any = None) 
     Raises ContractSpecError when the symbol has no [contracts] section.
     Fields no record covers are None; use `spec.require(field)` or the
     `*_for()` helpers below to refuse clearly.
+
+    Dating rule for a symbol-level field value:
+      * if NO history record revises that field, the symbol-level value
+        applies to every date (e.g. NIFTY settlement_time, multiplier);
+      * if some record revises it, the symbol-level value is not used before
+        the first dated record: dates earlier than the earliest
+        effective_from see None and refuse.  From the first record on, the
+        latest record with effective_from <= as_of that sets the field wins,
+        and the symbol-level value fills in only until a record sets it.
+        (With the current config the earliest record, 2021-01-01, sets every
+        field any record revises, so that last case does not arise.)
     """
     cfg = _settings(cfg)
     symbol = (symbol or primary_symbol(cfg)).upper()
@@ -263,13 +274,25 @@ def spec_for(symbol: Optional[str] = None, as_of: AsOf = None, cfg: Any = None) 
             for f in LOT_TRANSITION_FIELDS:
                 if rec.get(f) is not None:
                     merged[f] = rec[f]
+    if history and not covered:
+        # Before the first dated record a symbol-level value is only known to
+        # hold where no record ever revises it.  A field some record changes
+        # (NIFTY expiry_weekday: symbol-level "tuesday", the 2021 record
+        # "thursday", the 2025-09-01 record "tuesday") has an unknown value
+        # before coverage starts, so it refuses instead of silently returning
+        # the CURRENT value for e.g. 2020 (review 2026-11-12).
+        for f in DATED_FIELDS:
+            if any(rec.get(f) is not None for rec in history):
+                merged[f] = None
     mixed = bool(merged.get("lot_size_mixed"))
     if mixed:
         # the date alone does not determine the lot (contract_lot_size() resolves it per expiry)
         merged["lot_size"] = None
-    # Symbol-level values are asserted for every date; a history record only
-    # overrides from its effective_from on.  So with lot_size written only in
-    # a record, an earlier as_of sees lot_size=None and the accessor refuses.
+    # Symbol-level values hold for every date only for fields no history
+    # record revises; a revised field is None before the earliest record
+    # (above) and is overridden by each record from its effective_from on.
+    # So with lot_size written only in records, an earlier as_of sees
+    # lot_size=None and the accessor refuses.
 
     lot = merged.get("lot_size")
     step = merged.get("strike_step")
@@ -443,21 +466,32 @@ def _require_step(step: Optional[float], what: str = "strike_step") -> float:
     return float(step)
 
 
+# Relative slack for float quotients that sit a hair below a half-way point
+# or a grid multiple (1.025 / 0.05 = 20.499999999999996 in binary floating point).
+_GRID_EPS = 1e-9
+
+
+def _snap_n(x: float, s: float) -> float:
+    """Clean product n·s: strips binary noise such as 3 × 0.05 = 0.15000000000000002."""
+    return float(round(x * s, 10))
+
+
 def round_to_strike(value: float, step: Optional[float]) -> float:
-    """Nearest multiple of `step` (half-way rounds away from zero, so
-    24025 → 24050 on a 50-point grid, never Python's banker's rounding)."""
+    """Nearest multiple of `step`, half-way rounding UP (towards +∞), so
+    24025 → 24050 on a 50-point grid, never Python's banker's rounding.
+    (Prices and strikes are positive, where up = away from zero.)"""
     s = _require_step(step)
-    return math.floor(float(value) / s + 0.5) * s
+    return _snap_n(math.floor(float(value) / s + 0.5 + _GRID_EPS), s)
 
 
 def floor_to_strike(value: float, step: Optional[float]) -> float:
     s = _require_step(step)
-    return math.floor(float(value) / s) * s
+    return _snap_n(math.floor(float(value) / s + _GRID_EPS), s)
 
 
 def ceil_to_strike(value: float, step: Optional[float]) -> float:
     s = _require_step(step)
-    return math.ceil(float(value) / s) * s
+    return _snap_n(math.ceil(float(value) / s - _GRID_EPS), s)
 
 
 def is_on_strike_grid(strike: float, step: Optional[float], tol: float = 1e-6) -> bool:
@@ -493,7 +527,7 @@ def listed_strike_step(strikes: Sequence[float]) -> Optional[float]:
 def round_to_tick(price: float, tick: Optional[float]) -> float:
     """Snap a premium to the contract's tick (refuses while tick_size is unset)."""
     t = _require_step(tick, "tick_size")
-    return math.floor(float(price) / t + 0.5) * t
+    return _snap_n(math.floor(float(price) / t + 0.5 + _GRID_EPS), t)
 
 
 __all__ = [

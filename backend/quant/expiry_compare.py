@@ -394,13 +394,18 @@ def compare_expiries(db, symbol: str, now: dt.datetime, cfg, *,
                                     "near_atm_iv": near["atm_iv"] if near else None,
                                     "iv_vs_near_vol_pts": None}
             continue
+        # r_ is a LATER expiry than `near`.  A later expiry above the near one
+        # is an upward-sloping curve = contango; below it = backwardation
+        # (near IV > far IV), the app-wide sign (features.ts_slope,
+        # definitions).  Review 2026-11-12: the two labels were swapped.
+        diff_vp = to_vol_points(r_["atm_iv"] - near["atm_iv"])
         r_["term_structure"] = {
             "near_expiry":  near["expiry"],
             "near_atm_iv":  near["atm_iv"],
-            "iv_vs_near_vol_pts": _r(to_vol_points(r_["atm_iv"] - near["atm_iv"]), 2),
-            "shape": ("flat" if r_ is near else
-                      "above near (backwardation)" if r_["atm_iv"] > near["atm_iv"]
-                      else "below near (contango)"),
+            "iv_vs_near_vol_pts": _r(diff_vp, 2),
+            "shape": ("flat" if (r_ is near or round(diff_vp, 2) == 0.0) else
+                      "above near (contango)" if diff_vp > 0
+                      else "below near (backwardation)"),
         }
 
     # ── global ranking over (expiry, structure) ───────────────────────────

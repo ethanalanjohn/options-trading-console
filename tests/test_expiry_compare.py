@@ -242,6 +242,8 @@ class TestRows:
             assert ts["iv_vs_near_vol_pts"] == pytest.approx(
                 (IV_BY_EXPIRY[r["expiry"]] - IV_BY_EXPIRY["2026-11-17"]) * 100, abs=0.01)
             assert ts["shape"].startswith("below near")
+            # later expiry below the near one = near IV > far IV = backwardation
+            assert ts["shape"] == "below near (backwardation)"
 
     def test_expected_move_is_the_model_straddle_at_the_rows_own_iv(self, api):
         from backend.quant.definitions import expected_move_model
