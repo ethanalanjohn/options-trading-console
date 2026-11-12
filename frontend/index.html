@@ -2837,7 +2837,12 @@ async function trLoadToday(){
       box.innerHTML = `<div class="empty">The ${escHtml(String(d.decision_time||'').slice(0,5)||'decision-time')} paper job (v1paper_eval, rule version ${trDash(d.paper_rule_version)}) has not stored a decision yet.</div>`; return;
     }
     // the active paper version first; earlier versions' last rows stay visible (stored, never rewritten)
-    const vs = d.variants.slice().sort((a,b)=>(b.paper_active?1:0)-(a.paper_active?1:0) || (b.version||0)-(a.version||0));
+    const all = d.variants.slice().sort((a,b)=>(b.paper_active?1:0)-(a.paper_active?1:0) || (b.version||0)-(a.version||0));
+    // earlier rule versions (e.g. the old 0.5 % sizing) are hidden unless asked for
+    const nOld = all.filter(v=>v.paper_active===false).length;
+    const active = all.filter(v=>v.paper_active!==false);
+    const vs = (window.TR_SHOW_OLD || !active.length) ? all : active;
+    const toggle = nOld ? `<a href="#" style="font-size:11px" onclick="window.TR_SHOW_OLD=!window.TR_SHOW_OLD;trLoadToday();return false">${window.TR_SHOW_OLD ? 'hide' : 'show'} ${nOld} row(s) from earlier rule versions</a>` : '';
     const rows = vs.map(v=>{
       const pos = v.open_position ? `open #${v.open_position.id} · ${trDash(v.open_position.expiry)} · ${trDash(v.open_position.lots)} lot(s)` : '—';
       const ver = `v${trDash(v.version)}${v.paper_active===false ? ' <span class="tr-st na">not on paper</span>' : ''}`;
@@ -2845,7 +2850,7 @@ async function trLoadToday(){
         <td>${trStatusPill(v.status)}</td><td>${trDash(v.first_failed_gate)}</td>
         <td class="tr-reason">${trDash(v.reason)}</td><td>${pos}</td></tr>`;
     }).join('');
-    box.innerHTML = `<div class="muted" style="font-size:11px;margin-bottom:6px">${escHtml(d.decision_rule||'')}</div>
+    box.innerHTML = `<div class="muted" style="font-size:11px;margin-bottom:6px">${escHtml(d.decision_rule||'')} ${toggle}</div>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>variant</th><th>v</th><th>session</th><th>decision ts</th><th>status</th><th>first failed gate</th><th>reason</th><th>shadow position</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }catch(e){ box.innerHTML = `<div class="alert warn">Could not load /api/paper/latest: ${escHtml(e.message)}</div>`; }
 }
