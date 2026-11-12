@@ -395,8 +395,9 @@ class TestEvents:
         assert all(t[("US_FOMC", y)] == "complete" for y in range(2021, 2027))
         assert all(t[("RBI_MPC", y)] == "complete" for y in range(2021, 2027))
         assert t[("IN_CPI", 2024)] == "complete" and t[("IN_ELECTION_RESULT", 2024)] == "partial"   # D2
-        assert t[("IN_ELECTION_RESULT", 2023)] == "missing"
-        assert t[("UNION_BUDGET", 2026)] == "partial"
+        # NO-EVENT-DUE documents (user decision (b), 2026-11-12): see test_d2_indian_events
+        assert t[("IN_ELECTION_RESULT", 2023)] == "partial"
+        assert t[("UNION_BUDGET", 2026)] == "complete" and t[("UNION_BUDGET", 2024)] == "partial"
 
     def test_complete_calendar_is_available_and_reports_hits(self):
         docs = [_doc("A", PUB, dt.date(2024, 1, 1), dt.date(2024, 12, 31)),

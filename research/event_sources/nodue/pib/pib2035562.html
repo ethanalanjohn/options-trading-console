@@ -1,0 +1,1027 @@
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+<head id="Head1"><title>
+	Press Release:Press Information Bureau
+</title><link href="css/style.css?v=1" rel="stylesheet" type="text/css" /><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><link rel="alternate stylesheet" href="css/change.css?v=1" media="screen" title="change" /><link rel="alternate stylesheet" href="css/green.css?v=1" media="screen" title="green" /><link rel="alternate stylesheet" href="css/yellow.css" media="screen" title="yellow" /><link rel="stylesheet" type="text/css" href="css/prtint.css" media="print" /><link rel="stylesheet" href="css/style3.1.css" type="text/css" />
+
+
+      <script src="js/jquery.min.js" type="text/javascript"></script>
+
+      <script type="text/javascript">
+            $(document).ready(function () {
+                  function getParameterByName(name) {
+                        var url = window.location.href;
+                        name = name.replace(/[\[\]]/g, '\\$&');
+                        var regex = new RegExp('[?&]' + name + '(=([^&#]*)|&|#|$)'),
+                              results = regex.exec(url);
+                        if (!results) return null;
+                        if (!results[2]) return '';
+                        return decodeURIComponent(results[2].replace(/\+/g, ' '));
+                  }
+                  // Get the IDs from the current page's URL
+                  let prid = parseInt(getParameterByName('PRID'), 10);
+
+                  if (!isNaN(prid) && prid > 0) {
+                        $.ajax({
+                              type: "POST",
+                              url: "AjaxMethod.aspx/UpdatePRHitCount",
+                              async: false,
+                              data: JSON.stringify({ 'PermId': prid }),
+                              contentType: "application/json; charset=utf-8",
+                              dataType: "json",
+                              success: function (response) {
+                                    console.log(response);
+                              },
+                              error: function (error) {
+                                    console.log("Error in AJAX request", error);
+                              }
+                        });
+                  } else {
+                        console.log("Invalid parameters:", prid);
+                  }
+
+            });
+      </script>
+      <style type="text/css">
+            .table-responsive {
+                  width: 100%;
+                  overflow-x: auto;
+            }
+
+            .banner {
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                  background-color: #000;
+                  color: #fff;
+                  padding: 20px;
+            }
+
+            full-width {
+                  width: 100%;
+            }
+
+            .logo-left, .logo-center, .countdown {
+                  display: flex;
+                  align-items: center;
+            }
+
+                  .logo-left img, .logo-center img {
+                        height: 70px;
+                  }
+
+            .countdown {
+                  text-align: center;
+                  background-color: var(--dbim-text, #150202);
+                  border-radius: 10px;
+                  padding: 10px;
+                  border: 2px solid grey;
+            }
+
+            .firstnumber {
+                  color: #000000;
+                  position: absolute;
+                  top: 50px;
+                  right: 90px;
+                  font-size: 30px;
+            }
+
+            .secondnumber {
+                  position: absolute;
+                  color: #000000;
+                  right: 45px;
+                  top: 50px;
+                  font-size: 30px;
+            }
+
+            .countdown .days {
+                  font-size: 35px;
+                  color: gold;
+            }
+
+            .countdown p {
+                  margin: 0;
+            }
+
+            .countdown .text {
+                  font-size: 16px;
+            }
+
+            a {
+                  word-break: break-all;
+            }
+
+            iframe, img {
+                  max-width: 100%;
+            }
+
+            @media(max-width:1199px) {
+                  .firstnumber {
+                        top: 40px;
+                        right: 72px;
+                        font-size: 30px;
+                  }
+
+                  .secondnumber {
+                        right: 35px;
+                        top: 40px;
+                        font-size: 30px;
+                  }
+            }
+
+            @media(max-width:990px) {
+                  .firstnumber {
+                        top: 25px;
+                        right: 54px;
+                        font-size: 30px;
+                  }
+
+                  .secondnumber {
+                        right: 25px;
+                        top: 25px;
+                        font-size: 30px;
+                  }
+            }
+
+            @media(max-width:768px) {
+                  .countdown, .days {
+                        font-size: 12px !important;
+                  }
+
+
+                  .firstnumber {
+                        top: 25%;
+                        right: 8%;
+                        font-size: 30px;
+                  }
+
+                  .secondnumber {
+                        right: 4.5%;
+                        top: 25%;
+                        font-size: 30px;
+                  }
+            }
+
+            @media(max-width:475px) {
+                  .countdown, .days {
+                        font-size: 10px !important;
+                        top: 20%;
+                  }
+
+                  .bannerimgdiv {
+                        padding: 0 !important;
+                  }
+
+                  .bannerimg {
+                        width: 108% !important;
+                  }
+            }
+      </style>
+      <script type="text/javascript">
+            $(function () {
+                  $("[id*=printPDF]").click(function () {
+                        $("[id*=hfGridHtml]").val($("#PdfDiv").html());
+                  });
+            });
+            $(function () {
+                  $("[id*=printPDFEvent]").click(function () {
+                        $("[id*=hfGridHtml]").val($("#PdfDiv").html());
+                  });
+            });
+      </script>
+
+      
+
+      <link id="pibConsentCss" href="/css/consent.css?v=8" rel="stylesheet" type="text/css" /><link id="pibFontsCss" href="/css/fonts-noto.css?v=6" rel="stylesheet" type="text/css" /><link id="pibDbimCss" href="/css/dbim.css?v=1120" rel="stylesheet" type="text/css" /><meta property="og:title" content="OUR EFFORTS IN POSITIONING INDIA AS A GLOBAL TOURIST DESTINATION WILL CREATE JOBS STIMULATE INVESTMENTS AND UNLOCK ECONOMIC OPPORTUNITIES FOR OTHER SECTORS: SMT. NIRMALA SITHARAMAN" /><meta property="og:url" content="www.pib.gov.in/Pressreleaseshare.aspx?PRID=2035562" /><meta property="og:description" content="Union Minister for Finance and Corporate Affairs, Smt. Nirmala Sitharaman while presenting the Union" /><meta property="og:image" content="https:/pib.gov.in/images/indian-emblem.png" />
+                                <script>!function(e){var n="https://s.go-mpulse.net/boomerang/";if("False"=="True")e.BOOMR_config=e.BOOMR_config||{},e.BOOMR_config.PageParams=e.BOOMR_config.PageParams||{},e.BOOMR_config.PageParams.pci=!0,n="https://s2.go-mpulse.net/boomerang/";if(window.BOOMR_API_key="C4E7H-KSCMC-422L4-W3EM5-U36MF",function(){function e(){if(!i){var e=document.createElement("script");e.id="boomr-scr-as",e.src=window.BOOMR.url,e.async=!0,o.parentNode.appendChild(e),i=!0}}function t(e){i=!0;var n,t,a,r,d=document,O=window;if(window.BOOMR.snippetMethod=e?"if":"i",t=function(e,n){var t=d.createElement("script");t.id=n||"boomr-if-as",t.src=window.BOOMR.url,BOOMR_lstart=(new Date).getTime(),e=e||d.body,e.appendChild(t)},!window.addEventListener&&window.attachEvent&&navigator.userAgent.match(/MSIE [67]\./))return window.BOOMR.snippetMethod="s",void t(o.parentNode,"boomr-async");a=document.createElement("IFRAME"),a.src="about:blank",a.title="",a.role="presentation",a.loading="eager",r=(a.frameElement||a).style,r.width=0,r.height=0,r.border=0,r.display="none",o.parentNode.appendChild(a);try{O=a.contentWindow,d=O.document.open()}catch(_){n=document.domain,a.src="javascript:var d=document.open();d.domain='"+n+"';void(0);",O=a.contentWindow,d=O.document.open()}if(n)d._boomrl=function(){this.domain=n,t()},d.write("<bo"+"dy onload='document._boomrl();'>");else if(O._boomrl=function(){t()},O.addEventListener)O.addEventListener("load",O._boomrl,!1);else if(O.attachEvent)O.attachEvent("onload",O._boomrl);d.close()}function a(e){window.BOOMR_onload=e&&e.timeStamp||(new Date).getTime()}if(!window.BOOMR||!window.BOOMR.version&&!window.BOOMR.snippetExecuted){window.BOOMR=window.BOOMR||{},window.BOOMR.snippetStart=(new Date).getTime(),window.BOOMR.snippetExecuted=!0,window.BOOMR.snippetVersion=12,window.BOOMR.url=n+"C4E7H-KSCMC-422L4-W3EM5-U36MF";var o=document.currentScript||document.getElementsByTagName("script")[0],i=!1,r=document.createElement("link");if(r.relList&&"function"==typeof r.relList.supports&&r.relList.supports("preload")&&"as"in r)window.BOOMR.snippetMethod="p",r.href=window.BOOMR.url,r.rel="preload",r.as="script",r.addEventListener("load",e),r.addEventListener("error",function(){t(!0)}),setTimeout(function(){if(!i)t(!0)},3e3),BOOMR_lstart=(new Date).getTime(),o.parentNode.appendChild(r);else t(!1);if(window.addEventListener)window.addEventListener("load",a,!1);else if(window.attachEvent)window.attachEvent("onload",a)}}(),"".length>0)if(e&&"performance"in e&&e.performance&&"function"==typeof e.performance.setResourceTimingBufferSize)e.performance.setResourceTimingBufferSize();!function(){if(BOOMR=e.BOOMR||{},BOOMR.plugins=BOOMR.plugins||{},!BOOMR.plugins.AK){var n=""=="true"?1:0,t="",a="fia4wcaxmkiaakqce3yeaaaadjvpliwu-f-10ff56bb0-clienttons-s.akamaihd.net",o="false"=="true"?2:1,i={"ak.v":"41","ak.cp":"1825201","ak.ai":parseInt("1215205",10),"ak.ol":"0","ak.cr":16,"ak.ipv":6,"ak.proto":"h2","ak.rid":"7f8b9e98","ak.r":53878,"ak.a2":n,"ak.m":"dscb","ak.n":"ff","ak.cport":52492,"ak.gh":"23.194.200.217","ak.quicv":"","ak.tlsv":"tls1.3","ak.0rtt":"","ak.0rtt.ed":"","ak.csrc":"-","ak.acc":"","ak.t":"1794482900","ak.ak":"hOBiQwZUYzCg5VSAfCLimQ==N4XQEvNJPfOMgP7qGE/7eP20z6XhnVS+wvqh3DIRncbClzUSIvcWsg4xRR4quwkwxmVAYCS6XEJwDpV0/K6YynJR/9lL+KxySyaeBIZy5sEiVP7RnLtyWYsUVSksNyEjm8sB1BINSzg6Mru684zBOWc+1TE7uGIAcx+7+1F7c0vEfd+W/KVWetbTEvZpmT4RPKEhUohN5k4htNJd2QeCJlT5QzT4R608cEdsOp4DHFMh1soFrKF4GaHaSeCp1Y80KQ7jVQQxXclXpZy6Hd1GrBq5tzmwP6l6jWjR+Ln5eMZgK1QaA8A3QTy+mAor4rk5m7wEKGuOvnPnx7HmX6fvR3o8hZYfMJbpJrrvEqsB6VQjjKgPkrvYIOzkpJD/lz1oULNkoj+zVVk4liCaEX/HeV9L7OR85FBf021/DYdutzI=","ak.pv":"9","ak.dpoabenc":"","ak.tf":o};if(""!==t)i["ak.ruds"]=t;var r={i:!1,av:function(n){var t="http.initiator";if(n&&(!n[t]||"spa_hard"===n[t]))i["ak.feo"]=void 0!==e.aFeoApplied?1:0,BOOMR.addVar(i)},rv:function(){var e=["ak.cport","ak.cr","ak.csrc","ak.gh","ak.ipv","ak.m","ak.n","ak.ol","ak.proto","ak.quicv","ak.tlsv","ak.0rtt","ak.0rtt.ed","ak.r","ak.acc","ak.t","ak.tf"];BOOMR.removeVar(e)}};BOOMR.plugins.AK={akVars:i,akDNSPreFetchDomain:a,init:function(){if(!r.i){var e=BOOMR.subscribe;e("before_beacon",r.av,null,null),e("onbeacon",r.rv,null,null),r.i=!0}return this},is_complete:function(){return!0}}}}()}(window);</script></head>
+<body>
+    
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"
+     style="position:absolute;width:0;height:0;overflow:hidden" id="dbim-icon-sprite">
+    <defs>
+        <symbol id="icon-angle-double-left" viewBox="0 0 24 24"><path d="M11.6 4.6 4.2 12l7.4 7.4 2.2-2.2L8.6 12l5.2-5.2z"/><path d="M19 4.6 11.6 12 19 19.4l2.2-2.2L16 12l5.2-5.2z"/></symbol>
+        <symbol id="icon-angle-double-right" viewBox="0 0 24 24"><path d="M12.4 4.6 10.2 6.8 15.4 12l-5.2 5.2 2.2 2.2L19.8 12z"/><path d="M5 4.6 2.8 6.8 8 12l-5.2 5.2L5 19.4 12.4 12z"/></symbol>
+        <symbol id="icon-arrow-left" viewBox="0 0 24 24"><path d="M20.8 10.6H9.6v2.8h11.2z"/><path d="M10.8 5.6 3.2 12l7.6 6.4z"/></symbol>
+        <symbol id="icon-arrow-right" viewBox="0 0 24 24"><path d="M3.2 10.6h11.2v2.8H3.2z"/><path d="M13.2 5.6 20.8 12l-7.6 6.4z"/></symbol>
+        <symbol id="icon-blogger" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M6.4 2.4h11.2a4 4 0 0 1 4 4v11.2a4 4 0 0 1-4 4H6.4a4 4 0 0 1-4-4V6.4a4 4 0 0 1 4-4zm2.8 5.2a2 2 0 0 0 0 4h2.4a2 2 0 0 0 0-4zm0 5.6a2 2 0 0 0 0 4h5.6a2 2 0 0 0 0-4z"/></symbol>
+        <symbol id="icon-calendar" viewBox="0 0 24 24"><path d="M7.6 2.4H10v2.4H7.6z"/><path d="M14 2.4h2.4v2.4H14z"/><path fill-rule="evenodd" d="M4 4.8h16a1.6 1.6 0 0 1 1.6 1.6v13.2a1.6 1.6 0 0 1-1.6 1.6H4a1.6 1.6 0 0 1-1.6-1.6V6.4A1.6 1.6 0 0 1 4 4.8zm.4 5.6v8.4h15.2v-8.4z"/><path d="M6.4 12.4h3.2v3.2H6.4z"/></symbol>
+        <symbol id="icon-chevron-left" viewBox="0 0 24 24"><path d="M15.4 4.6 8 12l7.4 7.4 2.2-2.2L12.4 12l5.2-5.2z"/></symbol>
+        <symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="M8.6 4.6 6.4 6.8 11.6 12l-5.2 5.2 2.2 2.2L16 12z"/></symbol>
+        <symbol id="icon-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></symbol>
+        <symbol id="icon-download" viewBox="0 0 24 24"><path d="M10.8 3h2.4v7.6h3.4L12 16.6l-4.6-6h3.4z"/><path d="M4 17.2h2.4v2.4h11.2v-2.4H20v3.2a1.4 1.4 0 0 1-1.4 1.4H5.4A1.4 1.4 0 0 1 4 20.4z"/></symbol>
+        <symbol id="icon-facebook" viewBox="0 0 24 24"><path d="M13.6 21.6v-8.4h2.8l.42-3.3h-3.22V7.8c0-.95.27-1.6 1.64-1.6h1.74V3.26a23 23 0 0 0-2.54-.13c-2.5 0-4.22 1.53-4.22 4.34v2.43H7.4v3.3h2.82v8.4z"/></symbol>
+        <symbol id="icon-fact-check" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4 3.6 5.6v6.2c0 4.6 3.4 8.6 8.4 9.8 5-1.2 8.4-5.2 8.4-9.8V5.6zm-1 13.2-3.6-3.6 1.7-1.7 1.9 1.9 4.5-4.5 1.7 1.7z"/></symbol>
+        <symbol id="icon-hashtag" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M8.8 3h2.4l-1 6h3.2l1-6h2.4l-1 6h3.4v2.4h-3.8l-.6 3.2h3.6V17h-4l-1 5h-2.4l1-5h-3.2l-1 5H5.4l1-5H3V14.6h3.8l.6-3.2H3.8V9h4zm.6 8.4-.6 3.2h3.2l.6-3.2z"/></symbol>
+        <symbol id="icon-home" viewBox="0 0 24 24"><path d="M12 3.4 2.8 11.6h2.4v8.4a1 1 0 0 0 1 1h3.3v-5.4h5v5.4h3.3a1 1 0 0 0 1-1v-8.4h2.4z"/></symbol>
+        <symbol id="icon-instagram" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M7.6 2.4h8.8a5.2 5.2 0 0 1 5.2 5.2v8.8a5.2 5.2 0 0 1-5.2 5.2H7.6a5.2 5.2 0 0 1-5.2-5.2V7.6a5.2 5.2 0 0 1 5.2-5.2zm0 2.4a2.8 2.8 0 0 0-2.8 2.8v8.8a2.8 2.8 0 0 0 2.8 2.8h8.8a2.8 2.8 0 0 0 2.8-2.8V7.6a2.8 2.8 0 0 0-2.8-2.8z"/><path fill-rule="evenodd" d="M12 6.8a5.2 5.2 0 1 0 0 10.4 5.2 5.2 0 0 0 0-10.4zm0 2.4a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6z"/><circle cx="17.3" cy="6.7" r="1.3"/></symbol>
+        <symbol id="icon-linkedin" viewBox="0 0 24 24"><path d="M4.8 8.8h3.6v12H4.8z"/><circle cx="6.6" cy="5.4" r="2.1"/><path d="M10.8 8.8h3.45v1.65h.05c.48-.9 1.65-1.85 3.4-1.85 3.63 0 4.3 2.35 4.3 5.4v6.6h-3.6v-5.85c0-1.4-.03-3.2-1.95-3.2-1.95 0-2.25 1.52-2.25 3.1v5.95h-3.6z"/></symbol>
+        <symbol id="icon-mail" viewBox="0 0 24 24"><path d="M2.4 7.6v9.2a1.6 1.6 0 0 0 1.6 1.6h16a1.6 1.6 0 0 0 1.6-1.6V7.6L12 14z"/><path d="M21.2 5.4H2.8L12 11.8z"/></symbol>
+        <symbol id="icon-mail-open" viewBox="0 0 24 24"><path d="M2.4 9.8h19.2v9.6A1.6 1.6 0 0 1 20 21H4a1.6 1.6 0 0 1-1.6-1.6z"/><path d="M12 2.6 21.6 9.2h-3.8L12 5.3 6.2 9.2H2.4z"/><path d="m3.9 11.2 8.1 5.4 8.1-5.4 1.5 1.3-9.6 6.4-9.6-6.4z"/></symbol>
+        <symbol id="icon-map-marker" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4a7 7 0 0 0-7 7c0 5.2 7 12.2 7 12.2s7-7 7-12.2a7 7 0 0 0-7-7zm0 9.6a2.6 2.6 0 1 1 0-5.2 2.6 2.6 0 0 1 0 5.2z"/></symbol>
+        <symbol id="icon-newspaper" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2.8 4.4h14.8v15.2H2.8zm2 2v11.2h10.8V6.4z"/><path d="M6 7.6h8.4v1.6H6z"/><path d="M6 10.8h8.4v1.6H6z"/><path d="M6 14h5.2v1.6H6z"/><path d="M18.4 8.4h2.8v9.6a1.4 1.4 0 0 1-2.8 0z"/></symbol>
+        <symbol id="icon-pause" viewBox="0 0 24 24"><rect x="7.4" y="4" width="3.6" height="16" rx="0.9"/><rect x="13" y="4" width="3.6" height="16" rx="0.9"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="M8 4.5v15l12-7.5z"/></symbol>
+        <symbol id="icon-picture" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2.4 5.2h19.2v13.6H2.4zm2 2v9.6h15.2V7.2z"/><path d="M5.6 16.4 10 11l2.6 3 2-2.2 4 4.6z"/><circle cx="8" cy="10.4" r="1.5"/></symbol>
+        <symbol id="icon-press-conference" viewBox="0 0 24 24"><circle cx="12" cy="5.2" r="2.6"/><path d="M7.6 12.2a4.4 4.4 0 0 1 8.8 0z"/><circle cx="4.9" cy="9.6" r="2.2"/><path d="M1.8 15.2a3.1 3.1 0 0 1 6.2 0z"/><circle cx="19.1" cy="9.6" r="2.2"/><path d="M16 15.2a3.1 3.1 0 0 1 6.2 0z"/><path d="M6.6 13.6h10.8l2.2 7.8H4.4z"/></symbol>
+        <symbol id="icon-print" viewBox="0 0 24 24"><path d="M6.4 2.8h11.2v4.4H6.4z"/><path d="M4 8.4h16a1.6 1.6 0 0 1 1.6 1.6v5.6a1.6 1.6 0 0 1-1.6 1.6h-1.6v-2.8H6v2.8H4a1.6 1.6 0 0 1-1.6-1.6V10A1.6 1.6 0 0 1 4 8.4z"/><path d="M7.2 15.6h9.6v5.6H7.2z"/></symbol>
+        <symbol id="icon-rss" viewBox="0 0 24 24"><circle cx="4.8" cy="19.2" r="2.4"/><path d="M2.4 11.2v3.2a6.4 6.4 0 0 1 6.4 6.4H12A9.6 9.6 0 0 0 2.4 11.2z"/><path d="M2.4 4.8V8A13.6 13.6 0 0 1 16 21.6h3.2A16.8 16.8 0 0 0 2.4 4.8z"/></symbol>
+        <symbol id="icon-search-plus" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10 2.8a7.2 7.2 0 1 0 0 14.4 7.2 7.2 0 0 0 0-14.4zm0 2.4a4.8 4.8 0 1 1 0 9.6 4.8 4.8 0 0 1 0-9.6z"/><path d="M15.3 14.6 21.2 20.5l-1.5 1.5-5.9-5.9z"/><path d="M9.2 6.8h1.6v2.4h2.4v1.6h-2.4v2.4H9.2v-2.4H6.8V9.2h2.4z"/></symbol>
+        <symbol id="icon-share" viewBox="0 0 24 24"><circle cx="18" cy="5.6" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="18.4" r="3"/><path d="M8.3 10.9 15.7 7.2l.9 1.8-7.4 3.7z"/><path d="M9.2 13.1 16.6 16.8l-.9 1.8-7.4-3.7z"/></symbol>
+        <symbol id="icon-twitter" viewBox="0 0 24 24"><path d="M4.2 3h4.3l11.3 18h-4.3z"/><path d="M19.3 3h-2.6L4.2 21h2.6z"/></symbol>
+        <symbol id="icon-university" viewBox="0 0 24 24"><path d="M12 2.4 21.6 7.2v1.6H2.4V7.2z"/><path d="M4.8 10.4h2.4v8H4.8z"/><path d="M9.2 10.4h2.4v8H9.2z"/><path d="M13.4 10.4h2.4v8h-2.4z"/><path d="M17.6 10.4H20v8h-2.4z"/><path d="M3.2 19.8h17.6v1.8H3.2z"/></symbol>
+        <symbol id="icon-volume-up" viewBox="0 0 24 24"><path d="M3.2 9.2h3.3l5-4.2v14l-5-4.2H3.2z"/><path d="M14.6 8.4a5 5 0 0 1 0 7.2l1.6 1.6a7.2 7.2 0 0 0 0-10.4z"/><path d="M17.4 5.6a8.8 8.8 0 0 1 0 12.8l1.5 1.5a10.9 10.9 0 0 0 0-15.8z"/></symbol>
+        <symbol id="icon-whatsapp" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4a9.5 9.5 0 0 0-8.1 14.5L2.4 21.6l4.8-1.4A9.5 9.5 0 1 0 12 2.4zm0 2.2a7.3 7.3 0 1 1-3.8 13.5l-.4-.2-2.6.7.7-2.5-.3-.4A7.3 7.3 0 0 1 12 4.6z"/><path d="M9.4 7.8c-.2-.5-.4-.5-.6-.5h-.5a1 1 0 0 0-.7.3c-.3.3-.9.9-.9 2.1s.9 2.4 1 2.6c.1.2 1.7 2.8 4.3 3.8 2.1.8 2.6.7 3 .6.5 0 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.5-.3-1.6-.8c-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6 6 0 0 1-1.8-1.1 6.6 6.6 0 0 1-1.2-1.6c-.1-.2 0-.4.1-.5l.4-.5.3-.5v-.5z"/></symbol>
+        <symbol id="icon-youtube" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M21.6 7.2a2.8 2.8 0 0 0-2-2C17.9 4.8 12 4.8 12 4.8s-5.9 0-7.6.4a2.8 2.8 0 0 0-2 2A29 29 0 0 0 2 12a29 29 0 0 0 .4 4.8 2.8 2.8 0 0 0 2 2c1.7.4 7.6.4 7.6.4s5.9 0 7.6-.4a2.8 2.8 0 0 0 2-2A29 29 0 0 0 22 12a29 29 0 0 0-.4-4.8zM10.2 15.1V8.9l5.1 3.1z"/></symbol>
+    </defs>
+</svg>
+
+      <form method="post" action="./PressReleaseIframePage.aspx?PRID=2035562&amp;reg=3&amp;lang=1" id="form1">
+<div class="aspNetHidden">
+<input type="hidden" name="sc_HiddenField" id="sc_HiddenField" value="" />
+<input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value="" />
+<input type="hidden" name="__EVENTARGUMENT" id="__EVENTARGUMENT" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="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" />
+</div>
+
+<script type="text/javascript">
+//<![CDATA[
+var theForm = document.forms['form1'];
+if (!theForm) {
+    theForm = document.form1;
+}
+function __doPostBack(eventTarget, eventArgument) {
+    if (!theForm.onsubmit || (theForm.onsubmit() != false)) {
+        theForm.__EVENTTARGET.value = eventTarget;
+        theForm.__EVENTARGUMENT.value = eventArgument;
+        theForm.submit();
+    }
+}
+//]]>
+</script>
+
+
+<script src="/WebResource.axd?d=pynGkmcFUV13He1Qd6_TZPQet1wIx1Q48y3xJY2k25Y7qxH5RrQ9qQcN-OiTC9guZtri9w2&amp;t=639191042600000000" type="text/javascript"></script>
+
+
+<script src="/ScriptResource.axd?d=x6wALODbMJK5e0eRC_p1LdIxBJXt0U_WW5GWfJqHAqo6frgCmGRfEywglicTersO2OKrFhK1gAIp0Wk2al2YrpdR3uWqH6f4nfjBsCyRUfTUUVmb0&amp;t=ffffffffecf8d3f2" type="text/javascript"></script>
+<script src="/ScriptResource.axd?d=P5lTttoqSeZXoYRLQMIScH645UK3RD852IErF2548Wz9Ssv0rLjB4fhVKnHcMpqkaMHpNAGOeWY02Lf4aBYN9-dVBme_SNK5KJwmFQNpMixYDZ7M0&amp;t=ffffffffecf8d3f2" type="text/javascript"></script>
+<script src="/PressReleaseIframePage.aspx?_TSM_HiddenField_=sc_HiddenField&amp;_TSM_CombinedScripts_=%3b%3bAjaxControlToolkit%2c+Version%3d3.5.7.123%2c+Culture%3dneutral%2c+PublicKeyToken%3d28f01b0e84b6d53e%3aen-US%3a5a4df314-b4a2-4da2-a207-9284f1b1e96c%3ade1feab2%3af2c8e708%3a8613aea7%3af9cec9bc%3a3202a5a2%3aab09e3fe%3a87104b7c%3a720a52bf%3a589eaa30%3aa67c2700%3abe6fb298" type="text/javascript"></script>
+<div class="aspNetHidden">
+
+	<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="8166A38A" />
+	<input type="hidden" name="__VIEWSTATEENCRYPTED" id="__VIEWSTATEENCRYPTED" value="" />
+	<input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="FK9TIo/l3ytc/v/1xq2MF6s3Uw8IwFv9LDmVYNi0m0zP63VblbVIEWB5zJljGqUIP19uVm3+PxIYSsvOFdOERnfiAvZ1aMwud6W17vLNUqC+FFK50gLJ0T5O/ZjUMVKdqrPiSqsk+HSwflRQowuM95k5pR+i3WEsfQd7sx/ImOQleWvgcCiXXDOmZzpf15WDNZQHZ3sBbHgSUzV5z76MGwLbHdUR2bV1nzb31dbNhQuaB19PwmIM1YZpYVg3y3AcwkPFQ21aqfXootAzmxNghlFpXoe+G5FM6e6DfF6BBdmqYDoe" />
+</div>
+                              
+            <div id="templateCss"></div>
+            <script type="text/javascript">
+//<![CDATA[
+Sys.WebForms.PageRequestManager._initialize('sc', 'form1', ['tupdate12','update12'], [], [], 90, '');
+//]]>
+</script>
+
+            <input type="hidden" name="hfGridHtml" id="hfGridHtml" />
+            <div class="container" style='margin-bottom: 50px;'>
+                  <div id="accessories">
+
+                        <input type="image" name="printPDF" id="printPDF" title="Download in PDF" src="images/downloadicon1.png" alt="pdf" />
+                        <div class="pull-right" style="display: flex">
+                              <div id="voll"></div>
+                              <div id="vollDT"></div>
+                              
+                              
+
+<span class="print-icons">
+<input type="image" name="Print1$print" id="Print1_print" aria-label="Print" src="images/printer_icon.png" alt="print page button" style="padding: 5px 10px 5px 10px;" />
+</span>
+                        </div>
+                  </div>
+                  <input type="hidden" name="hydpermid" id="hydpermid" value="2035562" />
+                  
+
+
+
+                  <div class="innner-page-main-about-us-content-right-part">
+
+                        <div id="MinistryName" class="MinistryNameSubhead text-center">
+                              Ministry of Finance
+                        </div>
+                        
+                        <div id="lg_g"><div class='log_oo'>  <img src='https://static.pib.gov.in/WriteReadData/specificdocs/photo/2021/aug/ph202183101.png' alt='azadi ka amrit mahotsav' /> </div></div>
+
+
+
+
+
+                        <div class="text-center event-heading-background">
+                              
+                              <h1 id="Titleh2">
+                                    OUR EFFORTS IN POSITIONING INDIA AS A GLOBAL TOURIST DESTINATION WILL CREATE JOBS STIMULATE INVESTMENTS AND UNLOCK ECONOMIC OPPORTUNITIES FOR OTHER SECTORS: SMT. NIRMALA SITHARAMAN
+                              </h1>
+                              <h3 id="Subtitleh3">
+                                    <span id="ltrSubtitle"><br/>COMPREHENSIVE DEVELOPMENT OF VISHNUPAD TEMPLE CORRIDOR AND MAHABODHI TEMPLE CORRIDOR TO BE SUPPORTED; TO BE TRANSFORMED INTO WORLD CLASS PILGRIM AND TOURIST DESTINATIONS</span>
+                              </h3>
+                        </div>
+
+                        <div id="PrDateTime" class="ReleaseDateSubHeaddateTime text-center pt20">
+                              Posted On:
+                23 JUL 2024 12:45PM by PIB Delhi
+                        </div>
+                        
+                        <div class='pt20'>
+                        </div>
+                        <input type="hidden" name="hydphotoUrl" id="hydphotoUrl" />
+                        
+                        <p style="margin-left:0cm; margin-right:0cm; text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">Union Minister for Finance and Corporate Affairs, Smt. Nirmala Sitharaman while presenting the Union Budget 2024-25 said, &ldquo;The people have given a unique opportunity to our Government to take the country on the path of strong development and all-round prosperity&rdquo;</span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:justify"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">Speaking on Tourism in the Budget speech, the Union Minister said, &ldquo;Tourism has always been a part of our civilization. Our efforts in positioning India as a global tourist destination will also create jobs, stimulate investments and unlock economic opportunities for other sectors&rdquo;.</span></span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:justify"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">Smt. Nirmala Sitharaman said that Vishnupad Temple at Gaya and Mahabodhi Temple at Bodh Gaya in Bihar are of immense spiritual significance. She announced, &ldquo;Comprehensive development of Vishnupad Temple Corridor and Mahabodhi Temple Corridor will be supported, modelled on the successful Kashi Vishwanath Temple Corridor, to transform them into world class pilgrim and tourist destinations&rdquo;.</span></span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:justify"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">In her budget speech the Union Minister said that Rajgir holds immense religious significance for Hindus, Buddhists and Jains and the 20th Tirthankara Munisuvrata temple in the Jain Temple complex is ancient. She also added that the Saptharishi or the 7 hotsprings form a warm water Brahmakund that is sacred. The Union Minister stated that a comprehensive development initiative for Rajgir will be undertaken.&nbsp; </span></span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:justify"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">She further added that the Union Government will support the development of Nalanda as a tourist centre besides reviving Nalanda University to its glorious stature.&nbsp;</span></span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:justify"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">The Union Minister stated that Odisha&rsquo;s scenic beauty, temples, monuments, craftsmanship, wildlife sanctuaries, natural landscapes and pristine beaches make it an ultimate tourism destination. &ldquo;Our Government will provide assistance for their development&rdquo;, she added. </span></span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:center"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px"><img src="https://static.pib.gov.in/WriteReadData/userfiles/image/image001NTPD.jpg" style="height:624px; width:624px" /></span></span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:justify">&nbsp;</p>
+
+<p style="text-align:center"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">***</span></span></p>
+
+<p style="text-align:justify"><strong><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">NB/SS/SK</span></span></strong></p>
+
+
+                        
+                        <div id="reel_pic">
+                        </div>
+
+
+
+                        
+                        <br />
+                        <span id="ReleaseId">(Release ID: 2035562)</span>
+                        <span id="lblViews">Visitor Counter : 2278</span>
+                        <div>
+                              
+                        </div>
+                        
+
+                        <span id="lblRefPhoto"></span>
+
+                        <div class="BackgroundRelease">
+                              
+                        </div>
+                        <div>
+                              
+                        </div>
+                        <div class="ReleaseLang">Read this release in: 
+                        
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035710' target="_blank">
+                                          Urdu </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035655' target="_blank">
+                                          Marathi </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035610' target="_blank">
+                                          हिन्दी </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035987' target="_blank">
+                                          Hindi_MP </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2036159' target="_blank">
+                                          Manipuri </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2036080' target="_blank">
+                                          Assamese </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035950' target="_blank">
+                                          Punjabi </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035822' target="_blank">
+                                          Gujarati </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035707' target="_blank">
+                                          Tamil </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035795' target="_blank">
+                                          Telugu </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035929' target="_blank">
+                                          Malayalam </a>
+                              
+                        </div>
+
+                        <div class="RelTag">
+                              <ul>
+                                    
+                              </ul>
+                        </div>
+                        <div class="clear">
+                        </div>
+                        <div id="RelLink" class="RelLink">
+                              <ul>
+                                    
+                                    
+                              </ul>
+                        </div>
+                        <center>
+                              
+                        </center>
+                  </div>
+
+                  <div id="update12">
+	
+                              
+                              <input type="hidden" name="Hidden" id="Hidden" />
+                              <div id="P_CategoryManagement" class="ModalWindow" style="border-width:0px;height:60%;width:60%;overflow:auto;display: none">
+		
+                                    <div>
+                                          <input type="image" name="btnClose" id="btnClose" src="images/close_flat_icon.png" />
+                                    </div>
+                                    <div id="description">
+                                    </div>
+                                    <div class="text-center">
+                                          <h2>
+                                                
+                                                <br>
+                                                
+                                          </h2>
+                                    </div>
+                                    <br />
+                                    <div class="clear">
+                                    </div>
+                                    
+                              
+	</div>
+                        
+</div>
+            </div>
+            
+            <div id="PdfDiv" style="display: none;">
+                  <table width="100%">
+                        <tr>
+                              <td style="font-weight: 200; text-align: center">
+                                    Ministry of Finance
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 200; text-align: center; font-size: 30px;">
+                                          OUR EFFORTS IN POSITIONING INDIA AS A GLOBAL TOURIST DESTINATION WILL CREATE JOBS STIMULATE INVESTMENTS AND UNLOCK ECONOMIC OPPORTUNITIES FOR OTHER SECTORS: SMT. NIRMALA SITHARAMAN
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 200; text-align: center; font-size: 30px;">
+                                          <div style='height:30px;width:100%;'></div>COMPREHENSIVE DEVELOPMENT OF VISHNUPAD TEMPLE CORRIDOR AND MAHABODHI TEMPLE CORRIDOR TO BE SUPPORTED; TO BE TRANSFORMED INTO WORLD CLASS PILGRIM AND TOURIST DESTINATIONS
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="text-align: center; font-size: 14px;">
+                                          Posted On:
+                        23 JUL 2024 12:45PM by PIB Delhi
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 200; text-align: left; font-size: 16px;">
+                                          <p style="margin-left:0cm; margin-right:0cm; text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">Union Minister for Finance and Corporate Affairs, Smt. Nirmala Sitharaman while presenting the Union Budget 2024-25 said, &ldquo;The people have given a unique opportunity to our Government to take the country on the path of strong development and all-round prosperity&rdquo;</span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:justify"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">Speaking on Tourism in the Budget speech, the Union Minister said, &ldquo;Tourism has always been a part of our civilization. Our efforts in positioning India as a global tourist destination will also create jobs, stimulate investments and unlock economic opportunities for other sectors&rdquo;.</span></span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:justify"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">Smt. Nirmala Sitharaman said that Vishnupad Temple at Gaya and Mahabodhi Temple at Bodh Gaya in Bihar are of immense spiritual significance. She announced, &ldquo;Comprehensive development of Vishnupad Temple Corridor and Mahabodhi Temple Corridor will be supported, modelled on the successful Kashi Vishwanath Temple Corridor, to transform them into world class pilgrim and tourist destinations&rdquo;.</span></span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:justify"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">In her budget speech the Union Minister said that Rajgir holds immense religious significance for Hindus, Buddhists and Jains and the 20th Tirthankara Munisuvrata temple in the Jain Temple complex is ancient. She also added that the Saptharishi or the 7 hotsprings form a warm water Brahmakund that is sacred. The Union Minister stated that a comprehensive development initiative for Rajgir will be undertaken.&nbsp; </span></span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:justify"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">She further added that the Union Government will support the development of Nalanda as a tourist centre besides reviving Nalanda University to its glorious stature.&nbsp;</span></span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:justify"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">The Union Minister stated that Odisha&rsquo;s scenic beauty, temples, monuments, craftsmanship, wildlife sanctuaries, natural landscapes and pristine beaches make it an ultimate tourism destination. &ldquo;Our Government will provide assistance for their development&rdquo;, she added. </span></span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:center"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px"><img src="https://static.pib.gov.in/WriteReadData/userfiles/image/image001NTPD.jpg" style="height:624px; width:624px" /></span></span></p>
+
+<p style="margin-left:0cm; margin-right:0cm; text-align:justify">&nbsp;</p>
+
+<p style="text-align:center"><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">***</span></span></p>
+
+<p style="text-align:justify"><strong><span style="font-family:Times New Roman,Times,serif"><span style="font-size:16px">NB/SS/SK</span></span></strong></p>
+
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 100; text-align: left; font-size: 16px;">
+                                          (Release ID: 2035562)
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                              </td>
+                        </tr>
+                        <tr>
+                              <td style="font-weight: 200; text-align: center; font-size: 24px;"></td>
+                        </tr>
+                  </table>
+            </div>
+            <div class="clearfix">
+            </div>
+
+            
+
+            <div class="section1">
+                  <div id="frst_t">
+                        <div id="arr_rm"><div class='sticky-social_mb'><ul class='social_mb'><a href='http://www.facebook.com/share.php?u=https://pib.gov.in/PressReleasePage.aspx?PRID=2035562' target='_blank'><li class='fb_b'   ></li></a><a href='https://twitter.com/intent/tweet?url=https://pib.gov.in/PressReleasePage.aspx?PRID=2035562&text=OUR EFFORTS IN POSITIONING INDIA AS A GLOBAL TOURIST DESTINATION WILL CREATE JOBS STIMULATE INVESTMENTS AND UNLOCK ECONOMIC OPPORTUNITIES FOR OTHER SECTORS: SMT. NIRMALA SITHARAMAN' target='_blank'><li class='twitter_r'  > </li></a><a href='https://api.whatsapp.com/send?text=https://pib.gov.in/PressReleasePage.aspx?PRID=2035562' target='_blank'><li class='whatsapp_r'  ></li></a><a href='https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=&su=OUR EFFORTS IN POSITIONING INDIA AS A GLOBAL TOURIST DESTINATION WILL CREATE JOBS STIMULATE INVESTMENTS AND UNLOCK ECONOMIC OPPORTUNITIES FOR OTHER SECTORS: SMT. NIRMALA SITHARAMAN&body=https://pib.gov.in/PressReleasePage.aspx?PRID=2035562&ui=2&tf=1&pli=1' title='Share by Email' target='_blank'><li class='fa-envelope_r' ></li></a><a href='https://www.linkedin.com/shareArticle?mini=true&url=https://pib.gov.in/PressReleasePage.aspx?PRID=2035562&title=OUR EFFORTS IN POSITIONING INDIA AS A GLOBAL TOURIST DESTINATION WILL CREATE JOBS STIMULATE INVESTMENTS AND UNLOCK ECONOMIC OPPORTUNITIES FOR OTHER SECTORS: SMT. NIRMALA SITHARAMAN&summary=My%20favorite%20developer%20program&source=LinkedIn' target='_blank'><li class='fa-linkedin_r'  ></li></a></ul></div></div>
+                  </div>
+                  <div id="second_t">
+                        <div id="sndr_rm"><div class='sticky-social'><ul class='social'><a href='http://www.facebook.com/share.php?u=https://pib.gov.in/PressReleasePage.aspx?PRID=2035562' target='_blank'><li class='fb_b'   ></li></a><a href='https://twitter.com/intent/tweet?url=https://pib.gov.in/PressReleasePage.aspx?PRID=2035562&text=OUR EFFORTS IN POSITIONING INDIA AS A GLOBAL TOURIST DESTINATION WILL CREATE JOBS STIMULATE INVESTMENTS AND UNLOCK ECONOMIC OPPORTUNITIES FOR OTHER SECTORS: SMT. NIRMALA SITHARAMAN' target='_blank'><li class='twitter_r'  > </li></a><a href='https://api.whatsapp.com/send?text=https://pib.gov.in/PressReleasePage.aspx?PRID=2035562' target='_blank'><li class='whatsapp_r'  ></li></a><a href='https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=&su=OUR EFFORTS IN POSITIONING INDIA AS A GLOBAL TOURIST DESTINATION WILL CREATE JOBS STIMULATE INVESTMENTS AND UNLOCK ECONOMIC OPPORTUNITIES FOR OTHER SECTORS: SMT. NIRMALA SITHARAMAN&body=https://pib.gov.in/PressReleasePage.aspx?PRID=2035562&ui=2&tf=1&pli=1' title='Share by Email' target='_blank'><li class='fa-envelope_r' ></li></a><a href='https://www.linkedin.com/shareArticle?mini=true&url=https://pib.gov.in/PressReleasePage.aspx?PRID=2035562&title=OUR EFFORTS IN POSITIONING INDIA AS A GLOBAL TOURIST DESTINATION WILL CREATE JOBS STIMULATE INVESTMENTS AND UNLOCK ECONOMIC OPPORTUNITIES FOR OTHER SECTORS: SMT. NIRMALA SITHARAMAN&summary=My%20favorite%20developer%20program&source=LinkedIn' target='_blank'><li class='fa-linkedin_r'  ></li></a></ul></div></div>
+                  </div>
+            </div>
+            <input type="hidden" name="ltrTitlee" id="ltrTitlee" value="OUR EFFORTS IN POSITIONING INDIA AS A GLOBAL TOURIST DESTINATION WILL CREATE JOBS STIMULATE INVESTMENTS AND UNLOCK ECONOMIC OPPORTUNITIES FOR OTHER SECTORS: SMT. NIRMALA SITHARAMAN" />
+            <input type="hidden" name="ltrSubtitlee" id="ltrSubtitlee" value="&lt;br/>COMPREHENSIVE DEVELOPMENT OF VISHNUPAD TEMPLE CORRIDOR AND MAHABODHI TEMPLE CORRIDOR TO BE SUPPORTED; TO BE TRANSFORMED INTO WORLD CLASS PILGRIM AND TOURIST DESTINATIONS" />
+            <input type="hidden" name="ltrDescriptionn" id="ltrDescriptionn" value="&lt;p style=&quot;margin-left:0cm; margin-right:0cm; text-align:justify&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,Times,serif; font-size:16px&quot;>Union Minister for Finance and Corporate Affairs, Smt. Nirmala Sitharaman while presenting the Union Budget 2024-25 said, &amp;ldquo;The people have given a unique opportunity to our Government to take the country on the path of strong development and all-round prosperity&amp;rdquo;&lt;/span>&lt;/p>
+
+&lt;p style=&quot;margin-left:0cm; margin-right:0cm; text-align:justify&quot;>&lt;span style=&quot;font-family:Times New Roman,Times,serif&quot;>&lt;span style=&quot;font-size:16px&quot;>Speaking on Tourism in the Budget speech, the Union Minister said, &amp;ldquo;Tourism has always been a part of our civilization. Our efforts in positioning India as a global tourist destination will also create jobs, stimulate investments and unlock economic opportunities for other sectors&amp;rdquo;.&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;margin-left:0cm; margin-right:0cm; text-align:justify&quot;>&lt;span style=&quot;font-family:Times New Roman,Times,serif&quot;>&lt;span style=&quot;font-size:16px&quot;>Smt. Nirmala Sitharaman said that Vishnupad Temple at Gaya and Mahabodhi Temple at Bodh Gaya in Bihar are of immense spiritual significance. She announced, &amp;ldquo;Comprehensive development of Vishnupad Temple Corridor and Mahabodhi Temple Corridor will be supported, modelled on the successful Kashi Vishwanath Temple Corridor, to transform them into world class pilgrim and tourist destinations&amp;rdquo;.&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;margin-left:0cm; margin-right:0cm; text-align:justify&quot;>&lt;span style=&quot;font-family:Times New Roman,Times,serif&quot;>&lt;span style=&quot;font-size:16px&quot;>In her budget speech the Union Minister said that Rajgir holds immense religious significance for Hindus, Buddhists and Jains and the 20th Tirthankara Munisuvrata temple in the Jain Temple complex is ancient. She also added that the Saptharishi or the 7 hotsprings form a warm water Brahmakund that is sacred. The Union Minister stated that a comprehensive development initiative for Rajgir will be undertaken.&amp;nbsp; &lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;margin-left:0cm; margin-right:0cm; text-align:justify&quot;>&lt;span style=&quot;font-family:Times New Roman,Times,serif&quot;>&lt;span style=&quot;font-size:16px&quot;>She further added that the Union Government will support the development of Nalanda as a tourist centre besides reviving Nalanda University to its glorious stature.&amp;nbsp;&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;margin-left:0cm; margin-right:0cm; text-align:justify&quot;>&lt;span style=&quot;font-family:Times New Roman,Times,serif&quot;>&lt;span style=&quot;font-size:16px&quot;>The Union Minister stated that Odisha&amp;rsquo;s scenic beauty, temples, monuments, craftsmanship, wildlife sanctuaries, natural landscapes and pristine beaches make it an ultimate tourism destination. &amp;ldquo;Our Government will provide assistance for their development&amp;rdquo;, she added. &lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;margin-left:0cm; margin-right:0cm; text-align:center&quot;>&lt;span style=&quot;font-family:Times New Roman,Times,serif&quot;>&lt;span style=&quot;font-size:16px&quot;>&lt;img src=&quot;https://static.pib.gov.in/WriteReadData/userfiles/image/image001NTPD.jpg&quot; style=&quot;height:624px; width:624px&quot; />&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;margin-left:0cm; margin-right:0cm; text-align:justify&quot;>&amp;nbsp;&lt;/p>
+
+&lt;p style=&quot;text-align:center&quot;>&lt;span style=&quot;font-family:Times New Roman,Times,serif&quot;>&lt;span style=&quot;font-size:16px&quot;>***&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;strong>&lt;span style=&quot;font-family:Times New Roman,Times,serif&quot;>&lt;span style=&quot;font-size:16px&quot;>NB/SS/SK&lt;/span>&lt;/span>&lt;/strong>&lt;/p>
+" />
+            <script type="text/javascript">
+                  var mPlayer = document.getElementById("background_music");
+                  var mPlayAction = document.getElementById("playbutton");
+
+                  var isPlaying = false;
+
+                  function playAudio() {
+                        mPlayer.play();
+                        isPlaying = true;
+                        document.getElementById('stopA').style.display = "block";
+                        document.getElementById('playA').style.display = "none";
+                  }
+
+                  function pauseAudio() {
+                        mPlayer.pause();
+                        isPlaying = false;
+                        document.getElementById('playA').style.display = "block";
+                        document.getElementById('stopA').style.display = "none";
+                  }
+                  //function HandleAudio() {
+                  //    if (isPlaying == true) {
+                  //        //Playing already Pause it
+                  //        pauseAudio();
+                  //    } else {
+                  //        //Play the music
+                  //        playAudio();
+                  //    }
+                  //}
+            </script>
+            <script type="text/javascript">
+                  var synth = window.speechSynthesis;
+
+            
+                  function CleanHtml(html) {
+
+                        html = html.replace(/<script[\s\S]*?<\/script>/gi, '');
+
+                        return html;
+                  }
+                  function stripHtml(html) {
+                        let tmp = document.createElement("DIV");
+                        tmp.innerHTML = CleanHtml(html);
+                        return tmp.textContent || tmp.innerText || "";
+                  }
+            </script>
+            <script type="text/javascript">
+                  $(document).ready(function () {
+                        //for responsive tables
+                        $("table").each(function () {
+                              if (!$(this).closest(".table-responsive").length) {
+                                    $(this).wrap("<div class='table-responsive'></div>");
+                              }
+                        });
+
+                        var width = $(window).width();
+                        if (width < 768) {
+
+                              // Extra Small Device
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+
+                        } else if (width < 991) {
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+                              // Small Device
+
+                        } else if (width < 1199) {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Medium Device
+
+                        } else {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Large Device
+
+                        }
+                  });
+            </script>
+            <script type="text/javascript">
+                  $(document).ready(function () {
+                        var width = $(window).width();
+                        if (width < 768) {
+
+                              // Extra Small Device
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+
+                        } else if (width < 991) {
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+                              // Small Device
+
+                        } else if (width < 1199) {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Medium Device
+
+                        } else {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Large Device
+
+                        }
+                  });
+            </script>
+            
+            <style type="text/css">
+                  @media print {
+                        .sticky-social, .sticky-social_mb, .pull-right, #printPDF {
+                              display: none !important;
+                        }
+                  }
+
+                  .f_vl {
+                        padding-right: 30px;
+                        font-size: 17px;
+                        cursor: pointer;
+                  }
+
+                  .log_oo {
+                        // width: 20%;
+                        display: flex;
+                        justify-content: space-between;
+                  }
+
+                        .log_oo img {
+                              width: 150px;
+                              /*width: 100%;
+                    height: auto;*/
+                        }
+
+                  .sticky-social_mb {
+                        position: fixed;
+                        bottom: 0px;
+                        padding: 0px;
+                        margin: 0px;
+                        width: 100%;
+                  }
+
+                  .social_mb {
+                        list-style: none;
+                        display: flex;
+                        width: 100%;
+                        margin-bottom: -8px;
+                  }
+
+                        .social_mb a {
+                              padding: 8px 0px;
+                              font-size: 30px;
+                              transition: all 0.8s ease-in-out;
+                              width: 20% !important;
+                              text-align: center;
+                        }
+            </style>
+            <style type="text/css">
+                  .section1 {
+                        position: relative;
+                        padding: 10px 0px;
+                        width: 100%;
+                  }
+
+
+
+                  .sticky-social {
+                        position: fixed;
+                        top: 20px;
+                        left: 0px;
+                        padding: 0px;
+                        margin: 0px;
+                  }
+
+                  .social {
+                        list-style: none;
+                  }
+
+                        .social a li {
+                              padding: 8px 12px;
+                              font-size: 25px;
+                              transition: all 0.8s ease-in-out;
+                        }
+
+                              .social a li:hover {
+                                    margin-right: -30px;
+                                    box-shadow: 2px 5px 10px grey;
+                              }
+
+                                    .social a li:hover .fa {
+                                          margin-left: 20px;
+                                    }
+
+                  .fb_b {
+                        /* background-color: var(--dbim-key, #0F5757);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .twitter_r {
+                        /* background-color: rgb(29, 161, 242);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .whatsapp_r {
+                        /* background-color: var(--dbim-key, #0F5757);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .fa-envelope_r {
+                        /* background-color: var(--dbim-key, #0F5757);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .fa-linkedin_r {
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+            </style>
+            <style type="text/css">
+                  @media only screen and (max-device-width: 767px) {
+                        p span img {
+                              max-width: 90% !important;
+                              height: auto !important;
+                        }
+
+                        p img {
+                              max-width: 90% !important;
+                              height: auto !important;
+                        }
+
+                        h2 {
+                              font-size: var(--dbim-h2, 20px);   /* was 20px !important - the !important blocked A+/A- */
+                              font-weight: 600 !important;
+                        }
+
+                        h3 {
+                              font-size: var(--dbim-h3, 16px);   /* was 16px !important */
+                              font-weight: 600 !important;
+                        }
+                  }
+            </style>
+            <style type="text/css">
+                  /* === Film Roll Badge Styling(IFFI2025 countdown) === */
+                  .film-roll-badge {
+                        position: absolute;
+                        top:82%;
+                        right: 20px;
+                        width: 230px;
+                        height: 70px;
+                        background: repeating-linear-gradient( to right, var(--dbim-green-key, #0F5757) 0px, var(--dbim-green-key, #0F5757) 18px, var(--dbim-text, #150202) 18px, var(--dbim-text, #150202) 36px );
+                        border-top: 8px solid var(--dbim-green-key, #0F5757);
+                        border-bottom: 8px solid var(--dbim-green-key, #0F5757);
+                        border-radius: 8px;
+                        overflow: hidden;
+                        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+                        animation: moveFilm 8s linear infinite;
+                        z-index: 10;
+                  }
+
+                        /* film sprocket holes */
+                        .film-roll-badge::before,
+                        .film-roll-badge::after {
+                              content: "";
+                              position: absolute;
+                              width: 100%;
+                              height: 10px;
+                              background: repeating-linear-gradient( to right, var(--dbim-green-key, #0F5757) 0px, var(--dbim-green-key, #0F5757) 10px, #fff 10px, #fff 20px );
+                              left: 0;
+                              z-index: 2;
+                        }
+
+                        .film-roll-badge::before {
+                              top: -4px;
+                        }
+
+                        .film-roll-badge::after {
+                              bottom: -4px;
+                        }
+
+                  .film-roll-inner {
+                        position: relative;
+                        height: 100%;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        animation: flicker 2s infinite ease-in-out;
+                  }
+
+                  .countdown-text {
+                        font-size: 1.3rem;
+                        font-weight: 700;
+                        color: #fff;
+                        text-shadow: 0 0 6px rgba(255, 255, 255, 0.4), 0 0 10px #000;
+                        white-space: nowrap;
+                  }
+
+                  /* === Animations === */
+                  @keyframes moveFilm {
+                        0% {
+                              background-position: 0 0;
+                        }
+
+                        100% {
+                              background-position: 120px 0;
+                        }
+                  }
+
+                  @keyframes flicker {
+                        0%, 100% {
+                              opacity: 1;
+                        }
+
+                        50% {
+                              opacity: 0.9;
+                        }
+
+                        25% {
+                              opacity: 0.95;
+                        }
+
+                        75% {
+                              opacity: 0.85;
+                        }
+                  }
+
+                  /* === Responsive Adjustments === */
+                  @media (max-width: 1500px) {
+                        .film-roll-badge {
+                              top: 68%;
+                              right: 18px;
+                              /* width: 220px; */
+                              height: 65px;
+                              font-size: 0.85rem;
+                        }
+
+                        .press-section {
+                              margin-top: 35px;
+                        }
+                  }
+
+                  @media (max-width: 992px) {
+                        .film-roll-badge {
+                              top: 52%;
+                              right: 10px;
+                               width: 200px; 
+                              height: 60px;
+                        }
+                  }
+
+                  @media (max-width: 768px) {
+                        .film-roll-badge {
+                              top: 56%;
+                              right: 10px;
+                               width: 124px; 
+                              height: 55px;
+                        }
+
+                        .countdown-text {
+                              font-size: 0.9rem;
+                        }
+                  }
+
+                  @media (max-width: 576px) {
+                        .film-roll-badge {
+                              top: 59%;
+                              right: 5px;
+                              /* width: 160px; */
+                              height: 50px;
+                        }
+
+                        .countdown-text {
+                              font-size: 0.85rem;
+                        }
+                  }
+            </style>
+                        <script type="text/javascript">
+                  const festivalStart = new Date("2025-11-20T00:00:00").getTime();
+                  const festivalEnd = new Date("2025-11-28T23:59:59").getTime();
+
+                  const countdownElement = document.getElementById("countdown");
+
+                  const interval = setInterval(() => {
+                        const now = new Date().getTime();
+
+                        // BEFORE FESTIVAL — show days + hours left
+                        if (now < festivalStart) {
+                              const diff = festivalStart - now;
+                              const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+                              const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+
+                              countdownElement.innerHTML = `
+                ${days} Day${days !== 1 ? 's' : ''} 
+                ${hours} Hour${hours !== 1 ? 's' : ''} to go
+            `;
+
+                        }
+
+                        // DURING FESTIVAL — show 56th IFFI - Day X
+                        else if (now >= festivalStart && now <= festivalEnd) {
+                              const dayNumber = Math.floor((now - festivalStart) / (1000 * 60 * 60 * 24)) + 1;
+                              countdownElement.innerHTML = `56th IFFI - Day ${dayNumber}`;
+                        }
+
+                        // AFTER FESTIVAL — new message
+                        else {
+                              countdownElement.innerHTML = `✨ IFFI closes but never ends…`;
+
+                              // Width change logic
+                              const elements = document.querySelectorAll('.film-roll-badge');
+                              elements.forEach(el => el.style.width = "350px");
+
+                              clearInterval(interval);
+                        }
+
+                  }, 1000);
+            </script>
+
+      
+
+<script type="text/javascript">
+//<![CDATA[
+(function() {var fn = function() {$get("sc_HiddenField").value = '';Sys.Application.remove_init(fn);};Sys.Application.add_init(fn);})();Sys.Application.add_init(function() {
+    $create(Sys.Extended.UI.ModalPopupBehavior, {"BackgroundCssClass":"modalBackground","PopupControlID":"P_CategoryManagement","dynamicServicePath":"/PressReleaseIframePage.aspx","id":"mpe"}, null, null, $get("Hidden"));
+});
+//]]>
+</script>
+</form>
+      
+      
+
+<script type="application/json" id="pibConsentConfig">{"ga4Id":"G-Q414Y0X6EE,G-QJJ6LZ8LHV","policyUrl":"/CookiePolicy.aspx","text":{"bannerLabel":"Cookie consent","title":"Cookies on this website","body":"We use essential cookies to make this website work. We also set analytics cookies when you arrive, so we can see how the site is used and improve it - you can switch these off below or at any time from the Cookie Policy page. Cookies from embedded social media content are set only if you allow them.","policyLink":"Read our Cookie Policy","accept":"Accept all","reject":"Reject optional","customize":"Customise","prefsTitle":"Cookie preferences","prefsIntro":"Choose which cookies this website may set. Essential cookies cannot be switched off because the site does not work without them. Analytics cookies are on unless you turn them off. Social media cookies stay off until you allow them. You can change these choices at any time from the Cookie Policy page.","essentialName":"Essential cookies","essentialDesc":"Needed for the site to function. These remember your session, your language and region, your text size and colour theme, and verify the security check on forms. They are always on.","analyticsName":"Analytics cookies","analyticsDesc":"Help us understand how visitors use the site - which pages are read and how long people stay - so it can be improved. The information is collected in a form that does not directly identify you. These are on when you arrive; switching them off here stops them and deletes the ones already set.","socialName":"Social media cookies","socialDesc":"Set by content embedded from X, Facebook and YouTube, such as timelines and videos. These platforms may use them to track you across websites. They stay off until you allow them.","save":"Save preferences","cancel":"Cancel"}}</script>
+<script type="text/javascript" src='/js/consent.js?v=10'></script>
+
+<script type="text/javascript" src='/js/consent-embeds.js?v=10'></script>
+
+    
+</body>
+</html>

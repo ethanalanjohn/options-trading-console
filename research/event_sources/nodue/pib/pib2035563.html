@@ -1,0 +1,1087 @@
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+<head id="Head1"><title>
+	Press Release:Press Information Bureau
+</title><link href="css/style.css?v=1" rel="stylesheet" type="text/css" /><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><link rel="alternate stylesheet" href="css/change.css?v=1" media="screen" title="change" /><link rel="alternate stylesheet" href="css/green.css?v=1" media="screen" title="green" /><link rel="alternate stylesheet" href="css/yellow.css" media="screen" title="yellow" /><link rel="stylesheet" type="text/css" href="css/prtint.css" media="print" /><link rel="stylesheet" href="css/style3.1.css" type="text/css" />
+
+
+      <script src="js/jquery.min.js" type="text/javascript"></script>
+
+      <script type="text/javascript">
+            $(document).ready(function () {
+                  function getParameterByName(name) {
+                        var url = window.location.href;
+                        name = name.replace(/[\[\]]/g, '\\$&');
+                        var regex = new RegExp('[?&]' + name + '(=([^&#]*)|&|#|$)'),
+                              results = regex.exec(url);
+                        if (!results) return null;
+                        if (!results[2]) return '';
+                        return decodeURIComponent(results[2].replace(/\+/g, ' '));
+                  }
+                  // Get the IDs from the current page's URL
+                  let prid = parseInt(getParameterByName('PRID'), 10);
+
+                  if (!isNaN(prid) && prid > 0) {
+                        $.ajax({
+                              type: "POST",
+                              url: "AjaxMethod.aspx/UpdatePRHitCount",
+                              async: false,
+                              data: JSON.stringify({ 'PermId': prid }),
+                              contentType: "application/json; charset=utf-8",
+                              dataType: "json",
+                              success: function (response) {
+                                    console.log(response);
+                              },
+                              error: function (error) {
+                                    console.log("Error in AJAX request", error);
+                              }
+                        });
+                  } else {
+                        console.log("Invalid parameters:", prid);
+                  }
+
+            });
+      </script>
+      <style type="text/css">
+            .table-responsive {
+                  width: 100%;
+                  overflow-x: auto;
+            }
+
+            .banner {
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                  background-color: #000;
+                  color: #fff;
+                  padding: 20px;
+            }
+
+            full-width {
+                  width: 100%;
+            }
+
+            .logo-left, .logo-center, .countdown {
+                  display: flex;
+                  align-items: center;
+            }
+
+                  .logo-left img, .logo-center img {
+                        height: 70px;
+                  }
+
+            .countdown {
+                  text-align: center;
+                  background-color: var(--dbim-text, #150202);
+                  border-radius: 10px;
+                  padding: 10px;
+                  border: 2px solid grey;
+            }
+
+            .firstnumber {
+                  color: #000000;
+                  position: absolute;
+                  top: 50px;
+                  right: 90px;
+                  font-size: 30px;
+            }
+
+            .secondnumber {
+                  position: absolute;
+                  color: #000000;
+                  right: 45px;
+                  top: 50px;
+                  font-size: 30px;
+            }
+
+            .countdown .days {
+                  font-size: 35px;
+                  color: gold;
+            }
+
+            .countdown p {
+                  margin: 0;
+            }
+
+            .countdown .text {
+                  font-size: 16px;
+            }
+
+            a {
+                  word-break: break-all;
+            }
+
+            iframe, img {
+                  max-width: 100%;
+            }
+
+            @media(max-width:1199px) {
+                  .firstnumber {
+                        top: 40px;
+                        right: 72px;
+                        font-size: 30px;
+                  }
+
+                  .secondnumber {
+                        right: 35px;
+                        top: 40px;
+                        font-size: 30px;
+                  }
+            }
+
+            @media(max-width:990px) {
+                  .firstnumber {
+                        top: 25px;
+                        right: 54px;
+                        font-size: 30px;
+                  }
+
+                  .secondnumber {
+                        right: 25px;
+                        top: 25px;
+                        font-size: 30px;
+                  }
+            }
+
+            @media(max-width:768px) {
+                  .countdown, .days {
+                        font-size: 12px !important;
+                  }
+
+
+                  .firstnumber {
+                        top: 25%;
+                        right: 8%;
+                        font-size: 30px;
+                  }
+
+                  .secondnumber {
+                        right: 4.5%;
+                        top: 25%;
+                        font-size: 30px;
+                  }
+            }
+
+            @media(max-width:475px) {
+                  .countdown, .days {
+                        font-size: 10px !important;
+                        top: 20%;
+                  }
+
+                  .bannerimgdiv {
+                        padding: 0 !important;
+                  }
+
+                  .bannerimg {
+                        width: 108% !important;
+                  }
+            }
+      </style>
+      <script type="text/javascript">
+            $(function () {
+                  $("[id*=printPDF]").click(function () {
+                        $("[id*=hfGridHtml]").val($("#PdfDiv").html());
+                  });
+            });
+            $(function () {
+                  $("[id*=printPDFEvent]").click(function () {
+                        $("[id*=hfGridHtml]").val($("#PdfDiv").html());
+                  });
+            });
+      </script>
+
+      
+
+      <link id="pibConsentCss" href="/css/consent.css?v=8" rel="stylesheet" type="text/css" /><link id="pibFontsCss" href="/css/fonts-noto.css?v=6" rel="stylesheet" type="text/css" /><link id="pibDbimCss" href="/css/dbim.css?v=1120" rel="stylesheet" type="text/css" /><meta property="og:title" content="HOUSING NEEDS OF 1 CRORE URBAN POOR AND MIDDLE-CLASS FAMILIES TO BE ADDRESSED WITH AN INVESTMENT OF ₹ 10 LAKH CRORE UNDER THE PM AWAS YOJANA URBAN 2.0" /><meta property="og:url" content="www.pib.gov.in/Pressreleaseshare.aspx?PRID=2035563" /><meta property="og:description" content="Union Minister for Finance and Corporate Affairs, Smt. Nirmala Sitharaman while presenting the Union" /><meta property="og:image" content="https:/pib.gov.in/images/indian-emblem.png" />
+                                <script>!function(e){var n="https://s.go-mpulse.net/boomerang/";if("False"=="True")e.BOOMR_config=e.BOOMR_config||{},e.BOOMR_config.PageParams=e.BOOMR_config.PageParams||{},e.BOOMR_config.PageParams.pci=!0,n="https://s2.go-mpulse.net/boomerang/";if(window.BOOMR_API_key="C4E7H-KSCMC-422L4-W3EM5-U36MF",function(){function e(){if(!i){var e=document.createElement("script");e.id="boomr-scr-as",e.src=window.BOOMR.url,e.async=!0,o.parentNode.appendChild(e),i=!0}}function t(e){i=!0;var n,t,a,r,d=document,O=window;if(window.BOOMR.snippetMethod=e?"if":"i",t=function(e,n){var t=d.createElement("script");t.id=n||"boomr-if-as",t.src=window.BOOMR.url,BOOMR_lstart=(new Date).getTime(),e=e||d.body,e.appendChild(t)},!window.addEventListener&&window.attachEvent&&navigator.userAgent.match(/MSIE [67]\./))return window.BOOMR.snippetMethod="s",void t(o.parentNode,"boomr-async");a=document.createElement("IFRAME"),a.src="about:blank",a.title="",a.role="presentation",a.loading="eager",r=(a.frameElement||a).style,r.width=0,r.height=0,r.border=0,r.display="none",o.parentNode.appendChild(a);try{O=a.contentWindow,d=O.document.open()}catch(_){n=document.domain,a.src="javascript:var d=document.open();d.domain='"+n+"';void(0);",O=a.contentWindow,d=O.document.open()}if(n)d._boomrl=function(){this.domain=n,t()},d.write("<bo"+"dy onload='document._boomrl();'>");else if(O._boomrl=function(){t()},O.addEventListener)O.addEventListener("load",O._boomrl,!1);else if(O.attachEvent)O.attachEvent("onload",O._boomrl);d.close()}function a(e){window.BOOMR_onload=e&&e.timeStamp||(new Date).getTime()}if(!window.BOOMR||!window.BOOMR.version&&!window.BOOMR.snippetExecuted){window.BOOMR=window.BOOMR||{},window.BOOMR.snippetStart=(new Date).getTime(),window.BOOMR.snippetExecuted=!0,window.BOOMR.snippetVersion=12,window.BOOMR.url=n+"C4E7H-KSCMC-422L4-W3EM5-U36MF";var o=document.currentScript||document.getElementsByTagName("script")[0],i=!1,r=document.createElement("link");if(r.relList&&"function"==typeof r.relList.supports&&r.relList.supports("preload")&&"as"in r)window.BOOMR.snippetMethod="p",r.href=window.BOOMR.url,r.rel="preload",r.as="script",r.addEventListener("load",e),r.addEventListener("error",function(){t(!0)}),setTimeout(function(){if(!i)t(!0)},3e3),BOOMR_lstart=(new Date).getTime(),o.parentNode.appendChild(r);else t(!1);if(window.addEventListener)window.addEventListener("load",a,!1);else if(window.attachEvent)window.attachEvent("onload",a)}}(),"".length>0)if(e&&"performance"in e&&e.performance&&"function"==typeof e.performance.setResourceTimingBufferSize)e.performance.setResourceTimingBufferSize();!function(){if(BOOMR=e.BOOMR||{},BOOMR.plugins=BOOMR.plugins||{},!BOOMR.plugins.AK){var n=""=="true"?1:0,t="",a="fia4wcaxmkiaakqce3yeaaaadjvpliwu-f-10ff56bb0-clienttons-s.akamaihd.net",o="false"=="true"?2:1,i={"ak.v":"41","ak.cp":"1825201","ak.ai":parseInt("1215205",10),"ak.ol":"0","ak.cr":16,"ak.ipv":6,"ak.proto":"h2","ak.rid":"b4060fc","ak.r":53878,"ak.a2":n,"ak.m":"dscb","ak.n":"ff","ak.cport":52495,"ak.gh":"23.194.200.226","ak.quicv":"","ak.tlsv":"tls1.3","ak.0rtt":"","ak.0rtt.ed":"","ak.csrc":"-","ak.acc":"","ak.t":"1794482900","ak.ak":"hOBiQwZUYzCg5VSAfCLimQ==Ysg8n4KC82VGzcVJPqjWFUjA+EQJMWjk8RBaGGHwPi8iwvHKC37XDlDEcR5cW4rqadrOjk79w1Y29vUOOMqhBeDAoFsRjp7cujr20bdrZuUYAWBBqQmNd+DSXPotwIWOVaWWHaW+kVpdi+WMD5S03Ffvm+IlpmMvqIjC997qtTMifR0QPKQdNRulvU8h6Kf3fISFCsRyWlp22muolMNh53Lk3BiGQgyMmDnVtcWqxEB/RWCmUY6uTrBqKqhFUyp9KUBTRde+BgIbF2dGHaEnO++NfqgtmYGEWbOPQITpR5XKroWgH+f4kdv0zm6rIrzH9g2N/f2/gPEdEdoayJikbzT4mghqBJbJXzeEsIC8f1RDe0BYUgxj20yI6wfLWrH2rYk269DKRErSN4tOFYb26WcHH9Nb41H7rS8MSx4zw7w=","ak.pv":"9","ak.dpoabenc":"","ak.tf":o};if(""!==t)i["ak.ruds"]=t;var r={i:!1,av:function(n){var t="http.initiator";if(n&&(!n[t]||"spa_hard"===n[t]))i["ak.feo"]=void 0!==e.aFeoApplied?1:0,BOOMR.addVar(i)},rv:function(){var e=["ak.cport","ak.cr","ak.csrc","ak.gh","ak.ipv","ak.m","ak.n","ak.ol","ak.proto","ak.quicv","ak.tlsv","ak.0rtt","ak.0rtt.ed","ak.r","ak.acc","ak.t","ak.tf"];BOOMR.removeVar(e)}};BOOMR.plugins.AK={akVars:i,akDNSPreFetchDomain:a,init:function(){if(!r.i){var e=BOOMR.subscribe;e("before_beacon",r.av,null,null),e("onbeacon",r.rv,null,null),r.i=!0}return this},is_complete:function(){return!0}}}}()}(window);</script></head>
+<body>
+    
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"
+     style="position:absolute;width:0;height:0;overflow:hidden" id="dbim-icon-sprite">
+    <defs>
+        <symbol id="icon-angle-double-left" viewBox="0 0 24 24"><path d="M11.6 4.6 4.2 12l7.4 7.4 2.2-2.2L8.6 12l5.2-5.2z"/><path d="M19 4.6 11.6 12 19 19.4l2.2-2.2L16 12l5.2-5.2z"/></symbol>
+        <symbol id="icon-angle-double-right" viewBox="0 0 24 24"><path d="M12.4 4.6 10.2 6.8 15.4 12l-5.2 5.2 2.2 2.2L19.8 12z"/><path d="M5 4.6 2.8 6.8 8 12l-5.2 5.2L5 19.4 12.4 12z"/></symbol>
+        <symbol id="icon-arrow-left" viewBox="0 0 24 24"><path d="M20.8 10.6H9.6v2.8h11.2z"/><path d="M10.8 5.6 3.2 12l7.6 6.4z"/></symbol>
+        <symbol id="icon-arrow-right" viewBox="0 0 24 24"><path d="M3.2 10.6h11.2v2.8H3.2z"/><path d="M13.2 5.6 20.8 12l-7.6 6.4z"/></symbol>
+        <symbol id="icon-blogger" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M6.4 2.4h11.2a4 4 0 0 1 4 4v11.2a4 4 0 0 1-4 4H6.4a4 4 0 0 1-4-4V6.4a4 4 0 0 1 4-4zm2.8 5.2a2 2 0 0 0 0 4h2.4a2 2 0 0 0 0-4zm0 5.6a2 2 0 0 0 0 4h5.6a2 2 0 0 0 0-4z"/></symbol>
+        <symbol id="icon-calendar" viewBox="0 0 24 24"><path d="M7.6 2.4H10v2.4H7.6z"/><path d="M14 2.4h2.4v2.4H14z"/><path fill-rule="evenodd" d="M4 4.8h16a1.6 1.6 0 0 1 1.6 1.6v13.2a1.6 1.6 0 0 1-1.6 1.6H4a1.6 1.6 0 0 1-1.6-1.6V6.4A1.6 1.6 0 0 1 4 4.8zm.4 5.6v8.4h15.2v-8.4z"/><path d="M6.4 12.4h3.2v3.2H6.4z"/></symbol>
+        <symbol id="icon-chevron-left" viewBox="0 0 24 24"><path d="M15.4 4.6 8 12l7.4 7.4 2.2-2.2L12.4 12l5.2-5.2z"/></symbol>
+        <symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="M8.6 4.6 6.4 6.8 11.6 12l-5.2 5.2 2.2 2.2L16 12z"/></symbol>
+        <symbol id="icon-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></symbol>
+        <symbol id="icon-download" viewBox="0 0 24 24"><path d="M10.8 3h2.4v7.6h3.4L12 16.6l-4.6-6h3.4z"/><path d="M4 17.2h2.4v2.4h11.2v-2.4H20v3.2a1.4 1.4 0 0 1-1.4 1.4H5.4A1.4 1.4 0 0 1 4 20.4z"/></symbol>
+        <symbol id="icon-facebook" viewBox="0 0 24 24"><path d="M13.6 21.6v-8.4h2.8l.42-3.3h-3.22V7.8c0-.95.27-1.6 1.64-1.6h1.74V3.26a23 23 0 0 0-2.54-.13c-2.5 0-4.22 1.53-4.22 4.34v2.43H7.4v3.3h2.82v8.4z"/></symbol>
+        <symbol id="icon-fact-check" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4 3.6 5.6v6.2c0 4.6 3.4 8.6 8.4 9.8 5-1.2 8.4-5.2 8.4-9.8V5.6zm-1 13.2-3.6-3.6 1.7-1.7 1.9 1.9 4.5-4.5 1.7 1.7z"/></symbol>
+        <symbol id="icon-hashtag" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M8.8 3h2.4l-1 6h3.2l1-6h2.4l-1 6h3.4v2.4h-3.8l-.6 3.2h3.6V17h-4l-1 5h-2.4l1-5h-3.2l-1 5H5.4l1-5H3V14.6h3.8l.6-3.2H3.8V9h4zm.6 8.4-.6 3.2h3.2l.6-3.2z"/></symbol>
+        <symbol id="icon-home" viewBox="0 0 24 24"><path d="M12 3.4 2.8 11.6h2.4v8.4a1 1 0 0 0 1 1h3.3v-5.4h5v5.4h3.3a1 1 0 0 0 1-1v-8.4h2.4z"/></symbol>
+        <symbol id="icon-instagram" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M7.6 2.4h8.8a5.2 5.2 0 0 1 5.2 5.2v8.8a5.2 5.2 0 0 1-5.2 5.2H7.6a5.2 5.2 0 0 1-5.2-5.2V7.6a5.2 5.2 0 0 1 5.2-5.2zm0 2.4a2.8 2.8 0 0 0-2.8 2.8v8.8a2.8 2.8 0 0 0 2.8 2.8h8.8a2.8 2.8 0 0 0 2.8-2.8V7.6a2.8 2.8 0 0 0-2.8-2.8z"/><path fill-rule="evenodd" d="M12 6.8a5.2 5.2 0 1 0 0 10.4 5.2 5.2 0 0 0 0-10.4zm0 2.4a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6z"/><circle cx="17.3" cy="6.7" r="1.3"/></symbol>
+        <symbol id="icon-linkedin" viewBox="0 0 24 24"><path d="M4.8 8.8h3.6v12H4.8z"/><circle cx="6.6" cy="5.4" r="2.1"/><path d="M10.8 8.8h3.45v1.65h.05c.48-.9 1.65-1.85 3.4-1.85 3.63 0 4.3 2.35 4.3 5.4v6.6h-3.6v-5.85c0-1.4-.03-3.2-1.95-3.2-1.95 0-2.25 1.52-2.25 3.1v5.95h-3.6z"/></symbol>
+        <symbol id="icon-mail" viewBox="0 0 24 24"><path d="M2.4 7.6v9.2a1.6 1.6 0 0 0 1.6 1.6h16a1.6 1.6 0 0 0 1.6-1.6V7.6L12 14z"/><path d="M21.2 5.4H2.8L12 11.8z"/></symbol>
+        <symbol id="icon-mail-open" viewBox="0 0 24 24"><path d="M2.4 9.8h19.2v9.6A1.6 1.6 0 0 1 20 21H4a1.6 1.6 0 0 1-1.6-1.6z"/><path d="M12 2.6 21.6 9.2h-3.8L12 5.3 6.2 9.2H2.4z"/><path d="m3.9 11.2 8.1 5.4 8.1-5.4 1.5 1.3-9.6 6.4-9.6-6.4z"/></symbol>
+        <symbol id="icon-map-marker" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4a7 7 0 0 0-7 7c0 5.2 7 12.2 7 12.2s7-7 7-12.2a7 7 0 0 0-7-7zm0 9.6a2.6 2.6 0 1 1 0-5.2 2.6 2.6 0 0 1 0 5.2z"/></symbol>
+        <symbol id="icon-newspaper" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2.8 4.4h14.8v15.2H2.8zm2 2v11.2h10.8V6.4z"/><path d="M6 7.6h8.4v1.6H6z"/><path d="M6 10.8h8.4v1.6H6z"/><path d="M6 14h5.2v1.6H6z"/><path d="M18.4 8.4h2.8v9.6a1.4 1.4 0 0 1-2.8 0z"/></symbol>
+        <symbol id="icon-pause" viewBox="0 0 24 24"><rect x="7.4" y="4" width="3.6" height="16" rx="0.9"/><rect x="13" y="4" width="3.6" height="16" rx="0.9"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="M8 4.5v15l12-7.5z"/></symbol>
+        <symbol id="icon-picture" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2.4 5.2h19.2v13.6H2.4zm2 2v9.6h15.2V7.2z"/><path d="M5.6 16.4 10 11l2.6 3 2-2.2 4 4.6z"/><circle cx="8" cy="10.4" r="1.5"/></symbol>
+        <symbol id="icon-press-conference" viewBox="0 0 24 24"><circle cx="12" cy="5.2" r="2.6"/><path d="M7.6 12.2a4.4 4.4 0 0 1 8.8 0z"/><circle cx="4.9" cy="9.6" r="2.2"/><path d="M1.8 15.2a3.1 3.1 0 0 1 6.2 0z"/><circle cx="19.1" cy="9.6" r="2.2"/><path d="M16 15.2a3.1 3.1 0 0 1 6.2 0z"/><path d="M6.6 13.6h10.8l2.2 7.8H4.4z"/></symbol>
+        <symbol id="icon-print" viewBox="0 0 24 24"><path d="M6.4 2.8h11.2v4.4H6.4z"/><path d="M4 8.4h16a1.6 1.6 0 0 1 1.6 1.6v5.6a1.6 1.6 0 0 1-1.6 1.6h-1.6v-2.8H6v2.8H4a1.6 1.6 0 0 1-1.6-1.6V10A1.6 1.6 0 0 1 4 8.4z"/><path d="M7.2 15.6h9.6v5.6H7.2z"/></symbol>
+        <symbol id="icon-rss" viewBox="0 0 24 24"><circle cx="4.8" cy="19.2" r="2.4"/><path d="M2.4 11.2v3.2a6.4 6.4 0 0 1 6.4 6.4H12A9.6 9.6 0 0 0 2.4 11.2z"/><path d="M2.4 4.8V8A13.6 13.6 0 0 1 16 21.6h3.2A16.8 16.8 0 0 0 2.4 4.8z"/></symbol>
+        <symbol id="icon-search-plus" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10 2.8a7.2 7.2 0 1 0 0 14.4 7.2 7.2 0 0 0 0-14.4zm0 2.4a4.8 4.8 0 1 1 0 9.6 4.8 4.8 0 0 1 0-9.6z"/><path d="M15.3 14.6 21.2 20.5l-1.5 1.5-5.9-5.9z"/><path d="M9.2 6.8h1.6v2.4h2.4v1.6h-2.4v2.4H9.2v-2.4H6.8V9.2h2.4z"/></symbol>
+        <symbol id="icon-share" viewBox="0 0 24 24"><circle cx="18" cy="5.6" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="18.4" r="3"/><path d="M8.3 10.9 15.7 7.2l.9 1.8-7.4 3.7z"/><path d="M9.2 13.1 16.6 16.8l-.9 1.8-7.4-3.7z"/></symbol>
+        <symbol id="icon-twitter" viewBox="0 0 24 24"><path d="M4.2 3h4.3l11.3 18h-4.3z"/><path d="M19.3 3h-2.6L4.2 21h2.6z"/></symbol>
+        <symbol id="icon-university" viewBox="0 0 24 24"><path d="M12 2.4 21.6 7.2v1.6H2.4V7.2z"/><path d="M4.8 10.4h2.4v8H4.8z"/><path d="M9.2 10.4h2.4v8H9.2z"/><path d="M13.4 10.4h2.4v8h-2.4z"/><path d="M17.6 10.4H20v8h-2.4z"/><path d="M3.2 19.8h17.6v1.8H3.2z"/></symbol>
+        <symbol id="icon-volume-up" viewBox="0 0 24 24"><path d="M3.2 9.2h3.3l5-4.2v14l-5-4.2H3.2z"/><path d="M14.6 8.4a5 5 0 0 1 0 7.2l1.6 1.6a7.2 7.2 0 0 0 0-10.4z"/><path d="M17.4 5.6a8.8 8.8 0 0 1 0 12.8l1.5 1.5a10.9 10.9 0 0 0 0-15.8z"/></symbol>
+        <symbol id="icon-whatsapp" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4a9.5 9.5 0 0 0-8.1 14.5L2.4 21.6l4.8-1.4A9.5 9.5 0 1 0 12 2.4zm0 2.2a7.3 7.3 0 1 1-3.8 13.5l-.4-.2-2.6.7.7-2.5-.3-.4A7.3 7.3 0 0 1 12 4.6z"/><path d="M9.4 7.8c-.2-.5-.4-.5-.6-.5h-.5a1 1 0 0 0-.7.3c-.3.3-.9.9-.9 2.1s.9 2.4 1 2.6c.1.2 1.7 2.8 4.3 3.8 2.1.8 2.6.7 3 .6.5 0 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.5-.3-1.6-.8c-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6 6 0 0 1-1.8-1.1 6.6 6.6 0 0 1-1.2-1.6c-.1-.2 0-.4.1-.5l.4-.5.3-.5v-.5z"/></symbol>
+        <symbol id="icon-youtube" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M21.6 7.2a2.8 2.8 0 0 0-2-2C17.9 4.8 12 4.8 12 4.8s-5.9 0-7.6.4a2.8 2.8 0 0 0-2 2A29 29 0 0 0 2 12a29 29 0 0 0 .4 4.8 2.8 2.8 0 0 0 2 2c1.7.4 7.6.4 7.6.4s5.9 0 7.6-.4a2.8 2.8 0 0 0 2-2A29 29 0 0 0 22 12a29 29 0 0 0-.4-4.8zM10.2 15.1V8.9l5.1 3.1z"/></symbol>
+    </defs>
+</svg>
+
+      <form method="post" action="./PressReleaseIframePage.aspx?PRID=2035563&amp;reg=3&amp;lang=1" id="form1">
+<div class="aspNetHidden">
+<input type="hidden" name="sc_HiddenField" id="sc_HiddenField" value="" />
+<input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value="" />
+<input type="hidden" name="__EVENTARGUMENT" id="__EVENTARGUMENT" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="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" />
+</div>
+
+<script type="text/javascript">
+//<![CDATA[
+var theForm = document.forms['form1'];
+if (!theForm) {
+    theForm = document.form1;
+}
+function __doPostBack(eventTarget, eventArgument) {
+    if (!theForm.onsubmit || (theForm.onsubmit() != false)) {
+        theForm.__EVENTTARGET.value = eventTarget;
+        theForm.__EVENTARGUMENT.value = eventArgument;
+        theForm.submit();
+    }
+}
+//]]>
+</script>
+
+
+<script src="/WebResource.axd?d=pynGkmcFUV13He1Qd6_TZPQet1wIx1Q48y3xJY2k25Y7qxH5RrQ9qQcN-OiTC9guZtri9w2&amp;t=639191042600000000" type="text/javascript"></script>
+
+
+<script src="/ScriptResource.axd?d=x6wALODbMJK5e0eRC_p1LdIxBJXt0U_WW5GWfJqHAqo6frgCmGRfEywglicTersO2OKrFhK1gAIp0Wk2al2YrpdR3uWqH6f4nfjBsCyRUfTUUVmb0&amp;t=ffffffffecf8d3f2" type="text/javascript"></script>
+<script src="/ScriptResource.axd?d=P5lTttoqSeZXoYRLQMIScH645UK3RD852IErF2548Wz9Ssv0rLjB4fhVKnHcMpqkaMHpNAGOeWY02Lf4aBYN9-dVBme_SNK5KJwmFQNpMixYDZ7M0&amp;t=ffffffffecf8d3f2" type="text/javascript"></script>
+<script src="/PressReleaseIframePage.aspx?_TSM_HiddenField_=sc_HiddenField&amp;_TSM_CombinedScripts_=%3b%3bAjaxControlToolkit%2c+Version%3d3.5.7.123%2c+Culture%3dneutral%2c+PublicKeyToken%3d28f01b0e84b6d53e%3aen-US%3a5a4df314-b4a2-4da2-a207-9284f1b1e96c%3ade1feab2%3af2c8e708%3a8613aea7%3af9cec9bc%3a3202a5a2%3aab09e3fe%3a87104b7c%3a720a52bf%3a589eaa30%3aa67c2700%3abe6fb298" type="text/javascript"></script>
+<div class="aspNetHidden">
+
+	<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="8166A38A" />
+	<input type="hidden" name="__VIEWSTATEENCRYPTED" id="__VIEWSTATEENCRYPTED" value="" />
+	<input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="ss407pTK9fvQqUS8aS9NxjXa8efSVGuBStB7mvCuF6N64Hy5d+69AR+cOf6yb5q+VoHbLEjTzlBcdjU6jJksRnTS9Q3eCm3LAk+u4HUip9DvhcfB4e513jVTUl/R/xhoFdZYLbQvdxZc26goSCQPdQIwcu5ygxhy5erteDRgkr/Wj5D0mtf78xAmo08PSnHbLk4t3L5Mf3Rv+V5TI96Hj3pdERhd1ju6DkoTFt/F5EzoEFXPGdeTBw0SnJ2mtyes9sSNmiPruSHD0+//l+LzLhro1vIXqelmpMdWdHW1F42CTsuS" />
+</div>
+                              
+            <div id="templateCss"></div>
+            <script type="text/javascript">
+//<![CDATA[
+Sys.WebForms.PageRequestManager._initialize('sc', 'form1', ['tupdate12','update12'], [], [], 90, '');
+//]]>
+</script>
+
+            <input type="hidden" name="hfGridHtml" id="hfGridHtml" />
+            <div class="container" style='margin-bottom: 50px;'>
+                  <div id="accessories">
+
+                        <input type="image" name="printPDF" id="printPDF" title="Download in PDF" src="images/downloadicon1.png" alt="pdf" />
+                        <div class="pull-right" style="display: flex">
+                              <div id="voll"></div>
+                              <div id="vollDT"></div>
+                              
+                              
+
+<span class="print-icons">
+<input type="image" name="Print1$print" id="Print1_print" aria-label="Print" src="images/printer_icon.png" alt="print page button" style="padding: 5px 10px 5px 10px;" />
+</span>
+                        </div>
+                  </div>
+                  <input type="hidden" name="hydpermid" id="hydpermid" value="2035563" />
+                  
+
+
+
+                  <div class="innner-page-main-about-us-content-right-part">
+
+                        <div id="MinistryName" class="MinistryNameSubhead text-center">
+                              Ministry of Finance
+                        </div>
+                        
+                        <div id="lg_g"><div class='log_oo'>  <img src='https://static.pib.gov.in/WriteReadData/specificdocs/photo/2021/aug/ph202183101.png' alt='azadi ka amrit mahotsav' /> </div></div>
+
+
+
+
+
+                        <div class="text-center event-heading-background">
+                              
+                              <h1 id="Titleh2">
+                                    HOUSING NEEDS OF 1 CRORE URBAN POOR AND MIDDLE-CLASS FAMILIES TO BE ADDRESSED WITH AN INVESTMENT OF ₹ 10 LAKH CRORE UNDER THE PM AWAS YOJANA URBAN 2.0
+                              </h1>
+                              <h3 id="Subtitleh3">
+                                    <span id="ltrSubtitle"><br/>RENTAL HOUSING WITH DORMITORY TYPE ACCOMMODATION FOR INDUSTRIAL WORKERS WILL BE FACILITATED IN PPP MODE: SMT NIRMALA SITHARAMAN<br/><br/>UNION GOVERNMENT TO WORK WITH STATES TO FACILITATE DEVELOPMENT OF ‘CITIES AS GROWTH HUBS’<br/><br/>WATER SUPPLY, SEWAGE TREATMENT AND SOLID WASTE MANAGEMENT PROJECTS AND SERVICES FOR 100 LARGE CITIES TO BE PROMOTED<br/><br/>GOVERNMENT ENVISIONS SUPPORTING EACH YEAR, OVER THE NEXT FIVE YEARS, DEVELOPMENT OF 100 WEEKLY ‘HAATS’<br/><br/>STATES WHICH CONTINUE TO CHARGE HIGH STAMP DUTY TO BE ENCOURAGED TO MODERATE RATES FOR ALL<br/></span>
+                              </h3>
+                        </div>
+
+                        <div id="PrDateTime" class="ReleaseDateSubHeaddateTime text-center pt20">
+                              Posted On:
+                23 JUL 2024 12:44PM by PIB Delhi
+                        </div>
+                        
+                        <div class='pt20'>
+                        </div>
+                        <input type="hidden" name="hydphotoUrl" id="hydphotoUrl" />
+                        
+                        <p style="margin-left:0in; margin-right:0in; text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Union Minister for Finance and Corporate Affairs, Smt. Nirmala Sitharaman while presenting the Union Budget 2024-25 in Parliament today said, &ldquo;The people have given a unique opportunity to our government to take the country on the path of strong development and all-round prosperity&rdquo;.</span></span></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><strong><u><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">PM Awas Yojana</span></span></u></strong></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Speaking about the <strong>PM Awas Yojana,</strong> the Union Minister stated that three crore additional houses under the PM Awas Yojana in rural and urban areas in the country have been announced for which necessary allocations are being made in the Budget. She further said that under <strong>the PM Awas Yojana Urban 2.0,</strong> housing needs of 1 crore urban poor and middle-class families will be addressed with an investment of ₹ 10 lakh crore. This will include central assistance of ₹ 2.2 lakh crore in the next 5 years. A provision of interest subsidy to facilitate loans at affordable rates is also envisaged, she added.</span></span></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><strong><u><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Rental housing</span></span></u></strong></p>
+
+<p style="text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Speaking on rental housing, the Union Minister said <strong>&ldquo;Rental housing</strong> with dormitory type accommodation for industrial workers will be facilitated in PPP mode with VGF support and commitment from anchor industries.&rdquo;</span></span><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;"> She further added that enabling policies and regulations for efficient and transparent rental housing markets with enhanced availability will also be put in place.</span></span></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><strong><u><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Cities as Growth Hubs</span></span></u></strong></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Smt. Niramala Sitharaman further said that the Union Government will work with States to facilitate development of &lsquo;Cities as Growth Hubs&rsquo;. &ldquo;This will be achieved through economic and transit planning, and orderly development of peri-urban areas utilising town planning schemes&rdquo;, the Union Minister added. </span></span></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">In her budget speech, Union Finance Minister further said that for creative brownfield redevelopment of existing cities with a transformative impact, the Government will formulate a framework for enabling policies, market-based mechanisms and regulation. </span></span></p>
+
+<p style="text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">In her Union Budget speech, the Union Minister for Finance &amp; Corporate Affairs announced that <strong>Transit Oriented Development</strong> plans for 14 large cities with a population above 30 lakh along with an implementation and financing strategy.&nbsp; </span></span></p>
+
+<p style="text-align:justify"><strong><u><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Water supply and Sanitation</span></span></u></strong></p>
+
+<p style="text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Speaking about <strong>water supply and sanitation</strong>, Union Finance Minister said that Union Government<strong> </strong>in partnership with the State Governments and Multilateral Development Banks will promote water supply, sewage treatment and solid waste management projects and services for 100 large cities through bankable projects. She also added that these projects will also envisage use of treated water for irrigation and filling up of tanks in nearby areas.&nbsp;&nbsp; </span></span></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><strong><u><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Weekly &lsquo;haats&rsquo;</span></span></u></strong></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Smt. Nirmala Sitharaman announced that Government envisions a scheme to support each year, over the next five years, <strong>the development of 100 weekly &lsquo;haats&rsquo;</strong> or street food hubs in select cities to build on the success of PM SVANidhi Scheme in transforming the lives of street vendors.</span></span></p>
+
+<p><strong><u><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Stamp duty</span></span></u></strong></p>
+
+<p style="text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Union Finance Minister also emphasized that Union Government<strong> </strong>will encourage States which continue to charge high stamp duty to moderate the rates for all, and also consider further lowering duties for properties purchased by women.&rdquo;This reform will be made an essential component of urban development schemes&rdquo;, she added. </span></span></p>
+
+<p style="text-align:center"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;"><img src="https://static.pib.gov.in/WriteReadData/userfiles/image/image001C5E1.jpg" style="height:624px; width:624px" /></span></span></p>
+
+<p style="text-align:center"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">***</span></span></p>
+
+<p><strong><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">NB/SS/SK </span></span></strong></p>
+
+
+                        
+                        <div id="reel_pic">
+                        </div>
+
+
+
+                        
+                        <br />
+                        <span id="ReleaseId">(Release ID: 2035563)</span>
+                        <span id="lblViews">Visitor Counter : 2277</span>
+                        <div>
+                              
+                        </div>
+                        
+
+                        <span id="lblRefPhoto"></span>
+
+                        <div class="BackgroundRelease">
+                              
+                        </div>
+                        <div>
+                              
+                        </div>
+                        <div class="ReleaseLang">Read this release in: 
+                        
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2036096' target="_blank">
+                                          Khasi </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035864' target="_blank">
+                                          Urdu </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035668' target="_blank">
+                                          Marathi </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035604' target="_blank">
+                                          हिन्दी </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035990' target="_blank">
+                                          Hindi_MP </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2036120' target="_blank">
+                                          Manipuri </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2036307' target="_blank">
+                                          Punjabi </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035818' target="_blank">
+                                          Gujarati </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035931' target="_blank">
+                                          Odia </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035717' target="_blank">
+                                          Tamil </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2036023' target="_blank">
+                                          Telugu </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035677' target="_blank">
+                                          Kannada </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2035943' target="_blank">
+                                          Malayalam </a>
+                              
+                        </div>
+
+                        <div class="RelTag">
+                              <ul>
+                                    
+                              </ul>
+                        </div>
+                        <div class="clear">
+                        </div>
+                        <div id="RelLink" class="RelLink">
+                              <ul>
+                                    
+                                    
+                              </ul>
+                        </div>
+                        <center>
+                              
+                        </center>
+                  </div>
+
+                  <div id="update12">
+	
+                              
+                              <input type="hidden" name="Hidden" id="Hidden" />
+                              <div id="P_CategoryManagement" class="ModalWindow" style="border-width:0px;height:60%;width:60%;overflow:auto;display: none">
+		
+                                    <div>
+                                          <input type="image" name="btnClose" id="btnClose" src="images/close_flat_icon.png" />
+                                    </div>
+                                    <div id="description">
+                                    </div>
+                                    <div class="text-center">
+                                          <h2>
+                                                
+                                                <br>
+                                                
+                                          </h2>
+                                    </div>
+                                    <br />
+                                    <div class="clear">
+                                    </div>
+                                    
+                              
+	</div>
+                        
+</div>
+            </div>
+            
+            <div id="PdfDiv" style="display: none;">
+                  <table width="100%">
+                        <tr>
+                              <td style="font-weight: 200; text-align: center">
+                                    Ministry of Finance
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 200; text-align: center; font-size: 30px;">
+                                          HOUSING NEEDS OF 1 CRORE URBAN POOR AND MIDDLE-CLASS FAMILIES TO BE ADDRESSED WITH AN INVESTMENT OF ₹ 10 LAKH CRORE UNDER THE PM AWAS YOJANA URBAN 2.0
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 200; text-align: center; font-size: 30px;">
+                                          <div style='height:30px;width:100%;'></div>RENTAL HOUSING WITH DORMITORY TYPE ACCOMMODATION FOR INDUSTRIAL WORKERS WILL BE FACILITATED IN PPP MODE: SMT NIRMALA SITHARAMAN<div style='height:30px;width:100%;'></div><div style='height:30px;width:100%;'></div>UNION GOVERNMENT TO WORK WITH STATES TO FACILITATE DEVELOPMENT OF ‘CITIES AS GROWTH HUBS’<div style='height:30px;width:100%;'></div><div style='height:30px;width:100%;'></div>WATER SUPPLY, SEWAGE TREATMENT AND SOLID WASTE MANAGEMENT PROJECTS AND SERVICES FOR 100 LARGE CITIES TO BE PROMOTED<div style='height:30px;width:100%;'></div><div style='height:30px;width:100%;'></div>GOVERNMENT ENVISIONS SUPPORTING EACH YEAR, OVER THE NEXT FIVE YEARS, DEVELOPMENT OF 100 WEEKLY ‘HAATS’<div style='height:30px;width:100%;'></div><div style='height:30px;width:100%;'></div>STATES WHICH CONTINUE TO CHARGE HIGH STAMP DUTY TO BE ENCOURAGED TO MODERATE RATES FOR ALL<div style='height:30px;width:100%;'></div>
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="text-align: center; font-size: 14px;">
+                                          Posted On:
+                        23 JUL 2024 12:44PM by PIB Delhi
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 200; text-align: left; font-size: 16px;">
+                                          <p style="margin-left:0in; margin-right:0in; text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Union Minister for Finance and Corporate Affairs, Smt. Nirmala Sitharaman while presenting the Union Budget 2024-25 in Parliament today said, &ldquo;The people have given a unique opportunity to our government to take the country on the path of strong development and all-round prosperity&rdquo;.</span></span></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><strong><u><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">PM Awas Yojana</span></span></u></strong></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Speaking about the <strong>PM Awas Yojana,</strong> the Union Minister stated that three crore additional houses under the PM Awas Yojana in rural and urban areas in the country have been announced for which necessary allocations are being made in the Budget. She further said that under <strong>the PM Awas Yojana Urban 2.0,</strong> housing needs of 1 crore urban poor and middle-class families will be addressed with an investment of ₹ 10 lakh crore. This will include central assistance of ₹ 2.2 lakh crore in the next 5 years. A provision of interest subsidy to facilitate loans at affordable rates is also envisaged, she added.</span></span></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><strong><u><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Rental housing</span></span></u></strong></p>
+
+<p style="text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Speaking on rental housing, the Union Minister said <strong>&ldquo;Rental housing</strong> with dormitory type accommodation for industrial workers will be facilitated in PPP mode with VGF support and commitment from anchor industries.&rdquo;</span></span><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;"> She further added that enabling policies and regulations for efficient and transparent rental housing markets with enhanced availability will also be put in place.</span></span></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><strong><u><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Cities as Growth Hubs</span></span></u></strong></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Smt. Niramala Sitharaman further said that the Union Government will work with States to facilitate development of &lsquo;Cities as Growth Hubs&rsquo;. &ldquo;This will be achieved through economic and transit planning, and orderly development of peri-urban areas utilising town planning schemes&rdquo;, the Union Minister added. </span></span></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">In her budget speech, Union Finance Minister further said that for creative brownfield redevelopment of existing cities with a transformative impact, the Government will formulate a framework for enabling policies, market-based mechanisms and regulation. </span></span></p>
+
+<p style="text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">In her Union Budget speech, the Union Minister for Finance &amp; Corporate Affairs announced that <strong>Transit Oriented Development</strong> plans for 14 large cities with a population above 30 lakh along with an implementation and financing strategy.&nbsp; </span></span></p>
+
+<p style="text-align:justify"><strong><u><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Water supply and Sanitation</span></span></u></strong></p>
+
+<p style="text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Speaking about <strong>water supply and sanitation</strong>, Union Finance Minister said that Union Government<strong> </strong>in partnership with the State Governments and Multilateral Development Banks will promote water supply, sewage treatment and solid waste management projects and services for 100 large cities through bankable projects. She also added that these projects will also envisage use of treated water for irrigation and filling up of tanks in nearby areas.&nbsp;&nbsp; </span></span></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><strong><u><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Weekly &lsquo;haats&rsquo;</span></span></u></strong></p>
+
+<p style="margin-left:0in; margin-right:0in; text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Smt. Nirmala Sitharaman announced that Government envisions a scheme to support each year, over the next five years, <strong>the development of 100 weekly &lsquo;haats&rsquo;</strong> or street food hubs in select cities to build on the success of PM SVANidhi Scheme in transforming the lives of street vendors.</span></span></p>
+
+<p><strong><u><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Stamp duty</span></span></u></strong></p>
+
+<p style="text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">Union Finance Minister also emphasized that Union Government<strong> </strong>will encourage States which continue to charge high stamp duty to moderate the rates for all, and also consider further lowering duties for properties purchased by women.&rdquo;This reform will be made an essential component of urban development schemes&rdquo;, she added. </span></span></p>
+
+<p style="text-align:center"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;"><img src="https://static.pib.gov.in/WriteReadData/userfiles/image/image001C5E1.jpg" style="height:624px; width:624px" /></span></span></p>
+
+<p style="text-align:center"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">***</span></span></p>
+
+<p><strong><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,&quot;serif&quot;">NB/SS/SK </span></span></strong></p>
+
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 100; text-align: left; font-size: 16px;">
+                                          (Release ID: 2035563)
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                              </td>
+                        </tr>
+                        <tr>
+                              <td style="font-weight: 200; text-align: center; font-size: 24px;"></td>
+                        </tr>
+                  </table>
+            </div>
+            <div class="clearfix">
+            </div>
+
+            
+
+            <div class="section1">
+                  <div id="frst_t">
+                        <div id="arr_rm"><div class='sticky-social_mb'><ul class='social_mb'><a href='http://www.facebook.com/share.php?u=https://pib.gov.in/PressReleasePage.aspx?PRID=2035563' target='_blank'><li class='fb_b'   ></li></a><a href='https://twitter.com/intent/tweet?url=https://pib.gov.in/PressReleasePage.aspx?PRID=2035563&text=HOUSING NEEDS OF 1 CRORE URBAN POOR AND MIDDLE-CLASS FAMILIES TO BE ADDRESSED WITH AN INVESTMENT OF ₹ 10 LAKH CRORE UNDER THE PM AWAS YOJANA URBAN 2.0' target='_blank'><li class='twitter_r'  > </li></a><a href='https://api.whatsapp.com/send?text=https://pib.gov.in/PressReleasePage.aspx?PRID=2035563' target='_blank'><li class='whatsapp_r'  ></li></a><a href='https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=&su=HOUSING NEEDS OF 1 CRORE URBAN POOR AND MIDDLE-CLASS FAMILIES TO BE ADDRESSED WITH AN INVESTMENT OF ₹ 10 LAKH CRORE UNDER THE PM AWAS YOJANA URBAN 2.0&body=https://pib.gov.in/PressReleasePage.aspx?PRID=2035563&ui=2&tf=1&pli=1' title='Share by Email' target='_blank'><li class='fa-envelope_r' ></li></a><a href='https://www.linkedin.com/shareArticle?mini=true&url=https://pib.gov.in/PressReleasePage.aspx?PRID=2035563&title=HOUSING NEEDS OF 1 CRORE URBAN POOR AND MIDDLE-CLASS FAMILIES TO BE ADDRESSED WITH AN INVESTMENT OF ₹ 10 LAKH CRORE UNDER THE PM AWAS YOJANA URBAN 2.0&summary=My%20favorite%20developer%20program&source=LinkedIn' target='_blank'><li class='fa-linkedin_r'  ></li></a></ul></div></div>
+                  </div>
+                  <div id="second_t">
+                        <div id="sndr_rm"><div class='sticky-social'><ul class='social'><a href='http://www.facebook.com/share.php?u=https://pib.gov.in/PressReleasePage.aspx?PRID=2035563' target='_blank'><li class='fb_b'   ></li></a><a href='https://twitter.com/intent/tweet?url=https://pib.gov.in/PressReleasePage.aspx?PRID=2035563&text=HOUSING NEEDS OF 1 CRORE URBAN POOR AND MIDDLE-CLASS FAMILIES TO BE ADDRESSED WITH AN INVESTMENT OF ₹ 10 LAKH CRORE UNDER THE PM AWAS YOJANA URBAN 2.0' target='_blank'><li class='twitter_r'  > </li></a><a href='https://api.whatsapp.com/send?text=https://pib.gov.in/PressReleasePage.aspx?PRID=2035563' target='_blank'><li class='whatsapp_r'  ></li></a><a href='https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=&su=HOUSING NEEDS OF 1 CRORE URBAN POOR AND MIDDLE-CLASS FAMILIES TO BE ADDRESSED WITH AN INVESTMENT OF ₹ 10 LAKH CRORE UNDER THE PM AWAS YOJANA URBAN 2.0&body=https://pib.gov.in/PressReleasePage.aspx?PRID=2035563&ui=2&tf=1&pli=1' title='Share by Email' target='_blank'><li class='fa-envelope_r' ></li></a><a href='https://www.linkedin.com/shareArticle?mini=true&url=https://pib.gov.in/PressReleasePage.aspx?PRID=2035563&title=HOUSING NEEDS OF 1 CRORE URBAN POOR AND MIDDLE-CLASS FAMILIES TO BE ADDRESSED WITH AN INVESTMENT OF ₹ 10 LAKH CRORE UNDER THE PM AWAS YOJANA URBAN 2.0&summary=My%20favorite%20developer%20program&source=LinkedIn' target='_blank'><li class='fa-linkedin_r'  ></li></a></ul></div></div>
+                  </div>
+            </div>
+            <input type="hidden" name="ltrTitlee" id="ltrTitlee" value="HOUSING NEEDS OF 1 CRORE URBAN POOR AND MIDDLE-CLASS FAMILIES TO BE ADDRESSED WITH AN INVESTMENT OF ₹ 10 LAKH CRORE UNDER THE PM AWAS YOJANA URBAN 2.0" />
+            <input type="hidden" name="ltrSubtitlee" id="ltrSubtitlee" value="&lt;br/>RENTAL HOUSING WITH DORMITORY TYPE ACCOMMODATION FOR INDUSTRIAL WORKERS WILL BE FACILITATED IN PPP MODE: SMT NIRMALA SITHARAMAN&lt;br/>&lt;br/>UNION GOVERNMENT TO WORK WITH STATES TO FACILITATE DEVELOPMENT OF ‘CITIES AS GROWTH HUBS’&lt;br/>&lt;br/>WATER SUPPLY, SEWAGE TREATMENT AND SOLID WASTE MANAGEMENT PROJECTS AND SERVICES FOR 100 LARGE CITIES TO BE PROMOTED&lt;br/>&lt;br/>GOVERNMENT ENVISIONS SUPPORTING EACH YEAR, OVER THE NEXT FIVE YEARS, DEVELOPMENT OF 100 WEEKLY ‘HAATS’&lt;br/>&lt;br/>STATES WHICH CONTINUE TO CHARGE HIGH STAMP DUTY TO BE ENCOURAGED TO MODERATE RATES FOR ALL&lt;br/>" />
+            <input type="hidden" name="ltrDescriptionn" id="ltrDescriptionn" value="&lt;p style=&quot;margin-left:0in; margin-right:0in; text-align:justify&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>Union Minister for Finance and Corporate Affairs, Smt. Nirmala Sitharaman while presenting the Union Budget 2024-25 in Parliament today said, &amp;ldquo;The people have given a unique opportunity to our government to take the country on the path of strong development and all-round prosperity&amp;rdquo;.&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;margin-left:0in; margin-right:0in; text-align:justify&quot;>&lt;strong>&lt;u>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>PM Awas Yojana&lt;/span>&lt;/span>&lt;/u>&lt;/strong>&lt;/p>
+
+&lt;p style=&quot;margin-left:0in; margin-right:0in; text-align:justify&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>Speaking about the &lt;strong>PM Awas Yojana,&lt;/strong> the Union Minister stated that three crore additional houses under the PM Awas Yojana in rural and urban areas in the country have been announced for which necessary allocations are being made in the Budget. She further said that under &lt;strong>the PM Awas Yojana Urban 2.0,&lt;/strong> housing needs of 1 crore urban poor and middle-class families will be addressed with an investment of ₹ 10 lakh crore. This will include central assistance of ₹ 2.2 lakh crore in the next 5 years. A provision of interest subsidy to facilitate loans at affordable rates is also envisaged, she added.&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;margin-left:0in; margin-right:0in; text-align:justify&quot;>&lt;strong>&lt;u>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>Rental housing&lt;/span>&lt;/span>&lt;/u>&lt;/strong>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>Speaking on rental housing, the Union Minister said &lt;strong>&amp;ldquo;Rental housing&lt;/strong> with dormitory type accommodation for industrial workers will be facilitated in PPP mode with VGF support and commitment from anchor industries.&amp;rdquo;&lt;/span>&lt;/span>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;> She further added that enabling policies and regulations for efficient and transparent rental housing markets with enhanced availability will also be put in place.&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;margin-left:0in; margin-right:0in; text-align:justify&quot;>&lt;strong>&lt;u>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>Cities as Growth Hubs&lt;/span>&lt;/span>&lt;/u>&lt;/strong>&lt;/p>
+
+&lt;p style=&quot;margin-left:0in; margin-right:0in; text-align:justify&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>Smt. Niramala Sitharaman further said that the Union Government will work with States to facilitate development of &amp;lsquo;Cities as Growth Hubs&amp;rsquo;. &amp;ldquo;This will be achieved through economic and transit planning, and orderly development of peri-urban areas utilising town planning schemes&amp;rdquo;, the Union Minister added. &lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;margin-left:0in; margin-right:0in; text-align:justify&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>In her budget speech, Union Finance Minister further said that for creative brownfield redevelopment of existing cities with a transformative impact, the Government will formulate a framework for enabling policies, market-based mechanisms and regulation. &lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>In her Union Budget speech, the Union Minister for Finance &amp;amp; Corporate Affairs announced that &lt;strong>Transit Oriented Development&lt;/strong> plans for 14 large cities with a population above 30 lakh along with an implementation and financing strategy.&amp;nbsp; &lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;strong>&lt;u>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>Water supply and Sanitation&lt;/span>&lt;/span>&lt;/u>&lt;/strong>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>Speaking about &lt;strong>water supply and sanitation&lt;/strong>, Union Finance Minister said that Union Government&lt;strong> &lt;/strong>in partnership with the State Governments and Multilateral Development Banks will promote water supply, sewage treatment and solid waste management projects and services for 100 large cities through bankable projects. She also added that these projects will also envisage use of treated water for irrigation and filling up of tanks in nearby areas.&amp;nbsp;&amp;nbsp; &lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;margin-left:0in; margin-right:0in; text-align:justify&quot;>&lt;strong>&lt;u>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>Weekly &amp;lsquo;haats&amp;rsquo;&lt;/span>&lt;/span>&lt;/u>&lt;/strong>&lt;/p>
+
+&lt;p style=&quot;margin-left:0in; margin-right:0in; text-align:justify&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>Smt. Nirmala Sitharaman announced that Government envisions a scheme to support each year, over the next five years, &lt;strong>the development of 100 weekly &amp;lsquo;haats&amp;rsquo;&lt;/strong> or street food hubs in select cities to build on the success of PM SVANidhi Scheme in transforming the lives of street vendors.&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p>&lt;strong>&lt;u>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>Stamp duty&lt;/span>&lt;/span>&lt;/u>&lt;/strong>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>Union Finance Minister also emphasized that Union Government&lt;strong> &lt;/strong>will encourage States which continue to charge high stamp duty to moderate the rates for all, and also consider further lowering duties for properties purchased by women.&amp;rdquo;This reform will be made an essential component of urban development schemes&amp;rdquo;, she added. &lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:center&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>&lt;img src=&quot;https://static.pib.gov.in/WriteReadData/userfiles/image/image001C5E1.jpg&quot; style=&quot;height:624px; width:624px&quot; />&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:center&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>***&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p>&lt;strong>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,&amp;quot;serif&amp;quot;&quot;>NB/SS/SK &lt;/span>&lt;/span>&lt;/strong>&lt;/p>
+" />
+            <script type="text/javascript">
+                  var mPlayer = document.getElementById("background_music");
+                  var mPlayAction = document.getElementById("playbutton");
+
+                  var isPlaying = false;
+
+                  function playAudio() {
+                        mPlayer.play();
+                        isPlaying = true;
+                        document.getElementById('stopA').style.display = "block";
+                        document.getElementById('playA').style.display = "none";
+                  }
+
+                  function pauseAudio() {
+                        mPlayer.pause();
+                        isPlaying = false;
+                        document.getElementById('playA').style.display = "block";
+                        document.getElementById('stopA').style.display = "none";
+                  }
+                  //function HandleAudio() {
+                  //    if (isPlaying == true) {
+                  //        //Playing already Pause it
+                  //        pauseAudio();
+                  //    } else {
+                  //        //Play the music
+                  //        playAudio();
+                  //    }
+                  //}
+            </script>
+            <script type="text/javascript">
+                  var synth = window.speechSynthesis;
+
+            
+                  function CleanHtml(html) {
+
+                        html = html.replace(/<script[\s\S]*?<\/script>/gi, '');
+
+                        return html;
+                  }
+                  function stripHtml(html) {
+                        let tmp = document.createElement("DIV");
+                        tmp.innerHTML = CleanHtml(html);
+                        return tmp.textContent || tmp.innerText || "";
+                  }
+            </script>
+            <script type="text/javascript">
+                  $(document).ready(function () {
+                        //for responsive tables
+                        $("table").each(function () {
+                              if (!$(this).closest(".table-responsive").length) {
+                                    $(this).wrap("<div class='table-responsive'></div>");
+                              }
+                        });
+
+                        var width = $(window).width();
+                        if (width < 768) {
+
+                              // Extra Small Device
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+
+                        } else if (width < 991) {
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+                              // Small Device
+
+                        } else if (width < 1199) {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Medium Device
+
+                        } else {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Large Device
+
+                        }
+                  });
+            </script>
+            <script type="text/javascript">
+                  $(document).ready(function () {
+                        var width = $(window).width();
+                        if (width < 768) {
+
+                              // Extra Small Device
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+
+                        } else if (width < 991) {
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+                              // Small Device
+
+                        } else if (width < 1199) {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Medium Device
+
+                        } else {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Large Device
+
+                        }
+                  });
+            </script>
+            
+            <style type="text/css">
+                  @media print {
+                        .sticky-social, .sticky-social_mb, .pull-right, #printPDF {
+                              display: none !important;
+                        }
+                  }
+
+                  .f_vl {
+                        padding-right: 30px;
+                        font-size: 17px;
+                        cursor: pointer;
+                  }
+
+                  .log_oo {
+                        // width: 20%;
+                        display: flex;
+                        justify-content: space-between;
+                  }
+
+                        .log_oo img {
+                              width: 150px;
+                              /*width: 100%;
+                    height: auto;*/
+                        }
+
+                  .sticky-social_mb {
+                        position: fixed;
+                        bottom: 0px;
+                        padding: 0px;
+                        margin: 0px;
+                        width: 100%;
+                  }
+
+                  .social_mb {
+                        list-style: none;
+                        display: flex;
+                        width: 100%;
+                        margin-bottom: -8px;
+                  }
+
+                        .social_mb a {
+                              padding: 8px 0px;
+                              font-size: 30px;
+                              transition: all 0.8s ease-in-out;
+                              width: 20% !important;
+                              text-align: center;
+                        }
+            </style>
+            <style type="text/css">
+                  .section1 {
+                        position: relative;
+                        padding: 10px 0px;
+                        width: 100%;
+                  }
+
+
+
+                  .sticky-social {
+                        position: fixed;
+                        top: 20px;
+                        left: 0px;
+                        padding: 0px;
+                        margin: 0px;
+                  }
+
+                  .social {
+                        list-style: none;
+                  }
+
+                        .social a li {
+                              padding: 8px 12px;
+                              font-size: 25px;
+                              transition: all 0.8s ease-in-out;
+                        }
+
+                              .social a li:hover {
+                                    margin-right: -30px;
+                                    box-shadow: 2px 5px 10px grey;
+                              }
+
+                                    .social a li:hover .fa {
+                                          margin-left: 20px;
+                                    }
+
+                  .fb_b {
+                        /* background-color: var(--dbim-key, #0F5757);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .twitter_r {
+                        /* background-color: rgb(29, 161, 242);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .whatsapp_r {
+                        /* background-color: var(--dbim-key, #0F5757);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .fa-envelope_r {
+                        /* background-color: var(--dbim-key, #0F5757);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .fa-linkedin_r {
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+            </style>
+            <style type="text/css">
+                  @media only screen and (max-device-width: 767px) {
+                        p span img {
+                              max-width: 90% !important;
+                              height: auto !important;
+                        }
+
+                        p img {
+                              max-width: 90% !important;
+                              height: auto !important;
+                        }
+
+                        h2 {
+                              font-size: var(--dbim-h2, 20px);   /* was 20px !important - the !important blocked A+/A- */
+                              font-weight: 600 !important;
+                        }
+
+                        h3 {
+                              font-size: var(--dbim-h3, 16px);   /* was 16px !important */
+                              font-weight: 600 !important;
+                        }
+                  }
+            </style>
+            <style type="text/css">
+                  /* === Film Roll Badge Styling(IFFI2025 countdown) === */
+                  .film-roll-badge {
+                        position: absolute;
+                        top:82%;
+                        right: 20px;
+                        width: 230px;
+                        height: 70px;
+                        background: repeating-linear-gradient( to right, var(--dbim-green-key, #0F5757) 0px, var(--dbim-green-key, #0F5757) 18px, var(--dbim-text, #150202) 18px, var(--dbim-text, #150202) 36px );
+                        border-top: 8px solid var(--dbim-green-key, #0F5757);
+                        border-bottom: 8px solid var(--dbim-green-key, #0F5757);
+                        border-radius: 8px;
+                        overflow: hidden;
+                        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+                        animation: moveFilm 8s linear infinite;
+                        z-index: 10;
+                  }
+
+                        /* film sprocket holes */
+                        .film-roll-badge::before,
+                        .film-roll-badge::after {
+                              content: "";
+                              position: absolute;
+                              width: 100%;
+                              height: 10px;
+                              background: repeating-linear-gradient( to right, var(--dbim-green-key, #0F5757) 0px, var(--dbim-green-key, #0F5757) 10px, #fff 10px, #fff 20px );
+                              left: 0;
+                              z-index: 2;
+                        }
+
+                        .film-roll-badge::before {
+                              top: -4px;
+                        }
+
+                        .film-roll-badge::after {
+                              bottom: -4px;
+                        }
+
+                  .film-roll-inner {
+                        position: relative;
+                        height: 100%;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        animation: flicker 2s infinite ease-in-out;
+                  }
+
+                  .countdown-text {
+                        font-size: 1.3rem;
+                        font-weight: 700;
+                        color: #fff;
+                        text-shadow: 0 0 6px rgba(255, 255, 255, 0.4), 0 0 10px #000;
+                        white-space: nowrap;
+                  }
+
+                  /* === Animations === */
+                  @keyframes moveFilm {
+                        0% {
+                              background-position: 0 0;
+                        }
+
+                        100% {
+                              background-position: 120px 0;
+                        }
+                  }
+
+                  @keyframes flicker {
+                        0%, 100% {
+                              opacity: 1;
+                        }
+
+                        50% {
+                              opacity: 0.9;
+                        }
+
+                        25% {
+                              opacity: 0.95;
+                        }
+
+                        75% {
+                              opacity: 0.85;
+                        }
+                  }
+
+                  /* === Responsive Adjustments === */
+                  @media (max-width: 1500px) {
+                        .film-roll-badge {
+                              top: 68%;
+                              right: 18px;
+                              /* width: 220px; */
+                              height: 65px;
+                              font-size: 0.85rem;
+                        }
+
+                        .press-section {
+                              margin-top: 35px;
+                        }
+                  }
+
+                  @media (max-width: 992px) {
+                        .film-roll-badge {
+                              top: 52%;
+                              right: 10px;
+                               width: 200px; 
+                              height: 60px;
+                        }
+                  }
+
+                  @media (max-width: 768px) {
+                        .film-roll-badge {
+                              top: 56%;
+                              right: 10px;
+                               width: 124px; 
+                              height: 55px;
+                        }
+
+                        .countdown-text {
+                              font-size: 0.9rem;
+                        }
+                  }
+
+                  @media (max-width: 576px) {
+                        .film-roll-badge {
+                              top: 59%;
+                              right: 5px;
+                              /* width: 160px; */
+                              height: 50px;
+                        }
+
+                        .countdown-text {
+                              font-size: 0.85rem;
+                        }
+                  }
+            </style>
+                        <script type="text/javascript">
+                  const festivalStart = new Date("2025-11-20T00:00:00").getTime();
+                  const festivalEnd = new Date("2025-11-28T23:59:59").getTime();
+
+                  const countdownElement = document.getElementById("countdown");
+
+                  const interval = setInterval(() => {
+                        const now = new Date().getTime();
+
+                        // BEFORE FESTIVAL — show days + hours left
+                        if (now < festivalStart) {
+                              const diff = festivalStart - now;
+                              const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+                              const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+
+                              countdownElement.innerHTML = `
+                ${days} Day${days !== 1 ? 's' : ''} 
+                ${hours} Hour${hours !== 1 ? 's' : ''} to go
+            `;
+
+                        }
+
+                        // DURING FESTIVAL — show 56th IFFI - Day X
+                        else if (now >= festivalStart && now <= festivalEnd) {
+                              const dayNumber = Math.floor((now - festivalStart) / (1000 * 60 * 60 * 24)) + 1;
+                              countdownElement.innerHTML = `56th IFFI - Day ${dayNumber}`;
+                        }
+
+                        // AFTER FESTIVAL — new message
+                        else {
+                              countdownElement.innerHTML = `✨ IFFI closes but never ends…`;
+
+                              // Width change logic
+                              const elements = document.querySelectorAll('.film-roll-badge');
+                              elements.forEach(el => el.style.width = "350px");
+
+                              clearInterval(interval);
+                        }
+
+                  }, 1000);
+            </script>
+
+      
+
+<script type="text/javascript">
+//<![CDATA[
+(function() {var fn = function() {$get("sc_HiddenField").value = '';Sys.Application.remove_init(fn);};Sys.Application.add_init(fn);})();Sys.Application.add_init(function() {
+    $create(Sys.Extended.UI.ModalPopupBehavior, {"BackgroundCssClass":"modalBackground","PopupControlID":"P_CategoryManagement","dynamicServicePath":"/PressReleaseIframePage.aspx","id":"mpe"}, null, null, $get("Hidden"));
+});
+//]]>
+</script>
+</form>
+      
+      
+
+<script type="application/json" id="pibConsentConfig">{"ga4Id":"G-Q414Y0X6EE,G-QJJ6LZ8LHV","policyUrl":"/CookiePolicy.aspx","text":{"bannerLabel":"Cookie consent","title":"Cookies on this website","body":"We use essential cookies to make this website work. We also set analytics cookies when you arrive, so we can see how the site is used and improve it - you can switch these off below or at any time from the Cookie Policy page. Cookies from embedded social media content are set only if you allow them.","policyLink":"Read our Cookie Policy","accept":"Accept all","reject":"Reject optional","customize":"Customise","prefsTitle":"Cookie preferences","prefsIntro":"Choose which cookies this website may set. Essential cookies cannot be switched off because the site does not work without them. Analytics cookies are on unless you turn them off. Social media cookies stay off until you allow them. You can change these choices at any time from the Cookie Policy page.","essentialName":"Essential cookies","essentialDesc":"Needed for the site to function. These remember your session, your language and region, your text size and colour theme, and verify the security check on forms. They are always on.","analyticsName":"Analytics cookies","analyticsDesc":"Help us understand how visitors use the site - which pages are read and how long people stay - so it can be improved. The information is collected in a form that does not directly identify you. These are on when you arrive; switching them off here stops them and deletes the ones already set.","socialName":"Social media cookies","socialDesc":"Set by content embedded from X, Facebook and YouTube, such as timelines and videos. These platforms may use them to track you across websites. They stay off until you allow them.","save":"Save preferences","cancel":"Cancel"}}</script>
+<script type="text/javascript" src='/js/consent.js?v=10'></script>
+
+<script type="text/javascript" src='/js/consent-embeds.js?v=10'></script>
+
+    
+</body>
+</html>

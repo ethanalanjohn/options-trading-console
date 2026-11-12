@@ -182,10 +182,39 @@ class _UnbuiltModel:
 
 
 class StressTransitionModel(_UnbuiltModel):
+    """Still UNAVAILABLE: no calibrated model is registered (S7 not built).  The
+    reason names the A6 label's approval state from rules/approvals.py (code,
+    not hashed) FOR THE EVALUATED RULE VERSION(S): pass `rule_version` or the
+    provider's `template`; with neither, the highest registered version is
+    checked and named.  Approval of the label does not make the gate available."""
     model_id = "STRESS_TRANSITION_3S_V1"
-    target = "P(stress event within the next 3 sessions) — A6 definition (DRAFT_PENDING_USER_APPROVAL)"
-    why = ("no calibrated stress-transition model (S7); the A6 stress label is still DRAFT and the audit counts "
-           "about 11 episodes in 5.7 years, too few to calibrate at 15–25 %")
+    target = "P(stress event within the next 3 sessions) — A6 definition (template.stress_event)"
+
+    def __init__(self, db: Optional[Session] = None, *, rule_version=None, template=None):
+        super().__init__(db)
+        self.rule_version, self.template = rule_version, template
+
+    @property
+    def why(self) -> str:                                     # type: ignore[override]
+        try:
+            from backend.rules import approvals as AP
+            info = AP.resolve_info("A6", rule_version=self.rule_version, template=self.template)
+        except Exception as exc:                              # pragma: no cover - defensive
+            info = {"approval_status": f"unknown ({type(exc).__name__})", "checked_in": [], "stale_reasons": []}
+        st = info["approval_status"]
+        where = ", ".join(info.get("checked_in") or []) or "no registered rule version"
+        if st == "APPROVED":
+            label = (f"the A6 stress label (as defined in {where}) is APPROVED by the user (2026-11-12, "
+                     "rules/definitions/approvals.toml) and labelled on stored history "
+                     "(scripts/label_stress_episodes.py, docs/STRESS_EPISODES.md), but no model has been built or "
+                     "calibrated on it")
+        elif st == "STALE":
+            reasons = "; ".join(info.get("stale_reasons") or []) or "approval record does not match"
+            label = f"the A6 approval is STALE for {where} ({reasons})"
+        else:
+            label = (f"the A6 stress label (as defined in {where}) is not approved "
+                     "(DRAFT_PENDING_USER_APPROVAL)")
+        return f"no calibrated stress-transition model (S7); {label}"
 
 
 class TouchProbabilityModel(_UnbuiltModel):

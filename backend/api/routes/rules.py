@@ -65,6 +65,44 @@ def _registered(db: Session) -> Optional[dict]:
         return None
 
 
+def _with_approvals(rv) -> list[dict]:
+    """The rule version's assumptions (as hashed) plus each one's approval state
+    from definitions/approvals.toml (NOT hashed; read-only — the hashed
+    `status` field is reported unchanged)."""
+    from backend.rules.approvals import approval_info
+    out = []
+    for a in rv.assumptions:
+        d = to_plain(a)
+        try:
+            info = approval_info(a, rv.template.stress_event)
+        except Exception as exc:                              # pragma: no cover - defensive
+            log.warning("rules: cannot read approvals: %s", exc)
+            info = {"approval_status": "UNKNOWN"}
+        d["approval_status"] = info["approval_status"]
+        if info["approval_status"] != "NONE":
+            d["approval"] = {k: info.get(k) for k in ("by", "date", "source", "note", "stale_reasons")}
+        out.append(d)
+    return out
+
+
+def _approvals_report() -> list[dict]:
+    try:
+        from backend.rules.approvals import approvals_report
+        return approvals_report()
+    except Exception as exc:                                  # pragma: no cover - defensive
+        log.warning("rules: cannot read approvals: %s", exc)
+        return []
+
+
+def _research_assumptions() -> list[dict]:
+    """R* assumptions of the DAILYRESEARCH family (latest version), with approval state."""
+    rs = registry.research_rules()
+    if not rs:
+        return []
+    rv = max(rs, key=lambda r: r.version)
+    return [a for a in _with_approvals(rv) if a["id"] in set(rv.research.assumption_ids)]
+
+
 def _with_registration(summary: dict, reg: Optional[dict]) -> dict:
     row = (reg or {}).get(summary["content_hash"])
     summary["registered"] = row is not None
@@ -116,8 +154,14 @@ def list_rules(db: Session = Depends(get_db)):
         "template_id_by_version": {str(v): rv.template.template_id for v, rv in by_version.items()},
         "versions": versions,
         # the LATEST version's assumptions (shared ones + its own, e.g. A14 for v2)
-        "assumptions": to_plain(latest_rv.assumptions) if latest_rv else [],
-        "assumptions_by_version": {str(v): to_plain(rv.assumptions) for v, rv in by_version.items()},
+        # each with `approval_status` (APPROVED / STALE / NONE) from definitions/approvals.toml — not hashed
+        "assumptions": _with_approvals(latest_rv) if latest_rv else [],
+        "assumptions_by_version": {str(v): _with_approvals(rv) for v, rv in by_version.items()},
+        "research_assumptions": _research_assumptions(),
+        "approvals": _approvals_report(),
+        "approvals_note": ("Approvals are recorded in backend/rules/definitions/approvals.toml (not hashed): "
+                           "no rule version or hash changes. An approval is STALE when the approved text changed. "
+                           "An approved A6 does not make the stress gate available (no calibrated model, S7)."),
         "registry_table_present": reg is not None,
         "startup_registration": dict(STARTUP),
     }

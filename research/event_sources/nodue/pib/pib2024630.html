@@ -1,0 +1,1003 @@
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+<head id="Head1"><title>
+	Press Release:Press Information Bureau
+</title><link href="css/style.css?v=1" rel="stylesheet" type="text/css" /><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><link rel="alternate stylesheet" href="css/change.css?v=1" media="screen" title="change" /><link rel="alternate stylesheet" href="css/green.css?v=1" media="screen" title="green" /><link rel="alternate stylesheet" href="css/yellow.css" media="screen" title="yellow" /><link rel="stylesheet" type="text/css" href="css/prtint.css" media="print" /><link rel="stylesheet" href="css/style3.1.css" type="text/css" />
+
+
+      <script src="js/jquery.min.js" type="text/javascript"></script>
+
+      <script type="text/javascript">
+            $(document).ready(function () {
+                  function getParameterByName(name) {
+                        var url = window.location.href;
+                        name = name.replace(/[\[\]]/g, '\\$&');
+                        var regex = new RegExp('[?&]' + name + '(=([^&#]*)|&|#|$)'),
+                              results = regex.exec(url);
+                        if (!results) return null;
+                        if (!results[2]) return '';
+                        return decodeURIComponent(results[2].replace(/\+/g, ' '));
+                  }
+                  // Get the IDs from the current page's URL
+                  let prid = parseInt(getParameterByName('PRID'), 10);
+
+                  if (!isNaN(prid) && prid > 0) {
+                        $.ajax({
+                              type: "POST",
+                              url: "AjaxMethod.aspx/UpdatePRHitCount",
+                              async: false,
+                              data: JSON.stringify({ 'PermId': prid }),
+                              contentType: "application/json; charset=utf-8",
+                              dataType: "json",
+                              success: function (response) {
+                                    console.log(response);
+                              },
+                              error: function (error) {
+                                    console.log("Error in AJAX request", error);
+                              }
+                        });
+                  } else {
+                        console.log("Invalid parameters:", prid);
+                  }
+
+            });
+      </script>
+      <style type="text/css">
+            .table-responsive {
+                  width: 100%;
+                  overflow-x: auto;
+            }
+
+            .banner {
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                  background-color: #000;
+                  color: #fff;
+                  padding: 20px;
+            }
+
+            full-width {
+                  width: 100%;
+            }
+
+            .logo-left, .logo-center, .countdown {
+                  display: flex;
+                  align-items: center;
+            }
+
+                  .logo-left img, .logo-center img {
+                        height: 70px;
+                  }
+
+            .countdown {
+                  text-align: center;
+                  background-color: var(--dbim-text, #150202);
+                  border-radius: 10px;
+                  padding: 10px;
+                  border: 2px solid grey;
+            }
+
+            .firstnumber {
+                  color: #000000;
+                  position: absolute;
+                  top: 50px;
+                  right: 90px;
+                  font-size: 30px;
+            }
+
+            .secondnumber {
+                  position: absolute;
+                  color: #000000;
+                  right: 45px;
+                  top: 50px;
+                  font-size: 30px;
+            }
+
+            .countdown .days {
+                  font-size: 35px;
+                  color: gold;
+            }
+
+            .countdown p {
+                  margin: 0;
+            }
+
+            .countdown .text {
+                  font-size: 16px;
+            }
+
+            a {
+                  word-break: break-all;
+            }
+
+            iframe, img {
+                  max-width: 100%;
+            }
+
+            @media(max-width:1199px) {
+                  .firstnumber {
+                        top: 40px;
+                        right: 72px;
+                        font-size: 30px;
+                  }
+
+                  .secondnumber {
+                        right: 35px;
+                        top: 40px;
+                        font-size: 30px;
+                  }
+            }
+
+            @media(max-width:990px) {
+                  .firstnumber {
+                        top: 25px;
+                        right: 54px;
+                        font-size: 30px;
+                  }
+
+                  .secondnumber {
+                        right: 25px;
+                        top: 25px;
+                        font-size: 30px;
+                  }
+            }
+
+            @media(max-width:768px) {
+                  .countdown, .days {
+                        font-size: 12px !important;
+                  }
+
+
+                  .firstnumber {
+                        top: 25%;
+                        right: 8%;
+                        font-size: 30px;
+                  }
+
+                  .secondnumber {
+                        right: 4.5%;
+                        top: 25%;
+                        font-size: 30px;
+                  }
+            }
+
+            @media(max-width:475px) {
+                  .countdown, .days {
+                        font-size: 10px !important;
+                        top: 20%;
+                  }
+
+                  .bannerimgdiv {
+                        padding: 0 !important;
+                  }
+
+                  .bannerimg {
+                        width: 108% !important;
+                  }
+            }
+      </style>
+      <script type="text/javascript">
+            $(function () {
+                  $("[id*=printPDF]").click(function () {
+                        $("[id*=hfGridHtml]").val($("#PdfDiv").html());
+                  });
+            });
+            $(function () {
+                  $("[id*=printPDFEvent]").click(function () {
+                        $("[id*=hfGridHtml]").val($("#PdfDiv").html());
+                  });
+            });
+      </script>
+
+      
+
+      <link id="pibConsentCss" href="/css/consent.css?v=8" rel="stylesheet" type="text/css" /><link id="pibFontsCss" href="/css/fonts-noto.css?v=6" rel="stylesheet" type="text/css" /><link id="pibDbimCss" href="/css/dbim.css?v=1120" rel="stylesheet" type="text/css" /><meta property="og:title" content="First Session of 18&lt;sup>th&lt;/sup> Lok Sabha to be Held from 24&lt;sup>th&lt;/sup> June to 3&lt;sup>rd&lt;/sup> July, 2024" /><meta property="og:url" content="www.pib.gov.in/Pressreleaseshare.aspx?PRID=2024630" /><meta property="og:description" content="The first session of 18th Lok Sabha will be held from 24th June, 2024 to 3rd July, 2024. This sessio" /><meta property="og:image" content="https:/pib.gov.in/images/indian-emblem.png" />
+                                <script>!function(e){var n="https://s.go-mpulse.net/boomerang/";if("False"=="True")e.BOOMR_config=e.BOOMR_config||{},e.BOOMR_config.PageParams=e.BOOMR_config.PageParams||{},e.BOOMR_config.PageParams.pci=!0,n="https://s2.go-mpulse.net/boomerang/";if(window.BOOMR_API_key="C4E7H-KSCMC-422L4-W3EM5-U36MF",function(){function e(){if(!i){var e=document.createElement("script");e.id="boomr-scr-as",e.src=window.BOOMR.url,e.async=!0,o.parentNode.appendChild(e),i=!0}}function t(e){i=!0;var n,t,a,r,d=document,O=window;if(window.BOOMR.snippetMethod=e?"if":"i",t=function(e,n){var t=d.createElement("script");t.id=n||"boomr-if-as",t.src=window.BOOMR.url,BOOMR_lstart=(new Date).getTime(),e=e||d.body,e.appendChild(t)},!window.addEventListener&&window.attachEvent&&navigator.userAgent.match(/MSIE [67]\./))return window.BOOMR.snippetMethod="s",void t(o.parentNode,"boomr-async");a=document.createElement("IFRAME"),a.src="about:blank",a.title="",a.role="presentation",a.loading="eager",r=(a.frameElement||a).style,r.width=0,r.height=0,r.border=0,r.display="none",o.parentNode.appendChild(a);try{O=a.contentWindow,d=O.document.open()}catch(_){n=document.domain,a.src="javascript:var d=document.open();d.domain='"+n+"';void(0);",O=a.contentWindow,d=O.document.open()}if(n)d._boomrl=function(){this.domain=n,t()},d.write("<bo"+"dy onload='document._boomrl();'>");else if(O._boomrl=function(){t()},O.addEventListener)O.addEventListener("load",O._boomrl,!1);else if(O.attachEvent)O.attachEvent("onload",O._boomrl);d.close()}function a(e){window.BOOMR_onload=e&&e.timeStamp||(new Date).getTime()}if(!window.BOOMR||!window.BOOMR.version&&!window.BOOMR.snippetExecuted){window.BOOMR=window.BOOMR||{},window.BOOMR.snippetStart=(new Date).getTime(),window.BOOMR.snippetExecuted=!0,window.BOOMR.snippetVersion=12,window.BOOMR.url=n+"C4E7H-KSCMC-422L4-W3EM5-U36MF";var o=document.currentScript||document.getElementsByTagName("script")[0],i=!1,r=document.createElement("link");if(r.relList&&"function"==typeof r.relList.supports&&r.relList.supports("preload")&&"as"in r)window.BOOMR.snippetMethod="p",r.href=window.BOOMR.url,r.rel="preload",r.as="script",r.addEventListener("load",e),r.addEventListener("error",function(){t(!0)}),setTimeout(function(){if(!i)t(!0)},3e3),BOOMR_lstart=(new Date).getTime(),o.parentNode.appendChild(r);else t(!1);if(window.addEventListener)window.addEventListener("load",a,!1);else if(window.attachEvent)window.attachEvent("onload",a)}}(),"".length>0)if(e&&"performance"in e&&e.performance&&"function"==typeof e.performance.setResourceTimingBufferSize)e.performance.setResourceTimingBufferSize();!function(){if(BOOMR=e.BOOMR||{},BOOMR.plugins=BOOMR.plugins||{},!BOOMR.plugins.AK){var n=""=="true"?1:0,t="",a="fia4wcaxmkiaakqce3yeaaaadjvplix6-f-8cd2a83ca-clienttons-s.akamaihd.net",o="false"=="true"?2:1,i={"ak.v":"41","ak.cp":"1825201","ak.ai":parseInt("1215205",10),"ak.ol":"0","ak.cr":19,"ak.ipv":6,"ak.proto":"h2","ak.rid":"1d67fd0","ak.r":53878,"ak.a2":n,"ak.m":"","ak.n":"ff","ak.cport":52532,"ak.gh":"23.194.200.210","ak.quicv":"","ak.tlsv":"tls1.3","ak.0rtt":"","ak.0rtt.ed":"","ak.csrc":"-","ak.acc":"","ak.t":"1794482942","ak.ak":"hOBiQwZUYzCg5VSAfCLimQ==gqNSqfOVlqqFZEf144krpG8hZKrbAfaobdANmqrvo3jGMaxmw4lDCJ5tbWdqQba/ej6yA20SZF0QxWpoQI3RsNHWFW2DA7JyUOZzUq7m13aeOkFtm/UxuPf0qncE/+6dW4WHrdhMkIIoYLEMKKmY2yTVXdXIchJYwEgEzJVc4NuChdHuy9VTDSYwoL+i1dQ30ILGLskD0e5W3UTK721AOogmV4yLKt2FH6DDYjw76lyd2LsGMo4xRfcUWlU6wHVljWHvgljUgu65pxFo9GgJ+amXqanjhrcWTkGTwHFHWgAkMcyOXacKMSrNzOAaHp494JVjGUmY5m3lHRgve52FijPE7hmhqwDCykmv1ztr8nmJ7I1gbntB+YLDSY3vKrIwEl6ikie7xeoJSc7skpXLvxjpCs9XH03B20o/MsSJSrM=","ak.pv":"9","ak.dpoabenc":"","ak.tf":o};if(""!==t)i["ak.ruds"]=t;var r={i:!1,av:function(n){var t="http.initiator";if(n&&(!n[t]||"spa_hard"===n[t]))i["ak.feo"]=void 0!==e.aFeoApplied?1:0,BOOMR.addVar(i)},rv:function(){var e=["ak.cport","ak.cr","ak.csrc","ak.gh","ak.ipv","ak.m","ak.n","ak.ol","ak.proto","ak.quicv","ak.tlsv","ak.0rtt","ak.0rtt.ed","ak.r","ak.acc","ak.t","ak.tf"];BOOMR.removeVar(e)}};BOOMR.plugins.AK={akVars:i,akDNSPreFetchDomain:a,init:function(){if(!r.i){var e=BOOMR.subscribe;e("before_beacon",r.av,null,null),e("onbeacon",r.rv,null,null),r.i=!0}return this},is_complete:function(){return!0}}}}()}(window);</script></head>
+<body>
+    
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"
+     style="position:absolute;width:0;height:0;overflow:hidden" id="dbim-icon-sprite">
+    <defs>
+        <symbol id="icon-angle-double-left" viewBox="0 0 24 24"><path d="M11.6 4.6 4.2 12l7.4 7.4 2.2-2.2L8.6 12l5.2-5.2z"/><path d="M19 4.6 11.6 12 19 19.4l2.2-2.2L16 12l5.2-5.2z"/></symbol>
+        <symbol id="icon-angle-double-right" viewBox="0 0 24 24"><path d="M12.4 4.6 10.2 6.8 15.4 12l-5.2 5.2 2.2 2.2L19.8 12z"/><path d="M5 4.6 2.8 6.8 8 12l-5.2 5.2L5 19.4 12.4 12z"/></symbol>
+        <symbol id="icon-arrow-left" viewBox="0 0 24 24"><path d="M20.8 10.6H9.6v2.8h11.2z"/><path d="M10.8 5.6 3.2 12l7.6 6.4z"/></symbol>
+        <symbol id="icon-arrow-right" viewBox="0 0 24 24"><path d="M3.2 10.6h11.2v2.8H3.2z"/><path d="M13.2 5.6 20.8 12l-7.6 6.4z"/></symbol>
+        <symbol id="icon-blogger" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M6.4 2.4h11.2a4 4 0 0 1 4 4v11.2a4 4 0 0 1-4 4H6.4a4 4 0 0 1-4-4V6.4a4 4 0 0 1 4-4zm2.8 5.2a2 2 0 0 0 0 4h2.4a2 2 0 0 0 0-4zm0 5.6a2 2 0 0 0 0 4h5.6a2 2 0 0 0 0-4z"/></symbol>
+        <symbol id="icon-calendar" viewBox="0 0 24 24"><path d="M7.6 2.4H10v2.4H7.6z"/><path d="M14 2.4h2.4v2.4H14z"/><path fill-rule="evenodd" d="M4 4.8h16a1.6 1.6 0 0 1 1.6 1.6v13.2a1.6 1.6 0 0 1-1.6 1.6H4a1.6 1.6 0 0 1-1.6-1.6V6.4A1.6 1.6 0 0 1 4 4.8zm.4 5.6v8.4h15.2v-8.4z"/><path d="M6.4 12.4h3.2v3.2H6.4z"/></symbol>
+        <symbol id="icon-chevron-left" viewBox="0 0 24 24"><path d="M15.4 4.6 8 12l7.4 7.4 2.2-2.2L12.4 12l5.2-5.2z"/></symbol>
+        <symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="M8.6 4.6 6.4 6.8 11.6 12l-5.2 5.2 2.2 2.2L16 12z"/></symbol>
+        <symbol id="icon-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></symbol>
+        <symbol id="icon-download" viewBox="0 0 24 24"><path d="M10.8 3h2.4v7.6h3.4L12 16.6l-4.6-6h3.4z"/><path d="M4 17.2h2.4v2.4h11.2v-2.4H20v3.2a1.4 1.4 0 0 1-1.4 1.4H5.4A1.4 1.4 0 0 1 4 20.4z"/></symbol>
+        <symbol id="icon-facebook" viewBox="0 0 24 24"><path d="M13.6 21.6v-8.4h2.8l.42-3.3h-3.22V7.8c0-.95.27-1.6 1.64-1.6h1.74V3.26a23 23 0 0 0-2.54-.13c-2.5 0-4.22 1.53-4.22 4.34v2.43H7.4v3.3h2.82v8.4z"/></symbol>
+        <symbol id="icon-fact-check" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4 3.6 5.6v6.2c0 4.6 3.4 8.6 8.4 9.8 5-1.2 8.4-5.2 8.4-9.8V5.6zm-1 13.2-3.6-3.6 1.7-1.7 1.9 1.9 4.5-4.5 1.7 1.7z"/></symbol>
+        <symbol id="icon-hashtag" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M8.8 3h2.4l-1 6h3.2l1-6h2.4l-1 6h3.4v2.4h-3.8l-.6 3.2h3.6V17h-4l-1 5h-2.4l1-5h-3.2l-1 5H5.4l1-5H3V14.6h3.8l.6-3.2H3.8V9h4zm.6 8.4-.6 3.2h3.2l.6-3.2z"/></symbol>
+        <symbol id="icon-home" viewBox="0 0 24 24"><path d="M12 3.4 2.8 11.6h2.4v8.4a1 1 0 0 0 1 1h3.3v-5.4h5v5.4h3.3a1 1 0 0 0 1-1v-8.4h2.4z"/></symbol>
+        <symbol id="icon-instagram" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M7.6 2.4h8.8a5.2 5.2 0 0 1 5.2 5.2v8.8a5.2 5.2 0 0 1-5.2 5.2H7.6a5.2 5.2 0 0 1-5.2-5.2V7.6a5.2 5.2 0 0 1 5.2-5.2zm0 2.4a2.8 2.8 0 0 0-2.8 2.8v8.8a2.8 2.8 0 0 0 2.8 2.8h8.8a2.8 2.8 0 0 0 2.8-2.8V7.6a2.8 2.8 0 0 0-2.8-2.8z"/><path fill-rule="evenodd" d="M12 6.8a5.2 5.2 0 1 0 0 10.4 5.2 5.2 0 0 0 0-10.4zm0 2.4a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6z"/><circle cx="17.3" cy="6.7" r="1.3"/></symbol>
+        <symbol id="icon-linkedin" viewBox="0 0 24 24"><path d="M4.8 8.8h3.6v12H4.8z"/><circle cx="6.6" cy="5.4" r="2.1"/><path d="M10.8 8.8h3.45v1.65h.05c.48-.9 1.65-1.85 3.4-1.85 3.63 0 4.3 2.35 4.3 5.4v6.6h-3.6v-5.85c0-1.4-.03-3.2-1.95-3.2-1.95 0-2.25 1.52-2.25 3.1v5.95h-3.6z"/></symbol>
+        <symbol id="icon-mail" viewBox="0 0 24 24"><path d="M2.4 7.6v9.2a1.6 1.6 0 0 0 1.6 1.6h16a1.6 1.6 0 0 0 1.6-1.6V7.6L12 14z"/><path d="M21.2 5.4H2.8L12 11.8z"/></symbol>
+        <symbol id="icon-mail-open" viewBox="0 0 24 24"><path d="M2.4 9.8h19.2v9.6A1.6 1.6 0 0 1 20 21H4a1.6 1.6 0 0 1-1.6-1.6z"/><path d="M12 2.6 21.6 9.2h-3.8L12 5.3 6.2 9.2H2.4z"/><path d="m3.9 11.2 8.1 5.4 8.1-5.4 1.5 1.3-9.6 6.4-9.6-6.4z"/></symbol>
+        <symbol id="icon-map-marker" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4a7 7 0 0 0-7 7c0 5.2 7 12.2 7 12.2s7-7 7-12.2a7 7 0 0 0-7-7zm0 9.6a2.6 2.6 0 1 1 0-5.2 2.6 2.6 0 0 1 0 5.2z"/></symbol>
+        <symbol id="icon-newspaper" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2.8 4.4h14.8v15.2H2.8zm2 2v11.2h10.8V6.4z"/><path d="M6 7.6h8.4v1.6H6z"/><path d="M6 10.8h8.4v1.6H6z"/><path d="M6 14h5.2v1.6H6z"/><path d="M18.4 8.4h2.8v9.6a1.4 1.4 0 0 1-2.8 0z"/></symbol>
+        <symbol id="icon-pause" viewBox="0 0 24 24"><rect x="7.4" y="4" width="3.6" height="16" rx="0.9"/><rect x="13" y="4" width="3.6" height="16" rx="0.9"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="M8 4.5v15l12-7.5z"/></symbol>
+        <symbol id="icon-picture" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2.4 5.2h19.2v13.6H2.4zm2 2v9.6h15.2V7.2z"/><path d="M5.6 16.4 10 11l2.6 3 2-2.2 4 4.6z"/><circle cx="8" cy="10.4" r="1.5"/></symbol>
+        <symbol id="icon-press-conference" viewBox="0 0 24 24"><circle cx="12" cy="5.2" r="2.6"/><path d="M7.6 12.2a4.4 4.4 0 0 1 8.8 0z"/><circle cx="4.9" cy="9.6" r="2.2"/><path d="M1.8 15.2a3.1 3.1 0 0 1 6.2 0z"/><circle cx="19.1" cy="9.6" r="2.2"/><path d="M16 15.2a3.1 3.1 0 0 1 6.2 0z"/><path d="M6.6 13.6h10.8l2.2 7.8H4.4z"/></symbol>
+        <symbol id="icon-print" viewBox="0 0 24 24"><path d="M6.4 2.8h11.2v4.4H6.4z"/><path d="M4 8.4h16a1.6 1.6 0 0 1 1.6 1.6v5.6a1.6 1.6 0 0 1-1.6 1.6h-1.6v-2.8H6v2.8H4a1.6 1.6 0 0 1-1.6-1.6V10A1.6 1.6 0 0 1 4 8.4z"/><path d="M7.2 15.6h9.6v5.6H7.2z"/></symbol>
+        <symbol id="icon-rss" viewBox="0 0 24 24"><circle cx="4.8" cy="19.2" r="2.4"/><path d="M2.4 11.2v3.2a6.4 6.4 0 0 1 6.4 6.4H12A9.6 9.6 0 0 0 2.4 11.2z"/><path d="M2.4 4.8V8A13.6 13.6 0 0 1 16 21.6h3.2A16.8 16.8 0 0 0 2.4 4.8z"/></symbol>
+        <symbol id="icon-search-plus" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10 2.8a7.2 7.2 0 1 0 0 14.4 7.2 7.2 0 0 0 0-14.4zm0 2.4a4.8 4.8 0 1 1 0 9.6 4.8 4.8 0 0 1 0-9.6z"/><path d="M15.3 14.6 21.2 20.5l-1.5 1.5-5.9-5.9z"/><path d="M9.2 6.8h1.6v2.4h2.4v1.6h-2.4v2.4H9.2v-2.4H6.8V9.2h2.4z"/></symbol>
+        <symbol id="icon-share" viewBox="0 0 24 24"><circle cx="18" cy="5.6" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="18.4" r="3"/><path d="M8.3 10.9 15.7 7.2l.9 1.8-7.4 3.7z"/><path d="M9.2 13.1 16.6 16.8l-.9 1.8-7.4-3.7z"/></symbol>
+        <symbol id="icon-twitter" viewBox="0 0 24 24"><path d="M4.2 3h4.3l11.3 18h-4.3z"/><path d="M19.3 3h-2.6L4.2 21h2.6z"/></symbol>
+        <symbol id="icon-university" viewBox="0 0 24 24"><path d="M12 2.4 21.6 7.2v1.6H2.4V7.2z"/><path d="M4.8 10.4h2.4v8H4.8z"/><path d="M9.2 10.4h2.4v8H9.2z"/><path d="M13.4 10.4h2.4v8h-2.4z"/><path d="M17.6 10.4H20v8h-2.4z"/><path d="M3.2 19.8h17.6v1.8H3.2z"/></symbol>
+        <symbol id="icon-volume-up" viewBox="0 0 24 24"><path d="M3.2 9.2h3.3l5-4.2v14l-5-4.2H3.2z"/><path d="M14.6 8.4a5 5 0 0 1 0 7.2l1.6 1.6a7.2 7.2 0 0 0 0-10.4z"/><path d="M17.4 5.6a8.8 8.8 0 0 1 0 12.8l1.5 1.5a10.9 10.9 0 0 0 0-15.8z"/></symbol>
+        <symbol id="icon-whatsapp" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4a9.5 9.5 0 0 0-8.1 14.5L2.4 21.6l4.8-1.4A9.5 9.5 0 1 0 12 2.4zm0 2.2a7.3 7.3 0 1 1-3.8 13.5l-.4-.2-2.6.7.7-2.5-.3-.4A7.3 7.3 0 0 1 12 4.6z"/><path d="M9.4 7.8c-.2-.5-.4-.5-.6-.5h-.5a1 1 0 0 0-.7.3c-.3.3-.9.9-.9 2.1s.9 2.4 1 2.6c.1.2 1.7 2.8 4.3 3.8 2.1.8 2.6.7 3 .6.5 0 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.5-.3-1.6-.8c-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6 6 0 0 1-1.8-1.1 6.6 6.6 0 0 1-1.2-1.6c-.1-.2 0-.4.1-.5l.4-.5.3-.5v-.5z"/></symbol>
+        <symbol id="icon-youtube" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M21.6 7.2a2.8 2.8 0 0 0-2-2C17.9 4.8 12 4.8 12 4.8s-5.9 0-7.6.4a2.8 2.8 0 0 0-2 2A29 29 0 0 0 2 12a29 29 0 0 0 .4 4.8 2.8 2.8 0 0 0 2 2c1.7.4 7.6.4 7.6.4s5.9 0 7.6-.4a2.8 2.8 0 0 0 2-2A29 29 0 0 0 22 12a29 29 0 0 0-.4-4.8zM10.2 15.1V8.9l5.1 3.1z"/></symbol>
+    </defs>
+</svg>
+
+      <form method="post" action="./PressReleaseIframePage.aspx?PRID=2024630&amp;reg=3&amp;lang=1" id="form1">
+<div class="aspNetHidden">
+<input type="hidden" name="sc_HiddenField" id="sc_HiddenField" value="" />
+<input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value="" />
+<input type="hidden" name="__EVENTARGUMENT" id="__EVENTARGUMENT" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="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" />
+</div>
+
+<script type="text/javascript">
+//<![CDATA[
+var theForm = document.forms['form1'];
+if (!theForm) {
+    theForm = document.form1;
+}
+function __doPostBack(eventTarget, eventArgument) {
+    if (!theForm.onsubmit || (theForm.onsubmit() != false)) {
+        theForm.__EVENTTARGET.value = eventTarget;
+        theForm.__EVENTARGUMENT.value = eventArgument;
+        theForm.submit();
+    }
+}
+//]]>
+</script>
+
+
+<script src="/WebResource.axd?d=pynGkmcFUV13He1Qd6_TZPQet1wIx1Q48y3xJY2k25Y7qxH5RrQ9qQcN-OiTC9guZtri9w2&amp;t=639191042600000000" type="text/javascript"></script>
+
+
+<script src="/ScriptResource.axd?d=x6wALODbMJK5e0eRC_p1LdIxBJXt0U_WW5GWfJqHAqo6frgCmGRfEywglicTersO2OKrFhK1gAIp0Wk2al2YrpdR3uWqH6f4nfjBsCyRUfTUUVmb0&amp;t=ffffffffecf8d3f2" type="text/javascript"></script>
+<script src="/ScriptResource.axd?d=P5lTttoqSeZXoYRLQMIScH645UK3RD852IErF2548Wz9Ssv0rLjB4fhVKnHcMpqkaMHpNAGOeWY02Lf4aBYN9-dVBme_SNK5KJwmFQNpMixYDZ7M0&amp;t=ffffffffecf8d3f2" type="text/javascript"></script>
+<script src="/PressReleaseIframePage.aspx?_TSM_HiddenField_=sc_HiddenField&amp;_TSM_CombinedScripts_=%3b%3bAjaxControlToolkit%2c+Version%3d3.5.7.123%2c+Culture%3dneutral%2c+PublicKeyToken%3d28f01b0e84b6d53e%3aen-US%3a5a4df314-b4a2-4da2-a207-9284f1b1e96c%3ade1feab2%3af2c8e708%3a8613aea7%3af9cec9bc%3a3202a5a2%3aab09e3fe%3a87104b7c%3a720a52bf%3a589eaa30%3aa67c2700%3abe6fb298" type="text/javascript"></script>
+<div class="aspNetHidden">
+
+	<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="8166A38A" />
+	<input type="hidden" name="__VIEWSTATEENCRYPTED" id="__VIEWSTATEENCRYPTED" value="" />
+	<input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="C8RXcCfixSqfFSrY07MGD4Ux8VS1lX8YyLuwHqcGByYloarXiOWhnJRMxuz4CnvOV++G8ymsqazJrox3WcUpXPTsATRITHcjfPaIJsvVxWjsTQXy5XTbN9P26bfFy2vt7hwW9q8/X6yORJg8z8T339fvnaQbzGyrTLeN6bK+cu3akfQLEYT0rKY6ORO8dhaQSqy2mB2EtydQKOoWgovjxpqEL9Bj45Ti91dNQHJa+xvzH0xwVle8vcswJoxfxZ4sTYVO8MZP7b7DEuTMRyJxxzrhxp4s/9EX2LHvnQrgGnQBFtTL" />
+</div>
+                              
+            <div id="templateCss"></div>
+            <script type="text/javascript">
+//<![CDATA[
+Sys.WebForms.PageRequestManager._initialize('sc', 'form1', ['tupdate12','update12'], [], [], 90, '');
+//]]>
+</script>
+
+            <input type="hidden" name="hfGridHtml" id="hfGridHtml" />
+            <div class="container" style='margin-bottom: 50px;'>
+                  <div id="accessories">
+
+                        <input type="image" name="printPDF" id="printPDF" title="Download in PDF" src="images/downloadicon1.png" alt="pdf" />
+                        <div class="pull-right" style="display: flex">
+                              <div id="voll"></div>
+                              <div id="vollDT"></div>
+                              
+                              
+
+<span class="print-icons">
+<input type="image" name="Print1$print" id="Print1_print" aria-label="Print" src="images/printer_icon.png" alt="print page button" style="padding: 5px 10px 5px 10px;" />
+</span>
+                        </div>
+                  </div>
+                  <input type="hidden" name="hydpermid" id="hydpermid" value="2024630" />
+                  
+
+
+
+                  <div class="innner-page-main-about-us-content-right-part">
+
+                        <div id="MinistryName" class="MinistryNameSubhead text-center">
+                              Ministry of Parliamentary Affairs
+                        </div>
+                        
+                        <div id="lg_g"><div class='log_oo'>  <img src='https://static.pib.gov.in/WriteReadData/specificdocs/photo/2021/aug/ph202183101.png' alt='azadi ka amrit mahotsav' /> </div></div>
+
+
+
+
+
+                        <div class="text-center event-heading-background">
+                              
+                              <h1 id="Titleh2">
+                                    First Session of 18<sup>th</sup> Lok Sabha to be Held from 24<sup>th</sup> June to 3<sup>rd</sup> July, 2024
+                              </h1>
+                              <h3 id="Subtitleh3">
+                                    <span id="ltrSubtitle"></span>
+                              </h3>
+                        </div>
+
+                        <div id="PrDateTime" class="ReleaseDateSubHeaddateTime text-center pt20">
+                              Posted On:
+                12 JUN 2024 1:42PM by PIB Delhi
+                        </div>
+                        
+                        <div class='pt20'>
+                        </div>
+                        <input type="hidden" name="hydphotoUrl" id="hydphotoUrl" />
+                        
+                        <p style="text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,serif">The first session of 18<sup>th</sup> Lok Sabha will be held from 24<sup>th</sup> June, 2024 to 3<sup>rd</sup> July, 2024. This session will witness oath/affirmation of the newly elected members of the Lok Sabha, election of Speaker, address of Hon&rsquo;ble President of India and the discussion thereon. Union Minister of Parliamentary Affairs, Shri Kiran Rijiju informed these details through a post in social media platform &lsquo;X&rsquo;(formerly twitter). Minister also informed that the 264<sup>th</sup> session of Rajya Sabha will commence on 27<sup>th</sup> June, 2024 and will conclude on 3<sup>rd</sup> July, 2024.</span></span></p>
+
+<p style="text-align:center"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,serif"><img src="https://static.pib.gov.in/WriteReadData/userfiles/image/image0017EKI.png" style="height:137px; width:601px" /></span></span></p>
+
+<p style="text-align:justify">&nbsp;</p>
+
+<p style="text-align:center"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,serif">****</span></span></p>
+
+<p style="text-align:justify"><strong><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,serif">BY/ST</span></span></strong></p>
+
+
+                        
+                        <div id="reel_pic">
+                        </div>
+
+
+
+                        
+                        <br />
+                        <span id="ReleaseId">(Release ID: 2024630)</span>
+                        <span id="lblViews">Visitor Counter : 15089</span>
+                        <div>
+                              
+                        </div>
+                        
+
+                        <span id="lblRefPhoto"></span>
+
+                        <div class="BackgroundRelease">
+                              
+                        </div>
+                        <div>
+                              
+                        </div>
+                        <div class="ReleaseLang">Read this release in: 
+                        
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2024698' target="_blank">
+                                          हिन्दी </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2024765' target="_blank">
+                                          Hindi_MP </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2024969' target="_blank">
+                                          Punjabi </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2024641' target="_blank">
+                                          Gujarati </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2024759' target="_blank">
+                                          Tamil </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2024674' target="_blank">
+                                          Malayalam </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2024691' target="_blank">
+                                          Manipuri </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2024806' target="_blank">
+                                          Assamese </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2024741' target="_blank">
+                                          Bengali </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2024733' target="_blank">
+                                          Khasi </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2024685' target="_blank">
+                                          Urdu </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2024749' target="_blank">
+                                          Telugu </a>
+                              
+                        </div>
+
+                        <div class="RelTag">
+                              <ul>
+                                    
+                              </ul>
+                        </div>
+                        <div class="clear">
+                        </div>
+                        <div id="RelLink" class="RelLink">
+                              <ul>
+                                    
+                                    
+                              </ul>
+                        </div>
+                        <center>
+                              
+                        </center>
+                  </div>
+
+                  <div id="update12">
+	
+                              
+                              <input type="hidden" name="Hidden" id="Hidden" />
+                              <div id="P_CategoryManagement" class="ModalWindow" style="border-width:0px;height:60%;width:60%;overflow:auto;display: none">
+		
+                                    <div>
+                                          <input type="image" name="btnClose" id="btnClose" src="images/close_flat_icon.png" />
+                                    </div>
+                                    <div id="description">
+                                    </div>
+                                    <div class="text-center">
+                                          <h2>
+                                                
+                                                <br>
+                                                
+                                          </h2>
+                                    </div>
+                                    <br />
+                                    <div class="clear">
+                                    </div>
+                                    
+                              
+	</div>
+                        
+</div>
+            </div>
+            
+            <div id="PdfDiv" style="display: none;">
+                  <table width="100%">
+                        <tr>
+                              <td style="font-weight: 200; text-align: center">
+                                    Ministry of Parliamentary Affairs
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 200; text-align: center; font-size: 30px;">
+                                          First Session of 18<sup>th</sup> Lok Sabha to be Held from 24<sup>th</sup> June to 3<sup>rd</sup> July, 2024
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 200; text-align: center; font-size: 30px;">
+                                          
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="text-align: center; font-size: 14px;">
+                                          Posted On:
+                        12 JUN 2024 1:42PM by PIB Delhi
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 200; text-align: left; font-size: 16px;">
+                                          <p style="text-align:justify"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,serif">The first session of 18<sup>th</sup> Lok Sabha will be held from 24<sup>th</sup> June, 2024 to 3<sup>rd</sup> July, 2024. This session will witness oath/affirmation of the newly elected members of the Lok Sabha, election of Speaker, address of Hon&rsquo;ble President of India and the discussion thereon. Union Minister of Parliamentary Affairs, Shri Kiran Rijiju informed these details through a post in social media platform &lsquo;X&rsquo;(formerly twitter). Minister also informed that the 264<sup>th</sup> session of Rajya Sabha will commence on 27<sup>th</sup> June, 2024 and will conclude on 3<sup>rd</sup> July, 2024.</span></span></p>
+
+<p style="text-align:center"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,serif"><img src="https://static.pib.gov.in/WriteReadData/userfiles/image/image0017EKI.png" style="height:137px; width:601px" /></span></span></p>
+
+<p style="text-align:justify">&nbsp;</p>
+
+<p style="text-align:center"><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,serif">****</span></span></p>
+
+<p style="text-align:justify"><strong><span style="font-size:12.0pt"><span style="font-family:&quot;Times New Roman&quot;,serif">BY/ST</span></span></strong></p>
+
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 100; text-align: left; font-size: 16px;">
+                                          (Release ID: 2024630)
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                              </td>
+                        </tr>
+                        <tr>
+                              <td style="font-weight: 200; text-align: center; font-size: 24px;"></td>
+                        </tr>
+                  </table>
+            </div>
+            <div class="clearfix">
+            </div>
+
+            
+
+            <div class="section1">
+                  <div id="frst_t">
+                        <div id="arr_rm"><div class='sticky-social_mb'><ul class='social_mb'><a href='http://www.facebook.com/share.php?u=https://pib.gov.in/PressReleasePage.aspx?PRID=2024630' target='_blank'><li class='fb_b'   ></li></a><a href='https://twitter.com/intent/tweet?url=https://pib.gov.in/PressReleasePage.aspx?PRID=2024630&text=First Session of 18<sup>th Lok Sabha to be Held from 24th June to 3rd July, 2024' target='_blank'><li class='twitter_r'  > </li></a><a href='https://api.whatsapp.com/send?text=https://pib.gov.in/PressReleasePage.aspx?PRID=2024630' target='_blank'><li class='whatsapp_r'  ></li></a><a href='https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=&su=First Session of 18<sup>th Lok Sabha to be Held from 24th June to 3rd July, 2024&body=https://pib.gov.in/PressReleasePage.aspx?PRID=2024630&ui=2&tf=1&pli=1' title='Share by Email' target='_blank'><li class='fa-envelope_r' ></li></a><a href='https://www.linkedin.com/shareArticle?mini=true&url=https://pib.gov.in/PressReleasePage.aspx?PRID=2024630&title=First Session of 18<sup>th Lok Sabha to be Held from 24th June to 3rd July, 2024&summary=My%20favorite%20developer%20program&source=LinkedIn' target='_blank'><li class='fa-linkedin_r'  ></li></a></ul></div></div>
+                  </div>
+                  <div id="second_t">
+                        <div id="sndr_rm"><div class='sticky-social'><ul class='social'><a href='http://www.facebook.com/share.php?u=https://pib.gov.in/PressReleasePage.aspx?PRID=2024630' target='_blank'><li class='fb_b'   ></li></a><a href='https://twitter.com/intent/tweet?url=https://pib.gov.in/PressReleasePage.aspx?PRID=2024630&text=First Session of 18<sup>th Lok Sabha to be Held from 24th June to 3rd July, 2024' target='_blank'><li class='twitter_r'  > </li></a><a href='https://api.whatsapp.com/send?text=https://pib.gov.in/PressReleasePage.aspx?PRID=2024630' target='_blank'><li class='whatsapp_r'  ></li></a><a href='https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=&su=First Session of 18<sup>th Lok Sabha to be Held from 24th June to 3rd July, 2024&body=https://pib.gov.in/PressReleasePage.aspx?PRID=2024630&ui=2&tf=1&pli=1' title='Share by Email' target='_blank'><li class='fa-envelope_r' ></li></a><a href='https://www.linkedin.com/shareArticle?mini=true&url=https://pib.gov.in/PressReleasePage.aspx?PRID=2024630&title=First Session of 18<sup>th Lok Sabha to be Held from 24th June to 3rd July, 2024&summary=My%20favorite%20developer%20program&source=LinkedIn' target='_blank'><li class='fa-linkedin_r'  ></li></a></ul></div></div>
+                  </div>
+            </div>
+            <input type="hidden" name="ltrTitlee" id="ltrTitlee" value="First Session of 18th Lok Sabha to be Held from 24th June to 3rd July, 2024" />
+            <input type="hidden" name="ltrSubtitlee" id="ltrSubtitlee" />
+            <input type="hidden" name="ltrDescriptionn" id="ltrDescriptionn" value="&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,serif&quot;>The first session of 18th Lok Sabha will be held from 24th June, 2024 to 3rd July, 2024. This session will witness oath/affirmation of the newly elected members of the Lok Sabha, election of Speaker, address of Hon&amp;rsquo;ble President of India and the discussion thereon. Union Minister of Parliamentary Affairs, Shri Kiran Rijiju informed these details through a post in social media platform &amp;lsquo;X&amp;rsquo;(formerly twitter). Minister also informed that the 264th session of Rajya Sabha will commence on 27th June, 2024 and will conclude on 3rd July, 2024.&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:center&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,serif&quot;>&lt;img src=&quot;https://static.pib.gov.in/WriteReadData/userfiles/image/image0017EKI.png&quot; style=&quot;height:137px; width:601px&quot; />&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&amp;nbsp;&lt;/p>
+
+&lt;p style=&quot;text-align:center&quot;>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,serif&quot;>****&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;strong>&lt;span style=&quot;font-size:12.0pt&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,serif&quot;>BY/ST&lt;/span>&lt;/span>&lt;/strong>&lt;/p>
+" />
+            <script type="text/javascript">
+                  var mPlayer = document.getElementById("background_music");
+                  var mPlayAction = document.getElementById("playbutton");
+
+                  var isPlaying = false;
+
+                  function playAudio() {
+                        mPlayer.play();
+                        isPlaying = true;
+                        document.getElementById('stopA').style.display = "block";
+                        document.getElementById('playA').style.display = "none";
+                  }
+
+                  function pauseAudio() {
+                        mPlayer.pause();
+                        isPlaying = false;
+                        document.getElementById('playA').style.display = "block";
+                        document.getElementById('stopA').style.display = "none";
+                  }
+                  //function HandleAudio() {
+                  //    if (isPlaying == true) {
+                  //        //Playing already Pause it
+                  //        pauseAudio();
+                  //    } else {
+                  //        //Play the music
+                  //        playAudio();
+                  //    }
+                  //}
+            </script>
+            <script type="text/javascript">
+                  var synth = window.speechSynthesis;
+
+            
+                  function CleanHtml(html) {
+
+                        html = html.replace(/<script[\s\S]*?<\/script>/gi, '');
+
+                        return html;
+                  }
+                  function stripHtml(html) {
+                        let tmp = document.createElement("DIV");
+                        tmp.innerHTML = CleanHtml(html);
+                        return tmp.textContent || tmp.innerText || "";
+                  }
+            </script>
+            <script type="text/javascript">
+                  $(document).ready(function () {
+                        //for responsive tables
+                        $("table").each(function () {
+                              if (!$(this).closest(".table-responsive").length) {
+                                    $(this).wrap("<div class='table-responsive'></div>");
+                              }
+                        });
+
+                        var width = $(window).width();
+                        if (width < 768) {
+
+                              // Extra Small Device
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+
+                        } else if (width < 991) {
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+                              // Small Device
+
+                        } else if (width < 1199) {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Medium Device
+
+                        } else {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Large Device
+
+                        }
+                  });
+            </script>
+            <script type="text/javascript">
+                  $(document).ready(function () {
+                        var width = $(window).width();
+                        if (width < 768) {
+
+                              // Extra Small Device
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+
+                        } else if (width < 991) {
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+                              // Small Device
+
+                        } else if (width < 1199) {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Medium Device
+
+                        } else {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Large Device
+
+                        }
+                  });
+            </script>
+            
+            <style type="text/css">
+                  @media print {
+                        .sticky-social, .sticky-social_mb, .pull-right, #printPDF {
+                              display: none !important;
+                        }
+                  }
+
+                  .f_vl {
+                        padding-right: 30px;
+                        font-size: 17px;
+                        cursor: pointer;
+                  }
+
+                  .log_oo {
+                        // width: 20%;
+                        display: flex;
+                        justify-content: space-between;
+                  }
+
+                        .log_oo img {
+                              width: 150px;
+                              /*width: 100%;
+                    height: auto;*/
+                        }
+
+                  .sticky-social_mb {
+                        position: fixed;
+                        bottom: 0px;
+                        padding: 0px;
+                        margin: 0px;
+                        width: 100%;
+                  }
+
+                  .social_mb {
+                        list-style: none;
+                        display: flex;
+                        width: 100%;
+                        margin-bottom: -8px;
+                  }
+
+                        .social_mb a {
+                              padding: 8px 0px;
+                              font-size: 30px;
+                              transition: all 0.8s ease-in-out;
+                              width: 20% !important;
+                              text-align: center;
+                        }
+            </style>
+            <style type="text/css">
+                  .section1 {
+                        position: relative;
+                        padding: 10px 0px;
+                        width: 100%;
+                  }
+
+
+
+                  .sticky-social {
+                        position: fixed;
+                        top: 20px;
+                        left: 0px;
+                        padding: 0px;
+                        margin: 0px;
+                  }
+
+                  .social {
+                        list-style: none;
+                  }
+
+                        .social a li {
+                              padding: 8px 12px;
+                              font-size: 25px;
+                              transition: all 0.8s ease-in-out;
+                        }
+
+                              .social a li:hover {
+                                    margin-right: -30px;
+                                    box-shadow: 2px 5px 10px grey;
+                              }
+
+                                    .social a li:hover .fa {
+                                          margin-left: 20px;
+                                    }
+
+                  .fb_b {
+                        /* background-color: var(--dbim-key, #0F5757);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .twitter_r {
+                        /* background-color: rgb(29, 161, 242);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .whatsapp_r {
+                        /* background-color: var(--dbim-key, #0F5757);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .fa-envelope_r {
+                        /* background-color: var(--dbim-key, #0F5757);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .fa-linkedin_r {
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+            </style>
+            <style type="text/css">
+                  @media only screen and (max-device-width: 767px) {
+                        p span img {
+                              max-width: 90% !important;
+                              height: auto !important;
+                        }
+
+                        p img {
+                              max-width: 90% !important;
+                              height: auto !important;
+                        }
+
+                        h2 {
+                              font-size: var(--dbim-h2, 20px);   /* was 20px !important - the !important blocked A+/A- */
+                              font-weight: 600 !important;
+                        }
+
+                        h3 {
+                              font-size: var(--dbim-h3, 16px);   /* was 16px !important */
+                              font-weight: 600 !important;
+                        }
+                  }
+            </style>
+            <style type="text/css">
+                  /* === Film Roll Badge Styling(IFFI2025 countdown) === */
+                  .film-roll-badge {
+                        position: absolute;
+                        top:82%;
+                        right: 20px;
+                        width: 230px;
+                        height: 70px;
+                        background: repeating-linear-gradient( to right, var(--dbim-green-key, #0F5757) 0px, var(--dbim-green-key, #0F5757) 18px, var(--dbim-text, #150202) 18px, var(--dbim-text, #150202) 36px );
+                        border-top: 8px solid var(--dbim-green-key, #0F5757);
+                        border-bottom: 8px solid var(--dbim-green-key, #0F5757);
+                        border-radius: 8px;
+                        overflow: hidden;
+                        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+                        animation: moveFilm 8s linear infinite;
+                        z-index: 10;
+                  }
+
+                        /* film sprocket holes */
+                        .film-roll-badge::before,
+                        .film-roll-badge::after {
+                              content: "";
+                              position: absolute;
+                              width: 100%;
+                              height: 10px;
+                              background: repeating-linear-gradient( to right, var(--dbim-green-key, #0F5757) 0px, var(--dbim-green-key, #0F5757) 10px, #fff 10px, #fff 20px );
+                              left: 0;
+                              z-index: 2;
+                        }
+
+                        .film-roll-badge::before {
+                              top: -4px;
+                        }
+
+                        .film-roll-badge::after {
+                              bottom: -4px;
+                        }
+
+                  .film-roll-inner {
+                        position: relative;
+                        height: 100%;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        animation: flicker 2s infinite ease-in-out;
+                  }
+
+                  .countdown-text {
+                        font-size: 1.3rem;
+                        font-weight: 700;
+                        color: #fff;
+                        text-shadow: 0 0 6px rgba(255, 255, 255, 0.4), 0 0 10px #000;
+                        white-space: nowrap;
+                  }
+
+                  /* === Animations === */
+                  @keyframes moveFilm {
+                        0% {
+                              background-position: 0 0;
+                        }
+
+                        100% {
+                              background-position: 120px 0;
+                        }
+                  }
+
+                  @keyframes flicker {
+                        0%, 100% {
+                              opacity: 1;
+                        }
+
+                        50% {
+                              opacity: 0.9;
+                        }
+
+                        25% {
+                              opacity: 0.95;
+                        }
+
+                        75% {
+                              opacity: 0.85;
+                        }
+                  }
+
+                  /* === Responsive Adjustments === */
+                  @media (max-width: 1500px) {
+                        .film-roll-badge {
+                              top: 68%;
+                              right: 18px;
+                              /* width: 220px; */
+                              height: 65px;
+                              font-size: 0.85rem;
+                        }
+
+                        .press-section {
+                              margin-top: 35px;
+                        }
+                  }
+
+                  @media (max-width: 992px) {
+                        .film-roll-badge {
+                              top: 52%;
+                              right: 10px;
+                               width: 200px; 
+                              height: 60px;
+                        }
+                  }
+
+                  @media (max-width: 768px) {
+                        .film-roll-badge {
+                              top: 56%;
+                              right: 10px;
+                               width: 124px; 
+                              height: 55px;
+                        }
+
+                        .countdown-text {
+                              font-size: 0.9rem;
+                        }
+                  }
+
+                  @media (max-width: 576px) {
+                        .film-roll-badge {
+                              top: 59%;
+                              right: 5px;
+                              /* width: 160px; */
+                              height: 50px;
+                        }
+
+                        .countdown-text {
+                              font-size: 0.85rem;
+                        }
+                  }
+            </style>
+                        <script type="text/javascript">
+                  const festivalStart = new Date("2025-11-20T00:00:00").getTime();
+                  const festivalEnd = new Date("2025-11-28T23:59:59").getTime();
+
+                  const countdownElement = document.getElementById("countdown");
+
+                  const interval = setInterval(() => {
+                        const now = new Date().getTime();
+
+                        // BEFORE FESTIVAL — show days + hours left
+                        if (now < festivalStart) {
+                              const diff = festivalStart - now;
+                              const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+                              const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+
+                              countdownElement.innerHTML = `
+                ${days} Day${days !== 1 ? 's' : ''} 
+                ${hours} Hour${hours !== 1 ? 's' : ''} to go
+            `;
+
+                        }
+
+                        // DURING FESTIVAL — show 56th IFFI - Day X
+                        else if (now >= festivalStart && now <= festivalEnd) {
+                              const dayNumber = Math.floor((now - festivalStart) / (1000 * 60 * 60 * 24)) + 1;
+                              countdownElement.innerHTML = `56th IFFI - Day ${dayNumber}`;
+                        }
+
+                        // AFTER FESTIVAL — new message
+                        else {
+                              countdownElement.innerHTML = `✨ IFFI closes but never ends…`;
+
+                              // Width change logic
+                              const elements = document.querySelectorAll('.film-roll-badge');
+                              elements.forEach(el => el.style.width = "350px");
+
+                              clearInterval(interval);
+                        }
+
+                  }, 1000);
+            </script>
+
+      
+
+<script type="text/javascript">
+//<![CDATA[
+(function() {var fn = function() {$get("sc_HiddenField").value = '';Sys.Application.remove_init(fn);};Sys.Application.add_init(fn);})();Sys.Application.add_init(function() {
+    $create(Sys.Extended.UI.ModalPopupBehavior, {"BackgroundCssClass":"modalBackground","PopupControlID":"P_CategoryManagement","dynamicServicePath":"/PressReleaseIframePage.aspx","id":"mpe"}, null, null, $get("Hidden"));
+});
+//]]>
+</script>
+</form>
+      
+      
+
+<script type="application/json" id="pibConsentConfig">{"ga4Id":"G-Q414Y0X6EE,G-QJJ6LZ8LHV","policyUrl":"/CookiePolicy.aspx","text":{"bannerLabel":"Cookie consent","title":"Cookies on this website","body":"We use essential cookies to make this website work. We also set analytics cookies when you arrive, so we can see how the site is used and improve it - you can switch these off below or at any time from the Cookie Policy page. Cookies from embedded social media content are set only if you allow them.","policyLink":"Read our Cookie Policy","accept":"Accept all","reject":"Reject optional","customize":"Customise","prefsTitle":"Cookie preferences","prefsIntro":"Choose which cookies this website may set. Essential cookies cannot be switched off because the site does not work without them. Analytics cookies are on unless you turn them off. Social media cookies stay off until you allow them. You can change these choices at any time from the Cookie Policy page.","essentialName":"Essential cookies","essentialDesc":"Needed for the site to function. These remember your session, your language and region, your text size and colour theme, and verify the security check on forms. They are always on.","analyticsName":"Analytics cookies","analyticsDesc":"Help us understand how visitors use the site - which pages are read and how long people stay - so it can be improved. The information is collected in a form that does not directly identify you. These are on when you arrive; switching them off here stops them and deletes the ones already set.","socialName":"Social media cookies","socialDesc":"Set by content embedded from X, Facebook and YouTube, such as timelines and videos. These platforms may use them to track you across websites. They stay off until you allow them.","save":"Save preferences","cancel":"Cancel"}}</script>
+<script type="text/javascript" src='/js/consent.js?v=10'></script>
+
+<script type="text/javascript" src='/js/consent-embeds.js?v=10'></script>
+
+    
+</body>
+</html>

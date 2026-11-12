@@ -1,0 +1,1087 @@
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+<head id="Head1"><title>
+	Press Release:Press Information Bureau
+</title><link href="css/style.css?v=1" rel="stylesheet" type="text/css" /><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><link rel="alternate stylesheet" href="css/change.css?v=1" media="screen" title="change" /><link rel="alternate stylesheet" href="css/green.css?v=1" media="screen" title="green" /><link rel="alternate stylesheet" href="css/yellow.css" media="screen" title="yellow" /><link rel="stylesheet" type="text/css" href="css/prtint.css" media="print" /><link rel="stylesheet" href="css/style3.1.css" type="text/css" />
+
+
+      <script src="js/jquery.min.js" type="text/javascript"></script>
+
+      <script type="text/javascript">
+            $(document).ready(function () {
+                  function getParameterByName(name) {
+                        var url = window.location.href;
+                        name = name.replace(/[\[\]]/g, '\\$&');
+                        var regex = new RegExp('[?&]' + name + '(=([^&#]*)|&|#|$)'),
+                              results = regex.exec(url);
+                        if (!results) return null;
+                        if (!results[2]) return '';
+                        return decodeURIComponent(results[2].replace(/\+/g, ' '));
+                  }
+                  // Get the IDs from the current page's URL
+                  let prid = parseInt(getParameterByName('PRID'), 10);
+
+                  if (!isNaN(prid) && prid > 0) {
+                        $.ajax({
+                              type: "POST",
+                              url: "AjaxMethod.aspx/UpdatePRHitCount",
+                              async: false,
+                              data: JSON.stringify({ 'PermId': prid }),
+                              contentType: "application/json; charset=utf-8",
+                              dataType: "json",
+                              success: function (response) {
+                                    console.log(response);
+                              },
+                              error: function (error) {
+                                    console.log("Error in AJAX request", error);
+                              }
+                        });
+                  } else {
+                        console.log("Invalid parameters:", prid);
+                  }
+
+            });
+      </script>
+      <style type="text/css">
+            .table-responsive {
+                  width: 100%;
+                  overflow-x: auto;
+            }
+
+            .banner {
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                  background-color: #000;
+                  color: #fff;
+                  padding: 20px;
+            }
+
+            full-width {
+                  width: 100%;
+            }
+
+            .logo-left, .logo-center, .countdown {
+                  display: flex;
+                  align-items: center;
+            }
+
+                  .logo-left img, .logo-center img {
+                        height: 70px;
+                  }
+
+            .countdown {
+                  text-align: center;
+                  background-color: var(--dbim-text, #150202);
+                  border-radius: 10px;
+                  padding: 10px;
+                  border: 2px solid grey;
+            }
+
+            .firstnumber {
+                  color: #000000;
+                  position: absolute;
+                  top: 50px;
+                  right: 90px;
+                  font-size: 30px;
+            }
+
+            .secondnumber {
+                  position: absolute;
+                  color: #000000;
+                  right: 45px;
+                  top: 50px;
+                  font-size: 30px;
+            }
+
+            .countdown .days {
+                  font-size: 35px;
+                  color: gold;
+            }
+
+            .countdown p {
+                  margin: 0;
+            }
+
+            .countdown .text {
+                  font-size: 16px;
+            }
+
+            a {
+                  word-break: break-all;
+            }
+
+            iframe, img {
+                  max-width: 100%;
+            }
+
+            @media(max-width:1199px) {
+                  .firstnumber {
+                        top: 40px;
+                        right: 72px;
+                        font-size: 30px;
+                  }
+
+                  .secondnumber {
+                        right: 35px;
+                        top: 40px;
+                        font-size: 30px;
+                  }
+            }
+
+            @media(max-width:990px) {
+                  .firstnumber {
+                        top: 25px;
+                        right: 54px;
+                        font-size: 30px;
+                  }
+
+                  .secondnumber {
+                        right: 25px;
+                        top: 25px;
+                        font-size: 30px;
+                  }
+            }
+
+            @media(max-width:768px) {
+                  .countdown, .days {
+                        font-size: 12px !important;
+                  }
+
+
+                  .firstnumber {
+                        top: 25%;
+                        right: 8%;
+                        font-size: 30px;
+                  }
+
+                  .secondnumber {
+                        right: 4.5%;
+                        top: 25%;
+                        font-size: 30px;
+                  }
+            }
+
+            @media(max-width:475px) {
+                  .countdown, .days {
+                        font-size: 10px !important;
+                        top: 20%;
+                  }
+
+                  .bannerimgdiv {
+                        padding: 0 !important;
+                  }
+
+                  .bannerimg {
+                        width: 108% !important;
+                  }
+            }
+      </style>
+      <script type="text/javascript">
+            $(function () {
+                  $("[id*=printPDF]").click(function () {
+                        $("[id*=hfGridHtml]").val($("#PdfDiv").html());
+                  });
+            });
+            $(function () {
+                  $("[id*=printPDFEvent]").click(function () {
+                        $("[id*=hfGridHtml]").val($("#PdfDiv").html());
+                  });
+            });
+      </script>
+
+      
+
+      <link id="pibConsentCss" href="/css/consent.css?v=8" rel="stylesheet" type="text/css" /><link id="pibFontsCss" href="/css/fonts-noto.css?v=6" rel="stylesheet" type="text/css" /><link id="pibDbimCss" href="/css/dbim.css?v=1120" rel="stylesheet" type="text/css" /><meta property="og:title" content="PM addresses before commencement of 1st session of the 18th Lok Sabha" /><meta property="og:url" content="www.pib.gov.in/Pressreleaseshare.aspx?PRID=2028204" /><meta property="og:description" content="The Prime Minister, Shri Narendra Modi addressed the media before the commencement of the 1st sessio" /><meta property="og:image" content="https:/pib.gov.in/images/indian-emblem.png" />
+                                <script>!function(e){var n="https://s.go-mpulse.net/boomerang/";if("False"=="True")e.BOOMR_config=e.BOOMR_config||{},e.BOOMR_config.PageParams=e.BOOMR_config.PageParams||{},e.BOOMR_config.PageParams.pci=!0,n="https://s2.go-mpulse.net/boomerang/";if(window.BOOMR_API_key="C4E7H-KSCMC-422L4-W3EM5-U36MF",function(){function e(){if(!i){var e=document.createElement("script");e.id="boomr-scr-as",e.src=window.BOOMR.url,e.async=!0,o.parentNode.appendChild(e),i=!0}}function t(e){i=!0;var n,t,a,r,d=document,O=window;if(window.BOOMR.snippetMethod=e?"if":"i",t=function(e,n){var t=d.createElement("script");t.id=n||"boomr-if-as",t.src=window.BOOMR.url,BOOMR_lstart=(new Date).getTime(),e=e||d.body,e.appendChild(t)},!window.addEventListener&&window.attachEvent&&navigator.userAgent.match(/MSIE [67]\./))return window.BOOMR.snippetMethod="s",void t(o.parentNode,"boomr-async");a=document.createElement("IFRAME"),a.src="about:blank",a.title="",a.role="presentation",a.loading="eager",r=(a.frameElement||a).style,r.width=0,r.height=0,r.border=0,r.display="none",o.parentNode.appendChild(a);try{O=a.contentWindow,d=O.document.open()}catch(_){n=document.domain,a.src="javascript:var d=document.open();d.domain='"+n+"';void(0);",O=a.contentWindow,d=O.document.open()}if(n)d._boomrl=function(){this.domain=n,t()},d.write("<bo"+"dy onload='document._boomrl();'>");else if(O._boomrl=function(){t()},O.addEventListener)O.addEventListener("load",O._boomrl,!1);else if(O.attachEvent)O.attachEvent("onload",O._boomrl);d.close()}function a(e){window.BOOMR_onload=e&&e.timeStamp||(new Date).getTime()}if(!window.BOOMR||!window.BOOMR.version&&!window.BOOMR.snippetExecuted){window.BOOMR=window.BOOMR||{},window.BOOMR.snippetStart=(new Date).getTime(),window.BOOMR.snippetExecuted=!0,window.BOOMR.snippetVersion=12,window.BOOMR.url=n+"C4E7H-KSCMC-422L4-W3EM5-U36MF";var o=document.currentScript||document.getElementsByTagName("script")[0],i=!1,r=document.createElement("link");if(r.relList&&"function"==typeof r.relList.supports&&r.relList.supports("preload")&&"as"in r)window.BOOMR.snippetMethod="p",r.href=window.BOOMR.url,r.rel="preload",r.as="script",r.addEventListener("load",e),r.addEventListener("error",function(){t(!0)}),setTimeout(function(){if(!i)t(!0)},3e3),BOOMR_lstart=(new Date).getTime(),o.parentNode.appendChild(r);else t(!1);if(window.addEventListener)window.addEventListener("load",a,!1);else if(window.attachEvent)window.attachEvent("onload",a)}}(),"".length>0)if(e&&"performance"in e&&e.performance&&"function"==typeof e.performance.setResourceTimingBufferSize)e.performance.setResourceTimingBufferSize();!function(){if(BOOMR=e.BOOMR||{},BOOMR.plugins=BOOMR.plugins||{},!BOOMR.plugins.AK){var n=""=="true"?1:0,t="",a="fia4wcaxmkiaakqce3yeaaaadjvpliew-f-ccff21ddd-clienttons-s.akamaihd.net",o="false"=="true"?2:1,i={"ak.v":"41","ak.cp":"1825201","ak.ai":parseInt("1215205",10),"ak.ol":"0","ak.cr":17,"ak.ipv":6,"ak.proto":"h2","ak.rid":"7f3737e6","ak.r":53878,"ak.a2":n,"ak.m":"dscb","ak.n":"ff","ak.cport":52293,"ak.gh":"23.194.200.217","ak.quicv":"","ak.tlsv":"tls1.3","ak.0rtt":"","ak.0rtt.ed":"","ak.csrc":"-","ak.acc":"","ak.t":"1794482326","ak.ak":"hOBiQwZUYzCg5VSAfCLimQ==ujb8u7pC9OgSKIFZKN7xs6BAVF7V5Kk8WwpW5w4uJN+G4YSErQA/isiaQVccMoovZo22Vot8P2nmD3KNKXXGTza5zYIspnyQRricJSjiUW8GNyu4HRU0jlg1MxPi81SwxD6nhXAZSiK4lvNb4dzVTxORw1jClri1JaWg+Nhv9YOyAuWkYGtHE6rFvmXbh2WHxkmMlpQoNCfE1r9kR5biBhAEpuFPYMbIbPqHG8z08mtrg+iVp/9PcQrWax2DfCKqf9SoxQVXfQEDQu65r+3lo5PS9HrJgOH20qgygJqUHSetnf4SBQ8AU46Yj9SYl+/rU6o8IRuYwLdmQq3dM0DVZSg5EheRSsuZQzI9UXO9fUVmyNf08iaLuewMaSu9Cfi1oV9Vo5s2hJrPnT6EIUogK3WMNnU3G+Nhx53+WqAz/o0=","ak.pv":"9","ak.dpoabenc":"","ak.tf":o};if(""!==t)i["ak.ruds"]=t;var r={i:!1,av:function(n){var t="http.initiator";if(n&&(!n[t]||"spa_hard"===n[t]))i["ak.feo"]=void 0!==e.aFeoApplied?1:0,BOOMR.addVar(i)},rv:function(){var e=["ak.cport","ak.cr","ak.csrc","ak.gh","ak.ipv","ak.m","ak.n","ak.ol","ak.proto","ak.quicv","ak.tlsv","ak.0rtt","ak.0rtt.ed","ak.r","ak.acc","ak.t","ak.tf"];BOOMR.removeVar(e)}};BOOMR.plugins.AK={akVars:i,akDNSPreFetchDomain:a,init:function(){if(!r.i){var e=BOOMR.subscribe;e("before_beacon",r.av,null,null),e("onbeacon",r.rv,null,null),r.i=!0}return this},is_complete:function(){return!0}}}}()}(window);</script></head>
+<body>
+    
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"
+     style="position:absolute;width:0;height:0;overflow:hidden" id="dbim-icon-sprite">
+    <defs>
+        <symbol id="icon-angle-double-left" viewBox="0 0 24 24"><path d="M11.6 4.6 4.2 12l7.4 7.4 2.2-2.2L8.6 12l5.2-5.2z"/><path d="M19 4.6 11.6 12 19 19.4l2.2-2.2L16 12l5.2-5.2z"/></symbol>
+        <symbol id="icon-angle-double-right" viewBox="0 0 24 24"><path d="M12.4 4.6 10.2 6.8 15.4 12l-5.2 5.2 2.2 2.2L19.8 12z"/><path d="M5 4.6 2.8 6.8 8 12l-5.2 5.2L5 19.4 12.4 12z"/></symbol>
+        <symbol id="icon-arrow-left" viewBox="0 0 24 24"><path d="M20.8 10.6H9.6v2.8h11.2z"/><path d="M10.8 5.6 3.2 12l7.6 6.4z"/></symbol>
+        <symbol id="icon-arrow-right" viewBox="0 0 24 24"><path d="M3.2 10.6h11.2v2.8H3.2z"/><path d="M13.2 5.6 20.8 12l-7.6 6.4z"/></symbol>
+        <symbol id="icon-blogger" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M6.4 2.4h11.2a4 4 0 0 1 4 4v11.2a4 4 0 0 1-4 4H6.4a4 4 0 0 1-4-4V6.4a4 4 0 0 1 4-4zm2.8 5.2a2 2 0 0 0 0 4h2.4a2 2 0 0 0 0-4zm0 5.6a2 2 0 0 0 0 4h5.6a2 2 0 0 0 0-4z"/></symbol>
+        <symbol id="icon-calendar" viewBox="0 0 24 24"><path d="M7.6 2.4H10v2.4H7.6z"/><path d="M14 2.4h2.4v2.4H14z"/><path fill-rule="evenodd" d="M4 4.8h16a1.6 1.6 0 0 1 1.6 1.6v13.2a1.6 1.6 0 0 1-1.6 1.6H4a1.6 1.6 0 0 1-1.6-1.6V6.4A1.6 1.6 0 0 1 4 4.8zm.4 5.6v8.4h15.2v-8.4z"/><path d="M6.4 12.4h3.2v3.2H6.4z"/></symbol>
+        <symbol id="icon-chevron-left" viewBox="0 0 24 24"><path d="M15.4 4.6 8 12l7.4 7.4 2.2-2.2L12.4 12l5.2-5.2z"/></symbol>
+        <symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="M8.6 4.6 6.4 6.8 11.6 12l-5.2 5.2 2.2 2.2L16 12z"/></symbol>
+        <symbol id="icon-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></symbol>
+        <symbol id="icon-download" viewBox="0 0 24 24"><path d="M10.8 3h2.4v7.6h3.4L12 16.6l-4.6-6h3.4z"/><path d="M4 17.2h2.4v2.4h11.2v-2.4H20v3.2a1.4 1.4 0 0 1-1.4 1.4H5.4A1.4 1.4 0 0 1 4 20.4z"/></symbol>
+        <symbol id="icon-facebook" viewBox="0 0 24 24"><path d="M13.6 21.6v-8.4h2.8l.42-3.3h-3.22V7.8c0-.95.27-1.6 1.64-1.6h1.74V3.26a23 23 0 0 0-2.54-.13c-2.5 0-4.22 1.53-4.22 4.34v2.43H7.4v3.3h2.82v8.4z"/></symbol>
+        <symbol id="icon-fact-check" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4 3.6 5.6v6.2c0 4.6 3.4 8.6 8.4 9.8 5-1.2 8.4-5.2 8.4-9.8V5.6zm-1 13.2-3.6-3.6 1.7-1.7 1.9 1.9 4.5-4.5 1.7 1.7z"/></symbol>
+        <symbol id="icon-hashtag" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M8.8 3h2.4l-1 6h3.2l1-6h2.4l-1 6h3.4v2.4h-3.8l-.6 3.2h3.6V17h-4l-1 5h-2.4l1-5h-3.2l-1 5H5.4l1-5H3V14.6h3.8l.6-3.2H3.8V9h4zm.6 8.4-.6 3.2h3.2l.6-3.2z"/></symbol>
+        <symbol id="icon-home" viewBox="0 0 24 24"><path d="M12 3.4 2.8 11.6h2.4v8.4a1 1 0 0 0 1 1h3.3v-5.4h5v5.4h3.3a1 1 0 0 0 1-1v-8.4h2.4z"/></symbol>
+        <symbol id="icon-instagram" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M7.6 2.4h8.8a5.2 5.2 0 0 1 5.2 5.2v8.8a5.2 5.2 0 0 1-5.2 5.2H7.6a5.2 5.2 0 0 1-5.2-5.2V7.6a5.2 5.2 0 0 1 5.2-5.2zm0 2.4a2.8 2.8 0 0 0-2.8 2.8v8.8a2.8 2.8 0 0 0 2.8 2.8h8.8a2.8 2.8 0 0 0 2.8-2.8V7.6a2.8 2.8 0 0 0-2.8-2.8z"/><path fill-rule="evenodd" d="M12 6.8a5.2 5.2 0 1 0 0 10.4 5.2 5.2 0 0 0 0-10.4zm0 2.4a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6z"/><circle cx="17.3" cy="6.7" r="1.3"/></symbol>
+        <symbol id="icon-linkedin" viewBox="0 0 24 24"><path d="M4.8 8.8h3.6v12H4.8z"/><circle cx="6.6" cy="5.4" r="2.1"/><path d="M10.8 8.8h3.45v1.65h.05c.48-.9 1.65-1.85 3.4-1.85 3.63 0 4.3 2.35 4.3 5.4v6.6h-3.6v-5.85c0-1.4-.03-3.2-1.95-3.2-1.95 0-2.25 1.52-2.25 3.1v5.95h-3.6z"/></symbol>
+        <symbol id="icon-mail" viewBox="0 0 24 24"><path d="M2.4 7.6v9.2a1.6 1.6 0 0 0 1.6 1.6h16a1.6 1.6 0 0 0 1.6-1.6V7.6L12 14z"/><path d="M21.2 5.4H2.8L12 11.8z"/></symbol>
+        <symbol id="icon-mail-open" viewBox="0 0 24 24"><path d="M2.4 9.8h19.2v9.6A1.6 1.6 0 0 1 20 21H4a1.6 1.6 0 0 1-1.6-1.6z"/><path d="M12 2.6 21.6 9.2h-3.8L12 5.3 6.2 9.2H2.4z"/><path d="m3.9 11.2 8.1 5.4 8.1-5.4 1.5 1.3-9.6 6.4-9.6-6.4z"/></symbol>
+        <symbol id="icon-map-marker" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4a7 7 0 0 0-7 7c0 5.2 7 12.2 7 12.2s7-7 7-12.2a7 7 0 0 0-7-7zm0 9.6a2.6 2.6 0 1 1 0-5.2 2.6 2.6 0 0 1 0 5.2z"/></symbol>
+        <symbol id="icon-newspaper" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2.8 4.4h14.8v15.2H2.8zm2 2v11.2h10.8V6.4z"/><path d="M6 7.6h8.4v1.6H6z"/><path d="M6 10.8h8.4v1.6H6z"/><path d="M6 14h5.2v1.6H6z"/><path d="M18.4 8.4h2.8v9.6a1.4 1.4 0 0 1-2.8 0z"/></symbol>
+        <symbol id="icon-pause" viewBox="0 0 24 24"><rect x="7.4" y="4" width="3.6" height="16" rx="0.9"/><rect x="13" y="4" width="3.6" height="16" rx="0.9"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="M8 4.5v15l12-7.5z"/></symbol>
+        <symbol id="icon-picture" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2.4 5.2h19.2v13.6H2.4zm2 2v9.6h15.2V7.2z"/><path d="M5.6 16.4 10 11l2.6 3 2-2.2 4 4.6z"/><circle cx="8" cy="10.4" r="1.5"/></symbol>
+        <symbol id="icon-press-conference" viewBox="0 0 24 24"><circle cx="12" cy="5.2" r="2.6"/><path d="M7.6 12.2a4.4 4.4 0 0 1 8.8 0z"/><circle cx="4.9" cy="9.6" r="2.2"/><path d="M1.8 15.2a3.1 3.1 0 0 1 6.2 0z"/><circle cx="19.1" cy="9.6" r="2.2"/><path d="M16 15.2a3.1 3.1 0 0 1 6.2 0z"/><path d="M6.6 13.6h10.8l2.2 7.8H4.4z"/></symbol>
+        <symbol id="icon-print" viewBox="0 0 24 24"><path d="M6.4 2.8h11.2v4.4H6.4z"/><path d="M4 8.4h16a1.6 1.6 0 0 1 1.6 1.6v5.6a1.6 1.6 0 0 1-1.6 1.6h-1.6v-2.8H6v2.8H4a1.6 1.6 0 0 1-1.6-1.6V10A1.6 1.6 0 0 1 4 8.4z"/><path d="M7.2 15.6h9.6v5.6H7.2z"/></symbol>
+        <symbol id="icon-rss" viewBox="0 0 24 24"><circle cx="4.8" cy="19.2" r="2.4"/><path d="M2.4 11.2v3.2a6.4 6.4 0 0 1 6.4 6.4H12A9.6 9.6 0 0 0 2.4 11.2z"/><path d="M2.4 4.8V8A13.6 13.6 0 0 1 16 21.6h3.2A16.8 16.8 0 0 0 2.4 4.8z"/></symbol>
+        <symbol id="icon-search-plus" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10 2.8a7.2 7.2 0 1 0 0 14.4 7.2 7.2 0 0 0 0-14.4zm0 2.4a4.8 4.8 0 1 1 0 9.6 4.8 4.8 0 0 1 0-9.6z"/><path d="M15.3 14.6 21.2 20.5l-1.5 1.5-5.9-5.9z"/><path d="M9.2 6.8h1.6v2.4h2.4v1.6h-2.4v2.4H9.2v-2.4H6.8V9.2h2.4z"/></symbol>
+        <symbol id="icon-share" viewBox="0 0 24 24"><circle cx="18" cy="5.6" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="18.4" r="3"/><path d="M8.3 10.9 15.7 7.2l.9 1.8-7.4 3.7z"/><path d="M9.2 13.1 16.6 16.8l-.9 1.8-7.4-3.7z"/></symbol>
+        <symbol id="icon-twitter" viewBox="0 0 24 24"><path d="M4.2 3h4.3l11.3 18h-4.3z"/><path d="M19.3 3h-2.6L4.2 21h2.6z"/></symbol>
+        <symbol id="icon-university" viewBox="0 0 24 24"><path d="M12 2.4 21.6 7.2v1.6H2.4V7.2z"/><path d="M4.8 10.4h2.4v8H4.8z"/><path d="M9.2 10.4h2.4v8H9.2z"/><path d="M13.4 10.4h2.4v8h-2.4z"/><path d="M17.6 10.4H20v8h-2.4z"/><path d="M3.2 19.8h17.6v1.8H3.2z"/></symbol>
+        <symbol id="icon-volume-up" viewBox="0 0 24 24"><path d="M3.2 9.2h3.3l5-4.2v14l-5-4.2H3.2z"/><path d="M14.6 8.4a5 5 0 0 1 0 7.2l1.6 1.6a7.2 7.2 0 0 0 0-10.4z"/><path d="M17.4 5.6a8.8 8.8 0 0 1 0 12.8l1.5 1.5a10.9 10.9 0 0 0 0-15.8z"/></symbol>
+        <symbol id="icon-whatsapp" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4a9.5 9.5 0 0 0-8.1 14.5L2.4 21.6l4.8-1.4A9.5 9.5 0 1 0 12 2.4zm0 2.2a7.3 7.3 0 1 1-3.8 13.5l-.4-.2-2.6.7.7-2.5-.3-.4A7.3 7.3 0 0 1 12 4.6z"/><path d="M9.4 7.8c-.2-.5-.4-.5-.6-.5h-.5a1 1 0 0 0-.7.3c-.3.3-.9.9-.9 2.1s.9 2.4 1 2.6c.1.2 1.7 2.8 4.3 3.8 2.1.8 2.6.7 3 .6.5 0 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.5-.3-1.6-.8c-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6 6 0 0 1-1.8-1.1 6.6 6.6 0 0 1-1.2-1.6c-.1-.2 0-.4.1-.5l.4-.5.3-.5v-.5z"/></symbol>
+        <symbol id="icon-youtube" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M21.6 7.2a2.8 2.8 0 0 0-2-2C17.9 4.8 12 4.8 12 4.8s-5.9 0-7.6.4a2.8 2.8 0 0 0-2 2A29 29 0 0 0 2 12a29 29 0 0 0 .4 4.8 2.8 2.8 0 0 0 2 2c1.7.4 7.6.4 7.6.4s5.9 0 7.6-.4a2.8 2.8 0 0 0 2-2A29 29 0 0 0 22 12a29 29 0 0 0-.4-4.8zM10.2 15.1V8.9l5.1 3.1z"/></symbol>
+    </defs>
+</svg>
+
+      <form method="post" action="./PressReleaseIframePage.aspx?PRID=2028204&amp;reg=3&amp;lang=1" id="form1">
+<div class="aspNetHidden">
+<input type="hidden" name="sc_HiddenField" id="sc_HiddenField" value="" />
+<input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value="" />
+<input type="hidden" name="__EVENTARGUMENT" id="__EVENTARGUMENT" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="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" />
+</div>
+
+<script type="text/javascript">
+//<![CDATA[
+var theForm = document.forms['form1'];
+if (!theForm) {
+    theForm = document.form1;
+}
+function __doPostBack(eventTarget, eventArgument) {
+    if (!theForm.onsubmit || (theForm.onsubmit() != false)) {
+        theForm.__EVENTTARGET.value = eventTarget;
+        theForm.__EVENTARGUMENT.value = eventArgument;
+        theForm.submit();
+    }
+}
+//]]>
+</script>
+
+
+<script src="/WebResource.axd?d=pynGkmcFUV13He1Qd6_TZPQet1wIx1Q48y3xJY2k25Y7qxH5RrQ9qQcN-OiTC9guZtri9w2&amp;t=639246315009809930" type="text/javascript"></script>
+
+
+<script src="/ScriptResource.axd?d=x6wALODbMJK5e0eRC_p1LdIxBJXt0U_WW5GWfJqHAqo6frgCmGRfEywglicTersO2OKrFhK1gAIp0Wk2al2YrpdR3uWqH6f4nfjBsCyRUfTUUVmb0&amp;t=ffffffffecf8d3f2" type="text/javascript"></script>
+<script src="/ScriptResource.axd?d=P5lTttoqSeZXoYRLQMIScH645UK3RD852IErF2548Wz9Ssv0rLjB4fhVKnHcMpqkaMHpNAGOeWY02Lf4aBYN9-dVBme_SNK5KJwmFQNpMixYDZ7M0&amp;t=ffffffffecf8d3f2" type="text/javascript"></script>
+<script src="/PressReleaseIframePage.aspx?_TSM_HiddenField_=sc_HiddenField&amp;_TSM_CombinedScripts_=%3b%3bAjaxControlToolkit%2c+Version%3d3.5.7.123%2c+Culture%3dneutral%2c+PublicKeyToken%3d28f01b0e84b6d53e%3aen-US%3a5a4df314-b4a2-4da2-a207-9284f1b1e96c%3ade1feab2%3af2c8e708%3a8613aea7%3af9cec9bc%3a3202a5a2%3aab09e3fe%3a87104b7c%3a720a52bf%3a589eaa30%3aa67c2700%3abe6fb298" type="text/javascript"></script>
+<div class="aspNetHidden">
+
+	<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="8166A38A" />
+	<input type="hidden" name="__VIEWSTATEENCRYPTED" id="__VIEWSTATEENCRYPTED" value="" />
+	<input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="BL/YrAD9W6yoHVXUeBW1DC+48KvTI0zDgjppyBe3W/EsLhZuvf3MA6wlQQzGqRWKKNyYxrh+Qx5MoesIN8k3Kwae2+Rit5pPOrtjpHhqGmbsWq1I107nporJPInOpKwj84r0VKH+r5R+REW6+XuIYyViIaRGS500iYLfzOfJXJyJOF/XqeKAM3yUSKHVldQlasZcWaQ3oNAXgvTXYvVIl/4cJyKoQi44zOhXX6ye8xZcQj+WenB0INWE6vVYNHoPfhbPg5Z1U5qxD+2i6MESHk6gEjp+XVnMZqd3j2CKZ+Rv6xH3" />
+</div>
+                              
+            <div id="templateCss"></div>
+            <script type="text/javascript">
+//<![CDATA[
+Sys.WebForms.PageRequestManager._initialize('sc', 'form1', ['tupdate12','update12'], [], [], 90, '');
+//]]>
+</script>
+
+            <input type="hidden" name="hfGridHtml" id="hfGridHtml" />
+            <div class="container" style='margin-bottom: 50px;'>
+                  <div id="accessories">
+
+                        <input type="image" name="printPDF" id="printPDF" title="Download in PDF" src="images/downloadicon1.png" alt="pdf" />
+                        <div class="pull-right" style="display: flex">
+                              <div id="voll"></div>
+                              <div id="vollDT"></div>
+                              
+                              
+
+<span class="print-icons">
+<input type="image" name="Print1$print" id="Print1_print" aria-label="Print" src="images/printer_icon.png" alt="print page button" style="padding: 5px 10px 5px 10px;" />
+</span>
+                        </div>
+                  </div>
+                  <input type="hidden" name="hydpermid" id="hydpermid" value="2028204" />
+                  
+
+
+
+                  <div class="innner-page-main-about-us-content-right-part">
+
+                        <div id="MinistryName" class="MinistryNameSubhead text-center">
+                              Prime Minister's Office
+                        </div>
+                        
+                        <div id="lg_g"><div class='log_oo'>  <img src='https://static.pib.gov.in/WriteReadData/specificdocs/photo/2021/aug/ph202183101.png' alt='azadi ka amrit mahotsav' /> </div></div>
+
+
+
+
+
+                        <div class="text-center event-heading-background">
+                              
+                              <h1 id="Titleh2">
+                                    PM addresses before commencement of 1st session of the 18th Lok Sabha
+                              </h1>
+                              <h3 id="Subtitleh3">
+                                    <span id="ltrSubtitle"><br/>“Today is a day of pride in parliamentary democracy, it is a day of glory. For the first time since independence, this oath is being taken in our new Parliament”<br/><br/>“Tomorrow is 25 June. 50 years ago on this day, a black spot was put on the Constitution. We will try to ensure that such a stain never comes to the country”<br/><br/>“For the second time since independence, a government has got the opportunity to serve the country for the third time in a row. This opportunity has come after 60 years”<br/><br/>“We believe that majority is required to run the government but consensus is very important to run the country”<br/><br/>“I assure the countrymen that in our third term, we will work three times harder and achieve three times the results”<br/><br/>“Country does not need slogans, it needs substance. Country needs a good opposition, a responsible opposition”<br/></span>
+                              </h3>
+                        </div>
+
+                        <div id="PrDateTime" class="ReleaseDateSubHeaddateTime text-center pt20">
+                              Posted On:
+                24 JUN 2024 12:40PM by PIB Delhi
+                        </div>
+                        
+                        <div class='pt20'>
+                        </div>
+                        <input type="hidden" name="hydphotoUrl" id="hydphotoUrl" />
+                        
+                        <p dir="ltr" style="text-align:justify"><span style="font-size:16px"><span style="font-family:Times New Roman,Times,serif">The Prime Minister, Shri Narendra Modi addressed the media before the commencement of the 1st session of the 18th Lok Sabha today.</span></span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">The Prime Minister began his statement by calling today&rsquo;s occasion a proud and glorious day in parliamentary democracy as it is the first time after independence that the oath ceremony would take place in the new Parliament. &ldquo;On this important day, I heartily welcome all the newly elected MPs and congratulate everyone&rdquo;, the Prime Minister said.&nbsp;&nbsp;</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">Terming the formation of this Parliament as a means to fulfill the resolutions of the common man of India, the Prime Minister underlined that it is a critical opportunity to achieve new speed and height with new zeal. He said that the 18th Lok Sabha is commencing today to realize the goal of building a developed India by 2047. The Prime Minister emphasized that the grand conduct of the world&#39;s largest election is a matter of pride for 140 crore citizens. &ldquo;More than 65 crore voters participated in the electoral process&rdquo;, the Prime Minister said with delight as he noted that it is only the second time after independence that the country has given its mandate to a government to serve for the third time. &ldquo;This opportunity has come after 60 years making it a proud event in itself&rdquo;, he added.&nbsp;</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">Prime Minister Modi expressed his gratitude towards the citizens for electing the government for the third term and said that it puts a stamp of approval on the government&rsquo;s intentions, policies and dedication towards the people. &ldquo;In the last 10 years, we have tried to establish a tradition because we believe that a majority is required to run a government but consensus is extremely important to run a country&rdquo;, the Prime Minister emphasized. He said that it has been the constant endeavor of the government to serve Maa Bharati by achieving consensus and taking everyone along to fulfill the hopes and aspirations of 140 crore citizens.</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">Underlining the need to take everyone along and speed up decision-making within the scope of the Constitution of India, the Prime Minister expressed happiness over the number of young MPs taking oath in the 18th Lok Sabha. Dwelling on the significance of the number 18 according to Indian traditions, the Prime Minister highlighted that the Gita has 18 chapters providing the message of karma, duty and compassion, the number of Puranas and Uppuranas is 18, the root number of 18 is 9 which symbolizes perfection, and India&rsquo;s legal voting age is 18 years. &ldquo;The 18th Lok Sabha is the Amrit Kaal of India. The formation of this Lok Sabha is also an auspicious sign&rsquo;, Shri Modi added.&nbsp;</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">The Prime Minister pointed out tomorrow&rsquo;s date of 25th June marking 50 years of emergency rule and said that it represents a black mark on Indian democracy. Shri Modi said that the new generation of India will never forget the day when the Constitution of India was completely rejected by suppressing democracy and the country was turned into a prison. PM Modi exhorted the citizens to take the resolution to protect the democracy and democratic traditions of India so that such an event never arises again. The Prime Minister said, &ldquo;We will take the resolution of a vibrant democracy and fulfill the dreams of the common people according to the Constitution of India.&rdquo;</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">The Prime Minister underlined that the government&rsquo;s responsibility has increased threefold as the people have elected the government for a third term. He assured the citizens that the government would work three times harder than before while also bringing three times the results.&nbsp;</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">Noting the high expectations of the country from the newly elected Members of Parliament, the Prime Minister urged all the MPs to use this opportunity for public welfare, and public service and take every possible step in public interest. Touching upon the role of the opposition, PM Modi said that the people of the country expect them to play their role to the fullest while maintaining the dignity of democracy. &ldquo;I hope that the opposition will live up to it&rdquo;, he added. Shri Modi stressed that people want substance instead of slogans and expressed confidence that the MPs will try to fulfil those expectations of the common citizens.</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">The Prime Minister underlined the responsibility of all Members of Parliament to collectively fulfil the resolve of a developed India and strengthen the trust of the people. He said that 25 crore citizens coming out of poverty creates a new belief that India can succeed and get rid of poverty very soon. &ldquo;The people of our country, 140 crore citizens, do not hold back in working hard. We should provide them with maximum opportunities&rdquo;, the Prime Minister emphasized. He said that this House would become a House of resolutions and that the 18th Lok Sabha would realize the dreams of the common citizens. The Prime Minister concluded his statement by congratulating the Members of Parliament and urged them to fulfill their new responsibility with utmost dedication.&nbsp;</span></p>
+
+<p style="text-align:justify">&nbsp;</p>
+
+<center><blockquote class="twitter-tweet"><p lang="en" dir="ltr">Sharing my remarks at the start of the first session of the 18th Lok Sabha. May it be a productive one.<a href="https://t.co/Ufz6XDa3hZ">https://t.co/Ufz6XDa3hZ</a></p>&mdash; Narendra Modi (@narendramodi) <a href="https://twitter.com/narendramodi/status/1805103522943221984?ref_src=twsrc%5Etfw">June 24, 2024</a></blockquote> <script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script></center>
+
+
+<center><iframe width="560" height="315" src="https://www.youtube.com/embed/UuJLk9Xj1UM?si=5EgSOzS_71NYgizs" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></center>
+
+
+<p style="text-align:center">&nbsp;</p>
+
+<p style="text-align:center"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">***</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">DS/TS</span></p>
+
+
+                        
+                        <div id="reel_pic">
+                        </div>
+
+
+
+                        
+                        <br />
+                        <span id="ReleaseId">(Release ID: 2028204)</span>
+                        <span id="lblViews">Visitor Counter : 2493</span>
+                        <div>
+                              
+                        </div>
+                        
+
+                        <span id="lblRefPhoto"></span>
+
+                        <div class="BackgroundRelease">
+                              
+                        </div>
+                        <div>
+                              
+                        </div>
+                        <div class="ReleaseLang">Read this release in: 
+                        
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028263' target="_blank">
+                                          Marathi </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028216' target="_blank">
+                                          Urdu </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028220' target="_blank">
+                                          हिन्दी </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028279' target="_blank">
+                                          Hindi_MP </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028296' target="_blank">
+                                          Punjabi </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028209' target="_blank">
+                                          Gujarati </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028253' target="_blank">
+                                          Tamil </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028402' target="_blank">
+                                          Kannada </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028232' target="_blank">
+                                          Malayalam </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028339' target="_blank">
+                                          Odia </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028313' target="_blank">
+                                          Khasi </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028348' target="_blank">
+                                          Bengali </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028640' target="_blank">
+                                          Assamese </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028270' target="_blank">
+                                          Manipuri </a>
+                              
+                                    ,
+                              
+                                    
+                                    <a href='https://pib.gov.in/PressReleasePage.aspx?PRID=2028340' target="_blank">
+                                          Telugu </a>
+                              
+                        </div>
+
+                        <div class="RelTag">
+                              <ul>
+                                    
+                              </ul>
+                        </div>
+                        <div class="clear">
+                        </div>
+                        <div id="RelLink" class="RelLink">
+                              <ul>
+                                    
+                                    
+                              </ul>
+                        </div>
+                        <center>
+                              
+                        </center>
+                  </div>
+
+                  <div id="update12">
+	
+                              
+                              <input type="hidden" name="Hidden" id="Hidden" />
+                              <div id="P_CategoryManagement" class="ModalWindow" style="border-width:0px;height:60%;width:60%;overflow:auto;display: none">
+		
+                                    <div>
+                                          <input type="image" name="btnClose" id="btnClose" src="images/close_flat_icon.png" />
+                                    </div>
+                                    <div id="description">
+                                    </div>
+                                    <div class="text-center">
+                                          <h2>
+                                                
+                                                <br>
+                                                
+                                          </h2>
+                                    </div>
+                                    <br />
+                                    <div class="clear">
+                                    </div>
+                                    
+                              
+	</div>
+                        
+</div>
+            </div>
+            
+            <div id="PdfDiv" style="display: none;">
+                  <table width="100%">
+                        <tr>
+                              <td style="font-weight: 200; text-align: center">
+                                    Prime Minister's Office
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 200; text-align: center; font-size: 30px;">
+                                          PM addresses before commencement of 1st session of the 18th Lok Sabha
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 200; text-align: center; font-size: 30px;">
+                                          <div style='height:30px;width:100%;'></div>“Today is a day of pride in parliamentary democracy, it is a day of glory. For the first time since independence, this oath is being taken in our new Parliament”<div style='height:30px;width:100%;'></div><div style='height:30px;width:100%;'></div>“Tomorrow is 25 June. 50 years ago on this day, a black spot was put on the Constitution. We will try to ensure that such a stain never comes to the country”<div style='height:30px;width:100%;'></div><div style='height:30px;width:100%;'></div>“For the second time since independence, a government has got the opportunity to serve the country for the third time in a row. This opportunity has come after 60 years”<div style='height:30px;width:100%;'></div><div style='height:30px;width:100%;'></div>“We believe that majority is required to run the government but consensus is very important to run the country”<div style='height:30px;width:100%;'></div><div style='height:30px;width:100%;'></div>“I assure the countrymen that in our third term, we will work three times harder and achieve three times the results”<div style='height:30px;width:100%;'></div><div style='height:30px;width:100%;'></div>“Country does not need slogans, it needs substance. Country needs a good opposition, a responsible opposition”<div style='height:30px;width:100%;'></div>
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="text-align: center; font-size: 14px;">
+                                          Posted On:
+                        24 JUN 2024 12:40PM by PIB Delhi
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 200; text-align: left; font-size: 16px;">
+                                          <p dir="ltr" style="text-align:justify"><span style="font-size:16px"><span style="font-family:Times New Roman,Times,serif">The Prime Minister, Shri Narendra Modi addressed the media before the commencement of the 1st session of the 18th Lok Sabha today.</span></span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">The Prime Minister began his statement by calling today&rsquo;s occasion a proud and glorious day in parliamentary democracy as it is the first time after independence that the oath ceremony would take place in the new Parliament. &ldquo;On this important day, I heartily welcome all the newly elected MPs and congratulate everyone&rdquo;, the Prime Minister said.&nbsp;&nbsp;</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">Terming the formation of this Parliament as a means to fulfill the resolutions of the common man of India, the Prime Minister underlined that it is a critical opportunity to achieve new speed and height with new zeal. He said that the 18th Lok Sabha is commencing today to realize the goal of building a developed India by 2047. The Prime Minister emphasized that the grand conduct of the world&#39;s largest election is a matter of pride for 140 crore citizens. &ldquo;More than 65 crore voters participated in the electoral process&rdquo;, the Prime Minister said with delight as he noted that it is only the second time after independence that the country has given its mandate to a government to serve for the third time. &ldquo;This opportunity has come after 60 years making it a proud event in itself&rdquo;, he added.&nbsp;</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">Prime Minister Modi expressed his gratitude towards the citizens for electing the government for the third term and said that it puts a stamp of approval on the government&rsquo;s intentions, policies and dedication towards the people. &ldquo;In the last 10 years, we have tried to establish a tradition because we believe that a majority is required to run a government but consensus is extremely important to run a country&rdquo;, the Prime Minister emphasized. He said that it has been the constant endeavor of the government to serve Maa Bharati by achieving consensus and taking everyone along to fulfill the hopes and aspirations of 140 crore citizens.</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">Underlining the need to take everyone along and speed up decision-making within the scope of the Constitution of India, the Prime Minister expressed happiness over the number of young MPs taking oath in the 18th Lok Sabha. Dwelling on the significance of the number 18 according to Indian traditions, the Prime Minister highlighted that the Gita has 18 chapters providing the message of karma, duty and compassion, the number of Puranas and Uppuranas is 18, the root number of 18 is 9 which symbolizes perfection, and India&rsquo;s legal voting age is 18 years. &ldquo;The 18th Lok Sabha is the Amrit Kaal of India. The formation of this Lok Sabha is also an auspicious sign&rsquo;, Shri Modi added.&nbsp;</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">The Prime Minister pointed out tomorrow&rsquo;s date of 25th June marking 50 years of emergency rule and said that it represents a black mark on Indian democracy. Shri Modi said that the new generation of India will never forget the day when the Constitution of India was completely rejected by suppressing democracy and the country was turned into a prison. PM Modi exhorted the citizens to take the resolution to protect the democracy and democratic traditions of India so that such an event never arises again. The Prime Minister said, &ldquo;We will take the resolution of a vibrant democracy and fulfill the dreams of the common people according to the Constitution of India.&rdquo;</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">The Prime Minister underlined that the government&rsquo;s responsibility has increased threefold as the people have elected the government for a third term. He assured the citizens that the government would work three times harder than before while also bringing three times the results.&nbsp;</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">Noting the high expectations of the country from the newly elected Members of Parliament, the Prime Minister urged all the MPs to use this opportunity for public welfare, and public service and take every possible step in public interest. Touching upon the role of the opposition, PM Modi said that the people of the country expect them to play their role to the fullest while maintaining the dignity of democracy. &ldquo;I hope that the opposition will live up to it&rdquo;, he added. Shri Modi stressed that people want substance instead of slogans and expressed confidence that the MPs will try to fulfil those expectations of the common citizens.</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">The Prime Minister underlined the responsibility of all Members of Parliament to collectively fulfil the resolve of a developed India and strengthen the trust of the people. He said that 25 crore citizens coming out of poverty creates a new belief that India can succeed and get rid of poverty very soon. &ldquo;The people of our country, 140 crore citizens, do not hold back in working hard. We should provide them with maximum opportunities&rdquo;, the Prime Minister emphasized. He said that this House would become a House of resolutions and that the 18th Lok Sabha would realize the dreams of the common citizens. The Prime Minister concluded his statement by congratulating the Members of Parliament and urged them to fulfill their new responsibility with utmost dedication.&nbsp;</span></p>
+
+<p style="text-align:justify">&nbsp;</p>
+
+<center><blockquote class="twitter-tweet"><p lang="en" dir="ltr">Sharing my remarks at the start of the first session of the 18th Lok Sabha. May it be a productive one.<a href="https://t.co/Ufz6XDa3hZ">https://t.co/Ufz6XDa3hZ</a></p>&mdash; Narendra Modi (@narendramodi) <a href="https://twitter.com/narendramodi/status/1805103522943221984?ref_src=twsrc%5Etfw">June 24, 2024</a></blockquote> <script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script></center>
+
+
+<center><iframe width="560" height="315" src="https://www.youtube.com/embed/UuJLk9Xj1UM?si=5EgSOzS_71NYgizs" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></center>
+
+
+<p style="text-align:center">&nbsp;</p>
+
+<p style="text-align:center"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">***</span></p>
+
+<p style="text-align:justify"><span style="font-family:&quot;Times New Roman&quot;,Times,serif; font-size:16px">DS/TS</span></p>
+
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                                    <div style="font-weight: 100; text-align: left; font-size: 16px;">
+                                          (Release ID: 2028204)
+                                    </div>
+                                    <div style="height: 30px; width: 100%;">
+                                    </div>
+                              </td>
+                        </tr>
+                        <tr>
+                              <td style="font-weight: 200; text-align: center; font-size: 24px;"></td>
+                        </tr>
+                  </table>
+            </div>
+            <div class="clearfix">
+            </div>
+
+            
+
+            <div class="section1">
+                  <div id="frst_t">
+                        <div id="arr_rm"><div class='sticky-social_mb'><ul class='social_mb'><a href='http://www.facebook.com/share.php?u=https://pib.gov.in/PressReleasePage.aspx?PRID=2028204' target='_blank'><li class='fb_b'   ></li></a><a href='https://twitter.com/intent/tweet?url=https://pib.gov.in/PressReleasePage.aspx?PRID=2028204&text=PM addresses before commencement of 1st session of the 18th Lok Sabha' target='_blank'><li class='twitter_r'  > </li></a><a href='https://api.whatsapp.com/send?text=https://pib.gov.in/PressReleasePage.aspx?PRID=2028204' target='_blank'><li class='whatsapp_r'  ></li></a><a href='https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=&su=PM addresses before commencement of 1st session of the 18th Lok Sabha&body=https://pib.gov.in/PressReleasePage.aspx?PRID=2028204&ui=2&tf=1&pli=1' title='Share by Email' target='_blank'><li class='fa-envelope_r' ></li></a><a href='https://www.linkedin.com/shareArticle?mini=true&url=https://pib.gov.in/PressReleasePage.aspx?PRID=2028204&title=PM addresses before commencement of 1st session of the 18th Lok Sabha&summary=My%20favorite%20developer%20program&source=LinkedIn' target='_blank'><li class='fa-linkedin_r'  ></li></a></ul></div></div>
+                  </div>
+                  <div id="second_t">
+                        <div id="sndr_rm"><div class='sticky-social'><ul class='social'><a href='http://www.facebook.com/share.php?u=https://pib.gov.in/PressReleasePage.aspx?PRID=2028204' target='_blank'><li class='fb_b'   ></li></a><a href='https://twitter.com/intent/tweet?url=https://pib.gov.in/PressReleasePage.aspx?PRID=2028204&text=PM addresses before commencement of 1st session of the 18th Lok Sabha' target='_blank'><li class='twitter_r'  > </li></a><a href='https://api.whatsapp.com/send?text=https://pib.gov.in/PressReleasePage.aspx?PRID=2028204' target='_blank'><li class='whatsapp_r'  ></li></a><a href='https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=&su=PM addresses before commencement of 1st session of the 18th Lok Sabha&body=https://pib.gov.in/PressReleasePage.aspx?PRID=2028204&ui=2&tf=1&pli=1' title='Share by Email' target='_blank'><li class='fa-envelope_r' ></li></a><a href='https://www.linkedin.com/shareArticle?mini=true&url=https://pib.gov.in/PressReleasePage.aspx?PRID=2028204&title=PM addresses before commencement of 1st session of the 18th Lok Sabha&summary=My%20favorite%20developer%20program&source=LinkedIn' target='_blank'><li class='fa-linkedin_r'  ></li></a></ul></div></div>
+                  </div>
+            </div>
+            <input type="hidden" name="ltrTitlee" id="ltrTitlee" value="PM addresses before commencement of 1st session of the 18th Lok Sabha" />
+            <input type="hidden" name="ltrSubtitlee" id="ltrSubtitlee" value="&lt;br/>“Today is a day of pride in parliamentary democracy, it is a day of glory. For the first time since independence, this oath is being taken in our new Parliament”&lt;br/>&lt;br/>“Tomorrow is 25 June. 50 years ago on this day, a black spot was put on the Constitution. We will try to ensure that such a stain never comes to the country”&lt;br/>&lt;br/>“For the second time since independence, a government has got the opportunity to serve the country for the third time in a row. This opportunity has come after 60 years”&lt;br/>&lt;br/>“We believe that majority is required to run the government but consensus is very important to run the country”&lt;br/>&lt;br/>“I assure the countrymen that in our third term, we will work three times harder and achieve three times the results”&lt;br/>&lt;br/>“Country does not need slogans, it needs substance. Country needs a good opposition, a responsible opposition”&lt;br/>" />
+            <input type="hidden" name="ltrDescriptionn" id="ltrDescriptionn" value="&lt;p dir=&quot;ltr&quot; style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-size:16px&quot;>&lt;span style=&quot;font-family:Times New Roman,Times,serif&quot;>The Prime Minister, Shri Narendra Modi addressed the media before the commencement of the 1st session of the 18th Lok Sabha today.&lt;/span>&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,Times,serif; font-size:16px&quot;>The Prime Minister began his statement by calling today&amp;rsquo;s occasion a proud and glorious day in parliamentary democracy as it is the first time after independence that the oath ceremony would take place in the new Parliament. &amp;ldquo;On this important day, I heartily welcome all the newly elected MPs and congratulate everyone&amp;rdquo;, the Prime Minister said.&amp;nbsp;&amp;nbsp;&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,Times,serif; font-size:16px&quot;>Terming the formation of this Parliament as a means to fulfill the resolutions of the common man of India, the Prime Minister underlined that it is a critical opportunity to achieve new speed and height with new zeal. He said that the 18th Lok Sabha is commencing today to realize the goal of building a developed India by 2047. The Prime Minister emphasized that the grand conduct of the world&amp;#39;s largest election is a matter of pride for 140 crore citizens. &amp;ldquo;More than 65 crore voters participated in the electoral process&amp;rdquo;, the Prime Minister said with delight as he noted that it is only the second time after independence that the country has given its mandate to a government to serve for the third time. &amp;ldquo;This opportunity has come after 60 years making it a proud event in itself&amp;rdquo;, he added.&amp;nbsp;&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,Times,serif; font-size:16px&quot;>Prime Minister Modi expressed his gratitude towards the citizens for electing the government for the third term and said that it puts a stamp of approval on the government&amp;rsquo;s intentions, policies and dedication towards the people. &amp;ldquo;In the last 10 years, we have tried to establish a tradition because we believe that a majority is required to run a government but consensus is extremely important to run a country&amp;rdquo;, the Prime Minister emphasized. He said that it has been the constant endeavor of the government to serve Maa Bharati by achieving consensus and taking everyone along to fulfill the hopes and aspirations of 140 crore citizens.&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,Times,serif; font-size:16px&quot;>Underlining the need to take everyone along and speed up decision-making within the scope of the Constitution of India, the Prime Minister expressed happiness over the number of young MPs taking oath in the 18th Lok Sabha. Dwelling on the significance of the number 18 according to Indian traditions, the Prime Minister highlighted that the Gita has 18 chapters providing the message of karma, duty and compassion, the number of Puranas and Uppuranas is 18, the root number of 18 is 9 which symbolizes perfection, and India&amp;rsquo;s legal voting age is 18 years. &amp;ldquo;The 18th Lok Sabha is the Amrit Kaal of India. The formation of this Lok Sabha is also an auspicious sign&amp;rsquo;, Shri Modi added.&amp;nbsp;&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,Times,serif; font-size:16px&quot;>The Prime Minister pointed out tomorrow&amp;rsquo;s date of 25th June marking 50 years of emergency rule and said that it represents a black mark on Indian democracy. Shri Modi said that the new generation of India will never forget the day when the Constitution of India was completely rejected by suppressing democracy and the country was turned into a prison. PM Modi exhorted the citizens to take the resolution to protect the democracy and democratic traditions of India so that such an event never arises again. The Prime Minister said, &amp;ldquo;We will take the resolution of a vibrant democracy and fulfill the dreams of the common people according to the Constitution of India.&amp;rdquo;&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,Times,serif; font-size:16px&quot;>The Prime Minister underlined that the government&amp;rsquo;s responsibility has increased threefold as the people have elected the government for a third term. He assured the citizens that the government would work three times harder than before while also bringing three times the results.&amp;nbsp;&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,Times,serif; font-size:16px&quot;>Noting the high expectations of the country from the newly elected Members of Parliament, the Prime Minister urged all the MPs to use this opportunity for public welfare, and public service and take every possible step in public interest. Touching upon the role of the opposition, PM Modi said that the people of the country expect them to play their role to the fullest while maintaining the dignity of democracy. &amp;ldquo;I hope that the opposition will live up to it&amp;rdquo;, he added. Shri Modi stressed that people want substance instead of slogans and expressed confidence that the MPs will try to fulfil those expectations of the common citizens.&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,Times,serif; font-size:16px&quot;>The Prime Minister underlined the responsibility of all Members of Parliament to collectively fulfil the resolve of a developed India and strengthen the trust of the people. He said that 25 crore citizens coming out of poverty creates a new belief that India can succeed and get rid of poverty very soon. &amp;ldquo;The people of our country, 140 crore citizens, do not hold back in working hard. We should provide them with maximum opportunities&amp;rdquo;, the Prime Minister emphasized. He said that this House would become a House of resolutions and that the 18th Lok Sabha would realize the dreams of the common citizens. The Prime Minister concluded his statement by congratulating the Members of Parliament and urged them to fulfill their new responsibility with utmost dedication.&amp;nbsp;&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&amp;nbsp;&lt;/p>
+
+&lt;p lang=&quot;en&quot; dir=&quot;ltr&quot;>Sharing my remarks at the start of the first session of the 18th Lok Sabha. May it be a productive one.&lt;a href=&quot;https://t.co/Ufz6XDa3hZ&quot;>https://t.co/Ufz6XDa3hZ&lt;/a>&lt;/p>&amp;mdash; Narendra Modi (@narendramodi) &lt;a href=&quot;https://twitter.com/narendramodi/status/1805103522943221984?ref_src=twsrc%5Etfw&quot;>June 24, 2024&lt;/a> 
+
+
+&lt;iframe width=&quot;560&quot; height=&quot;315&quot; src=&quot;https://www.youtube.com/embed/UuJLk9Xj1UM?si=5EgSOzS_71NYgizs&quot; title=&quot;YouTube video player&quot; frameborder=&quot;0&quot; allow=&quot;accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share&quot; referrerpolicy=&quot;strict-origin-when-cross-origin&quot; allowfullscreen>&lt;/iframe>
+
+
+&lt;p style=&quot;text-align:center&quot;>&amp;nbsp;&lt;/p>
+
+&lt;p style=&quot;text-align:center&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,Times,serif; font-size:16px&quot;>***&lt;/span>&lt;/p>
+
+&lt;p style=&quot;text-align:justify&quot;>&lt;span style=&quot;font-family:&amp;quot;Times New Roman&amp;quot;,Times,serif; font-size:16px&quot;>DS/TS&lt;/span>&lt;/p>
+" />
+            <script type="text/javascript">
+                  var mPlayer = document.getElementById("background_music");
+                  var mPlayAction = document.getElementById("playbutton");
+
+                  var isPlaying = false;
+
+                  function playAudio() {
+                        mPlayer.play();
+                        isPlaying = true;
+                        document.getElementById('stopA').style.display = "block";
+                        document.getElementById('playA').style.display = "none";
+                  }
+
+                  function pauseAudio() {
+                        mPlayer.pause();
+                        isPlaying = false;
+                        document.getElementById('playA').style.display = "block";
+                        document.getElementById('stopA').style.display = "none";
+                  }
+                  //function HandleAudio() {
+                  //    if (isPlaying == true) {
+                  //        //Playing already Pause it
+                  //        pauseAudio();
+                  //    } else {
+                  //        //Play the music
+                  //        playAudio();
+                  //    }
+                  //}
+            </script>
+            <script type="text/javascript">
+                  var synth = window.speechSynthesis;
+
+            
+                  function CleanHtml(html) {
+
+                        html = html.replace(/<script[\s\S]*?<\/script>/gi, '');
+
+                        return html;
+                  }
+                  function stripHtml(html) {
+                        let tmp = document.createElement("DIV");
+                        tmp.innerHTML = CleanHtml(html);
+                        return tmp.textContent || tmp.innerText || "";
+                  }
+            </script>
+            <script type="text/javascript">
+                  $(document).ready(function () {
+                        //for responsive tables
+                        $("table").each(function () {
+                              if (!$(this).closest(".table-responsive").length) {
+                                    $(this).wrap("<div class='table-responsive'></div>");
+                              }
+                        });
+
+                        var width = $(window).width();
+                        if (width < 768) {
+
+                              // Extra Small Device
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+
+                        } else if (width < 991) {
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+                              // Small Device
+
+                        } else if (width < 1199) {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Medium Device
+
+                        } else {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Large Device
+
+                        }
+                  });
+            </script>
+            <script type="text/javascript">
+                  $(document).ready(function () {
+                        var width = $(window).width();
+                        if (width < 768) {
+
+                              // Extra Small Device
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+
+                        } else if (width < 991) {
+                              document.getElementById('frst_t').style.display = "block";
+                              document.getElementById('second_t').style.display = "none";
+                              // Small Device
+
+                        } else if (width < 1199) {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Medium Device
+
+                        } else {
+                              document.getElementById('frst_t').style.display = "none";
+                              document.getElementById('second_t').style.display = "block";
+                              // Large Device
+
+                        }
+                  });
+            </script>
+            
+            <style type="text/css">
+                  @media print {
+                        .sticky-social, .sticky-social_mb, .pull-right, #printPDF {
+                              display: none !important;
+                        }
+                  }
+
+                  .f_vl {
+                        padding-right: 30px;
+                        font-size: 17px;
+                        cursor: pointer;
+                  }
+
+                  .log_oo {
+                        // width: 20%;
+                        display: flex;
+                        justify-content: space-between;
+                  }
+
+                        .log_oo img {
+                              width: 150px;
+                              /*width: 100%;
+                    height: auto;*/
+                        }
+
+                  .sticky-social_mb {
+                        position: fixed;
+                        bottom: 0px;
+                        padding: 0px;
+                        margin: 0px;
+                        width: 100%;
+                  }
+
+                  .social_mb {
+                        list-style: none;
+                        display: flex;
+                        width: 100%;
+                        margin-bottom: -8px;
+                  }
+
+                        .social_mb a {
+                              padding: 8px 0px;
+                              font-size: 30px;
+                              transition: all 0.8s ease-in-out;
+                              width: 20% !important;
+                              text-align: center;
+                        }
+            </style>
+            <style type="text/css">
+                  .section1 {
+                        position: relative;
+                        padding: 10px 0px;
+                        width: 100%;
+                  }
+
+
+
+                  .sticky-social {
+                        position: fixed;
+                        top: 20px;
+                        left: 0px;
+                        padding: 0px;
+                        margin: 0px;
+                  }
+
+                  .social {
+                        list-style: none;
+                  }
+
+                        .social a li {
+                              padding: 8px 12px;
+                              font-size: 25px;
+                              transition: all 0.8s ease-in-out;
+                        }
+
+                              .social a li:hover {
+                                    margin-right: -30px;
+                                    box-shadow: 2px 5px 10px grey;
+                              }
+
+                                    .social a li:hover .fa {
+                                          margin-left: 20px;
+                                    }
+
+                  .fb_b {
+                        /* background-color: var(--dbim-key, #0F5757);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .twitter_r {
+                        /* background-color: rgb(29, 161, 242);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .whatsapp_r {
+                        /* background-color: var(--dbim-key, #0F5757);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .fa-envelope_r {
+                        /* background-color: var(--dbim-key, #0F5757);*/
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+
+                  .fa-linkedin_r {
+                        background-color: var(--dbim-key, #0F5757);
+                  }
+            </style>
+            <style type="text/css">
+                  @media only screen and (max-device-width: 767px) {
+                        p span img {
+                              max-width: 90% !important;
+                              height: auto !important;
+                        }
+
+                        p img {
+                              max-width: 90% !important;
+                              height: auto !important;
+                        }
+
+                        h2 {
+                              font-size: var(--dbim-h2, 20px);   /* was 20px !important - the !important blocked A+/A- */
+                              font-weight: 600 !important;
+                        }
+
+                        h3 {
+                              font-size: var(--dbim-h3, 16px);   /* was 16px !important */
+                              font-weight: 600 !important;
+                        }
+                  }
+            </style>
+            <style type="text/css">
+                  /* === Film Roll Badge Styling(IFFI2025 countdown) === */
+                  .film-roll-badge {
+                        position: absolute;
+                        top:82%;
+                        right: 20px;
+                        width: 230px;
+                        height: 70px;
+                        background: repeating-linear-gradient( to right, var(--dbim-green-key, #0F5757) 0px, var(--dbim-green-key, #0F5757) 18px, var(--dbim-text, #150202) 18px, var(--dbim-text, #150202) 36px );
+                        border-top: 8px solid var(--dbim-green-key, #0F5757);
+                        border-bottom: 8px solid var(--dbim-green-key, #0F5757);
+                        border-radius: 8px;
+                        overflow: hidden;
+                        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+                        animation: moveFilm 8s linear infinite;
+                        z-index: 10;
+                  }
+
+                        /* film sprocket holes */
+                        .film-roll-badge::before,
+                        .film-roll-badge::after {
+                              content: "";
+                              position: absolute;
+                              width: 100%;
+                              height: 10px;
+                              background: repeating-linear-gradient( to right, var(--dbim-green-key, #0F5757) 0px, var(--dbim-green-key, #0F5757) 10px, #fff 10px, #fff 20px );
+                              left: 0;
+                              z-index: 2;
+                        }
+
+                        .film-roll-badge::before {
+                              top: -4px;
+                        }
+
+                        .film-roll-badge::after {
+                              bottom: -4px;
+                        }
+
+                  .film-roll-inner {
+                        position: relative;
+                        height: 100%;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        animation: flicker 2s infinite ease-in-out;
+                  }
+
+                  .countdown-text {
+                        font-size: 1.3rem;
+                        font-weight: 700;
+                        color: #fff;
+                        text-shadow: 0 0 6px rgba(255, 255, 255, 0.4), 0 0 10px #000;
+                        white-space: nowrap;
+                  }
+
+                  /* === Animations === */
+                  @keyframes moveFilm {
+                        0% {
+                              background-position: 0 0;
+                        }
+
+                        100% {
+                              background-position: 120px 0;
+                        }
+                  }
+
+                  @keyframes flicker {
+                        0%, 100% {
+                              opacity: 1;
+                        }
+
+                        50% {
+                              opacity: 0.9;
+                        }
+
+                        25% {
+                              opacity: 0.95;
+                        }
+
+                        75% {
+                              opacity: 0.85;
+                        }
+                  }
+
+                  /* === Responsive Adjustments === */
+                  @media (max-width: 1500px) {
+                        .film-roll-badge {
+                              top: 68%;
+                              right: 18px;
+                              /* width: 220px; */
+                              height: 65px;
+                              font-size: 0.85rem;
+                        }
+
+                        .press-section {
+                              margin-top: 35px;
+                        }
+                  }
+
+                  @media (max-width: 992px) {
+                        .film-roll-badge {
+                              top: 52%;
+                              right: 10px;
+                               width: 200px; 
+                              height: 60px;
+                        }
+                  }
+
+                  @media (max-width: 768px) {
+                        .film-roll-badge {
+                              top: 56%;
+                              right: 10px;
+                               width: 124px; 
+                              height: 55px;
+                        }
+
+                        .countdown-text {
+                              font-size: 0.9rem;
+                        }
+                  }
+
+                  @media (max-width: 576px) {
+                        .film-roll-badge {
+                              top: 59%;
+                              right: 5px;
+                              /* width: 160px; */
+                              height: 50px;
+                        }
+
+                        .countdown-text {
+                              font-size: 0.85rem;
+                        }
+                  }
+            </style>
+                        <script type="text/javascript">
+                  const festivalStart = new Date("2025-11-20T00:00:00").getTime();
+                  const festivalEnd = new Date("2025-11-28T23:59:59").getTime();
+
+                  const countdownElement = document.getElementById("countdown");
+
+                  const interval = setInterval(() => {
+                        const now = new Date().getTime();
+
+                        // BEFORE FESTIVAL — show days + hours left
+                        if (now < festivalStart) {
+                              const diff = festivalStart - now;
+                              const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+                              const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+
+                              countdownElement.innerHTML = `
+                ${days} Day${days !== 1 ? 's' : ''} 
+                ${hours} Hour${hours !== 1 ? 's' : ''} to go
+            `;
+
+                        }
+
+                        // DURING FESTIVAL — show 56th IFFI - Day X
+                        else if (now >= festivalStart && now <= festivalEnd) {
+                              const dayNumber = Math.floor((now - festivalStart) / (1000 * 60 * 60 * 24)) + 1;
+                              countdownElement.innerHTML = `56th IFFI - Day ${dayNumber}`;
+                        }
+
+                        // AFTER FESTIVAL — new message
+                        else {
+                              countdownElement.innerHTML = `✨ IFFI closes but never ends…`;
+
+                              // Width change logic
+                              const elements = document.querySelectorAll('.film-roll-badge');
+                              elements.forEach(el => el.style.width = "350px");
+
+                              clearInterval(interval);
+                        }
+
+                  }, 1000);
+            </script>
+
+      
+
+<script type="text/javascript">
+//<![CDATA[
+(function() {var fn = function() {$get("sc_HiddenField").value = '';Sys.Application.remove_init(fn);};Sys.Application.add_init(fn);})();Sys.Application.add_init(function() {
+    $create(Sys.Extended.UI.ModalPopupBehavior, {"BackgroundCssClass":"modalBackground","PopupControlID":"P_CategoryManagement","dynamicServicePath":"/PressReleaseIframePage.aspx","id":"mpe"}, null, null, $get("Hidden"));
+});
+//]]>
+</script>
+</form>
+      
+      
+
+<script type="application/json" id="pibConsentConfig">{"ga4Id":"G-Q414Y0X6EE,G-QJJ6LZ8LHV","policyUrl":"/CookiePolicy.aspx","text":{"bannerLabel":"Cookie consent","title":"Cookies on this website","body":"We use essential cookies to make this website work. We also set analytics cookies when you arrive, so we can see how the site is used and improve it - you can switch these off below or at any time from the Cookie Policy page. Cookies from embedded social media content are set only if you allow them.","policyLink":"Read our Cookie Policy","accept":"Accept all","reject":"Reject optional","customize":"Customise","prefsTitle":"Cookie preferences","prefsIntro":"Choose which cookies this website may set. Essential cookies cannot be switched off because the site does not work without them. Analytics cookies are on unless you turn them off. Social media cookies stay off until you allow them. You can change these choices at any time from the Cookie Policy page.","essentialName":"Essential cookies","essentialDesc":"Needed for the site to function. These remember your session, your language and region, your text size and colour theme, and verify the security check on forms. They are always on.","analyticsName":"Analytics cookies","analyticsDesc":"Help us understand how visitors use the site - which pages are read and how long people stay - so it can be improved. The information is collected in a form that does not directly identify you. These are on when you arrive; switching them off here stops them and deletes the ones already set.","socialName":"Social media cookies","socialDesc":"Set by content embedded from X, Facebook and YouTube, such as timelines and videos. These platforms may use them to track you across websites. They stay off until you allow them.","save":"Save preferences","cancel":"Cancel"}}</script>
+<script type="text/javascript" src='/js/consent.js?v=10'></script>
+
+<script type="text/javascript" src='/js/consent-embeds.js?v=10'></script>
+
+    
+</body>
+</html>

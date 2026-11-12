@@ -753,8 +753,9 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
       </div>
       <div class="card">
         <div class="card-title">Assumptions</div>
-        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>id</th><th>topic</th><th>status</th></tr></thead>
-          <tbody id="tr-a-assump"><tr><td colspan="3" class="empty">Loading…</td></tr></tbody></table></div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>id</th><th>topic</th><th>status (hashed)</th><th>approval</th></tr></thead>
+          <tbody id="tr-a-assump"><tr><td colspan="4" class="empty">Loading…</td></tr></tbody></table></div>
+        <div class="tr-hash" id="tr-a-approvals-note"></div>
       </div>
       <div class="card span2">
         <div class="card-title">Entry thresholds (profiles differ only here) <span class="badge-sm" id="tr-a-tmpl-id">—</span></div>
@@ -2794,6 +2795,16 @@ function trAssumptionPill(s){
   if(/DRAFT/.test(s)) return `<span class="tr-st draft" title="${escHtml(s)}">DRAFT</span> <span class="tr-hash">${escHtml(s)}</span>`;
   return `<span class="tr-st ok">${escHtml(s)}</span>`;
 }
+// approval state from /api/rules (definitions/approvals.toml, not hashed): the hashed status above is unchanged
+function trApprovalPill(a){
+  const st = a && a.approval_status;
+  if(!st || st==='NONE') return '<span class="tr-st na">—</span>';
+  const ap = a.approval || {};
+  const tip = st==='STALE' ? `STALE: ${(ap.stale_reasons||[]).join('; ')}` : `${ap.by||''} ${ap.date||''} · ${ap.source||''}${ap.note ? ' · '+ap.note : ''}`;
+  if(st==='APPROVED') return `<span class="tr-st ok" title="${escHtml(tip)}">APPROVED</span> <span class="tr-hash">${escHtml(ap.date||'')}</span>`;
+  if(st==='STALE') return `<span class="tr-st rej" title="${escHtml(tip)}">STALE</span>`;
+  return `<span class="tr-st na">${escHtml(st)}</span>`;
+}
 function trShortHash(h){ return h ? `<span class="tr-hash" title="${escHtml(h)}">${escHtml(String(h).slice(0,12))}…</span>` : '—'; }
 function trVariantKey(rv){ return `${rv.rule_id}@v${rv.version}`; }
 function trProfileRank(id){
@@ -2889,9 +2900,12 @@ function trRenderConfig(){
      <td>${trShortHash(v.content_hash)}</td><td>${trShortHash(v.template_hash)}</td><td>${trShortHash(v.profile_hash)}</td>
      <td>${v.registered ? trDash(fmtTs(v.registered_at)) : '<span class="tr-st na">not registered</span>'}</td></tr>`).join('')
     || '<tr><td colspan="7" class="empty">No rule versions</td></tr>';
-  el('tr-a-assump').innerHTML = (r.assumptions||[]).map(a=>
-    `<tr><td>${escHtml(a.id)}</td><td class="tr-reason" title="${escHtml(a.decision||'')}">${escHtml(a.title||'')}</td><td>${trAssumptionPill(a.status)}</td></tr>`).join('')
-    || '<tr><td colspan="3" class="empty">No assumptions listed</td></tr>';
+  const trAsRow = (a, scope) =>
+    `<tr><td>${escHtml(a.id)}</td><td class="tr-reason" title="${escHtml(a.decision||'')}">${escHtml(a.title||'')}${scope ? ` <span class="tr-hash">${escHtml(scope)}</span>` : ''}</td><td>${trAssumptionPill(a.status)}</td><td>${trApprovalPill(a)}</td></tr>`;
+  el('tr-a-assump').innerHTML = ((r.assumptions||[]).map(a=>trAsRow(a, '')).join('')
+    + (r.research_assumptions||[]).map(a=>trAsRow(a, 'DAILYRESEARCH only')).join(''))
+    || '<tr><td colspan="4" class="empty">No assumptions listed</td></tr>';
+  el('tr-a-approvals-note').textContent = r.approvals_note || '';
   if(c){
     el('tr-a-tmpl-id').textContent = `v${c.version} · ${c.template_id||'—'} · decision ${String(c.decision_time||'—').slice(0,8)} · template ${c.template_identical ? 'identical' : 'DIFFERS'} · ${String(c.template_hash||'').slice(0,12)}…`;
     const diff = (c.template_diff_vs_previous||[]).map(x=>`${x.field}: ${JSON.stringify(x.previous)} → ${JSON.stringify(x.this)}`).join('; ');

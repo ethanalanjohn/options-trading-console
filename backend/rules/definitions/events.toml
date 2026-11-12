@@ -48,7 +48,7 @@ official_schedule = "MoSPI Advance Release Calendars: SDDS/PSD 12-month rolling 
 name   = "Union Budget presentation"
 impact = "high"
 issuer = "Ministry of Finance / Parliament"
-official_schedule = "PIB releases (Ministry of Finance 'Halwa ceremony'; Ministry of Parliamentary Affairs Budget Session announcements) and the 2026 All India Radio item; each covers only from its publication to the budget date or the announced session end — no document covers the rest of a year"
+official_schedule = "PIB releases (Ministry of Finance 'Halwa ceremony'; Ministry of Parliamentary Affairs Budget Session announcements) and the 2026 All India Radio item, each covering its publication to the budget date or the announced session end; plus NO-EVENT-DUE documents (user decision (b), 2026-11-12): the PIB budget-day release of each FULL budget (2020-21 .. 2026-27) covers the day after the presentation to 31 January, resting on the 1-February convention since 2017 (art. 112(1) requires a statement 'in respect of every financial year' but neither limits the number nor fixes the date). Nothing covers the months after the 2024 INTERIM budget until the full budget was announced."
 
 [types.US_FOMC]
 name   = "FOMC policy statement (final day of a scheduled meeting)"
@@ -76,4 +76,4 @@ official_schedule = "BLS 'Schedule of Releases for the Employment Situation' (Wa
 name   = "Indian general-election counting / results day"
 impact = "high"
 issuer = "Election Commission of India"
-official_schedule = "ECI Press Note ECI/PN/23/2024 (16 Mar 2024) as released on PIB (PRID 2015237); covers 16 Mar .. 06 Jun 2024 only — no document covers other years"
+official_schedule = "ECI Press Note ECI/PN/23/2024 (16 Mar 2024) as released on PIB (PRID 2015237), covering 16 Mar .. 06 Jun 2024; plus NO-EVENT-DUE documents (user decision (b), 2026-11-12): the PIB release naming each Lok Sabha's first meeting (PRID 1573018: 17th, 17 Jun 2019; PRID 2024630: 18th, 24 Jun 2024) covers up to the day before the earliest possible general-election notification (art. 83(2) five-year duration; RP Act s. 14(2) six months) — 2019-05-31 .. 2023-12-15 and 2024-06-07 .. 2028-12-22. A premature dissolution is not foreseen: its ECI schedule is added when announced."

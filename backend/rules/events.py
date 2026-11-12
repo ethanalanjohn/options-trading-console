@@ -3,7 +3,8 @@ rules/events.py — point-in-time event calendar for the IRON_CONDOR_V1 event ga
 
 Sources (both version-controlled, under definitions/):
   events.toml               the taxonomy (event types) and the gate's required types
-  event_calendar_seed.toml  GENERATED from saved official pages (scratch builder);
+  event_calendar_seed.toml  GENERATED from saved official pages (generator and the
+                            NO-EVENT-DUE sources: research/event_sources/);
                             every row cites the URL it was read from:
       [[schedule_docs]]  a published schedule: event_type, source_url,
                          published_at (= known_at of what it lists), and the
@@ -32,6 +33,8 @@ missing, never filled from memory.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import json
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -253,6 +256,23 @@ class EventCalendar:
         docs, events = load_seed(taxonomy=tax)
         return cls(docs, events, tax)
 
+    def fingerprint(self) -> dict:
+        """Provenance of what the gate actually reads: counts and a sha256 over
+        every field that changes coverage or event outcomes (schedule docs:
+        doc_id, type, published_at, covers_from/to; events: type, date, ts,
+        known_at, doc_id, withdrawn_at).  Order-independent; citation text
+        (titles, URLs, bases) is deliberately excluded."""
+        iso = lambda t: t.astimezone(UTC).isoformat() if t is not None else None   # noqa: E731
+        day = lambda d: d.isoformat() if d is not None else None                   # noqa: E731
+        enc = lambda row: json.dumps(row, separators=(",", ":"))                    # noqa: E731
+        docs = sorted(enc([d.doc_id, d.event_type, iso(d.published_at), day(d.covers_from), day(d.covers_to)])
+                      for d in self.docs)
+        evs = sorted(enc([e.event_type, day(e.event_date), iso(e.event_ts), iso(e.known_at), e.doc_id,
+                          iso(e.withdrawn_at)]) for e in self.events)
+        blob = "\n".join(["docs"] + docs + ["events"] + evs)
+        return {"schedule_docs": len(docs), "events": len(evs),
+                "sha256": hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]}
+
     # coverage
     def covered(self, event_type: str, day: dt.date, as_of: Optional[dt.datetime] = None,
                 year_complete_types: Sequence[str] = ()) -> bool:
@@ -367,6 +387,10 @@ class EventCalendar:
                                 unavailable_reason=None if w.covered_through_offset == max_offset else w.reason)
 
 
+def seed_file_sha256(path: Path = SEED_FILE) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+
 # ── DB seeding ────────────────────────────────────────────────────────────────
 
 def seed_tables(db: Session, docs: Optional[list[ScheduleDoc]] = None, events: Optional[list[Event]] = None) -> dict:
@@ -413,4 +437,4 @@ def calendar_from_db(db: Session, taxonomy: Optional[dict] = None) -> EventCalen
 
 
 __all__ = ["EventCalendar", "Event", "ScheduleDoc", "WindowCheck", "load_taxonomy", "load_seed", "seed_tables",
-           "calendar_from_db", "event_session", "EventCalendarV1Row", "EventScheduleDocRow", "EventDefinitionError"]
+           "calendar_from_db", "seed_file_sha256", "event_session", "EventCalendarV1Row", "EventScheduleDocRow", "EventDefinitionError"]

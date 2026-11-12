@@ -1,0 +1,60 @@
+# User approvals of drafted / proposed assumptions — version-controlled, NOT hashed.
+#
+# Loaded by backend/rules/approvals.py.  This file is NOT part of any rule
+# version's content hash: approving an assumption here changes no registered
+# rule version (v1–v3 keep their pinned hashes, and the `status` field inside
+# iron_condor_v1.toml — which IS hashed — is left exactly as it was).
+#
+# Each entry pins the EXACT text that was approved by its sha256:
+#   text_sha256          sha256 of canonical_json({"id", "title", "decision"}) of the
+#                        assumption as it is in iron_condor_v1.toml (backend.rules.schema.canonical_json:
+#                        sorted keys, compact separators, UTF-8)
+#   stress_event_sha256  (A6 only) sha256 of canonical_json of the template's
+#                        [templates.*.stress_event] block WITHOUT its `status` field — the
+#                        parameters the A6 text refers to ("See template.stress_event")
+# approval_status() returns APPROVED only while every pinned hash matches the
+# CURRENT definition; any edit of the text or the parameters makes it STALE
+# (a new approval entry is then needed).  Never edit a hash to "re-approve".
+#
+# An approval is a record of the user's decision, not a model: A6 being
+# approved does NOT make the stress gate available (no calibrated
+# STRESS_TRANSITION_3S_V1 model is registered; S7 is not built).
+
+version = 1
+
+[[approvals]]
+assumption_id       = "A6"
+text_sha256         = "c5c700fbbf21b0745362b06c7efe8f1392f01790367c2d07d6847969fa098f30"
+stress_event_sha256 = "7187679f0b711b83e5ede4be52571045759cb850f34dd281b00f5be1b41075aa"
+decision            = "APPROVED"
+by                  = "user"
+date                = "2026-11-12"
+source              = "chat: multiple-choice answer"
+note                = "A6 stress-event definition approved as drafted: India VIX close-to-close rise >= 25% within the next 3 sessions OR |NIFTY 1-day return| >= 2.5 x the trailing 20-session stdev of daily returns on any session in the window (template.stress_event: horizon 3, VIX rise 0.25, sigma multiple 2.5, lookback 20, combine 'or'). The hashed status in iron_condor_v1.toml stays DRAFT_PENDING_USER_APPROVAL for v1-v3 (immutable)."
+
+[[approvals]]
+assumption_id = "R1"
+text_sha256   = "0138783405422f03dcfd32e3d0331800893f33ea0341c6d0bb7ea35bf25501ef"
+decision      = "APPROVED"
+by            = "user"
+date          = "2026-11-12"
+source        = "chat: multiple-choice answer"
+note          = "DAILYRESEARCH family only (EOD backtest research, DERIVED-EOD, not execution-grade): daily-tier data quality, traded closes and the per-leg spread haircut."
+
+[[approvals]]
+assumption_id = "R2"
+text_sha256   = "a71a72a6a742883a818cf20eed61b0cb45361330b97adc8540600baa516f5087"
+decision      = "APPROVED"
+by            = "user"
+date          = "2026-11-12"
+source        = "chat: multiple-choice answer"
+note          = "DAILYRESEARCH family only (EOD backtest research): adx15 / stress / touch / EV gates off."
+
+[[approvals]]
+assumption_id = "R3"
+text_sha256   = "337976063a699a37924499c4d7ca4bafa30eafbb4ca62568228bc8f99f5aa707"
+decision      = "APPROVED"
+by            = "user"
+date          = "2026-11-12"
+source        = "chat: multiple-choice answer"
+note          = "DAILYRESEARCH family only (EOD backtest research): year-complete event coverage for UNION_BUDGET and IN_ELECTION_RESULT. The text's 'with the current seed' sentence describes the seed as of its drafting; the cited NO-EVENT-DUE schedule documents added on 2026-11-12 (decision (b)) are document spans, which R3 already defers to."

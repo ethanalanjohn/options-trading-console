@@ -318,11 +318,17 @@ class _GateInputsMixin:
             if _has_table(engine, "event_calendar_v1") else 0
         if n_ev:
             self.cal = EV.calendar_from_db(db)
-            self.cal_source = f"event_calendar_v1 table ({n_ev} events)"
+            fp = self.cal.fingerprint()
+            self.cal_source = (f"event_calendar_v1 table ({fp['events']} events, {fp['schedule_docs']} schedule docs, "
+                               f"calendar sha256 {fp['sha256']})")
         else:
             self.cal = EV.EventCalendar.from_definitions()
-            self.cal_source = "rules/definitions/event_calendar_seed.toml (event_calendar_v1 table empty or absent)"
-        self.unbuilt = (FR.StressTransitionModel(db), FR.TouchProbabilityModel(db), FR.ExpectedValueModel(db))
+            fp = self.cal.fingerprint()
+            self.cal_source = (f"rules/definitions/event_calendar_seed.toml sha256 {EV.seed_file_sha256()} "
+                               f"({fp['events']} events, {fp['schedule_docs']} schedule docs, calendar sha256 "
+                               f"{fp['sha256']}; event_calendar_v1 table empty or absent)")
+        self.unbuilt = (FR.StressTransitionModel(db, template=getattr(self, "T", None)),
+                        FR.TouchProbabilityModel(db), FR.ExpectedValueModel(db))
 
     def forecaster_versions(self) -> dict:
         out = {"iv_premium_primary": f"{self.prim.model_id}@v{self.prim.version}#{self.prim.hash}",
