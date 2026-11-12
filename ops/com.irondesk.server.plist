@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  IronDesk server as a macOS login item (LaunchAgent).
+
+  Install (once):
+    cp ops/com.irondesk.server.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.irondesk.server.plist
+
+  Stop / remove:
+    launchctl bootout gui/$(id -u)/com.irondesk.server
+
+  Starts run.sh (caffeinate + uvicorn - -reload on 127.0.0.1:8420) at login and
+  restarts it if it exits.  Logs: data/server.log.  Before installing, stop any
+  hand-started server (pkill -f "uvicorn backend.main:app") so the port is free.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.irondesk.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/rakhy/Downloads/files (1)/irondesk/run.sh</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/rakhy/Downloads/files (1)/irondesk</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PYTHON</key><string>/Library/Frameworks/Python.framework/Versions/3.12/bin/python3</string>
+    <key>PATH</key><string>/Library/Frameworks/Python.framework/Versions/3.12/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>HOME</key><string>/Users/rakhy</string>
+    <key>LANG</key><string>en_US.UTF-8</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>15</integer>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>/Users/rakhy/Downloads/files (1)/irondesk/data/server.log</string>
+  <key>StandardErrorPath</key><string>/Users/rakhy/Downloads/files (1)/irondesk/data/server.log</string>
+</dict>
+</plist>
