@@ -11,7 +11,10 @@ feature, a hyper-parameter, a split or a criterion after seeing results:
               (A6), tri-state; unknown labels are excluded; label window of
               decision D = [D+1, D+3] → t1 = index(D) + 3  (§1.1)
   features    the 12 fixed features of §1.2, every one from closes ≤ L =
-              pit_cut(as_of) (= D−1 for the 15:00 decision).  A window with
+              pit_cut(as_of) (= D−1 for the 15:00 decision).  The SAMPLE for
+              decision D therefore takes the feature row at index(D) − 1
+              (amendment A1 §1: training/OOS samples and the deployed
+              prediction share the same cut and horizon).  A window with
               an undefined return or a missing VIX close makes the sample /
               decision UNAVAILABLE with the reason — never a default.
   model       L2 logistic regression, training-set standardisation, intercept
@@ -107,8 +110,10 @@ class StressSeries:
         return self.index.get(d, bisect.bisect_left(self.sessions, d))
 
     def sample_arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """(idx, t0, t1, y) of the usable samples: known label AND complete features."""
-        idx = np.array(sorted(i for i in self.labels if not self.missing[i]), dtype=int)
+        """(idx, t0, t1, y) of the usable samples: known label AND complete
+        features at the decision's feature row index(D) − 1 (A1 §1; the same
+        cut the deployed 15:00 prediction uses)."""
+        idx = np.array(sorted(i for i in self.labels if i >= 1 and not self.missing[i - 1]), dtype=int)
         t0 = idx.copy()
         t1 = np.array([self.label_end[i] for i in idx], dtype=int)
         y = np.array([self.labels[i] for i in idx], dtype=float)
@@ -117,15 +122,19 @@ class StressSeries:
     def exclusions(self) -> dict:
         dec = [i for i, s in enumerate(self.sessions) if s <= self.through and s not in SL.MUHURAT_SESSIONS]
         unknown = [i for i in dec if i not in self.labels]
-        incomplete = [i for i in self.labels if self.missing[i]]
+        incomplete = [i for i in self.labels if i == 0 or self.missing[i - 1]]
         reasons: dict[str, int] = {}
         for i in incomplete:
-            for f, why in self.missing[i].items():
+            if i == 0:
+                reasons["no_session_before_decision"] = reasons.get("no_session_before_decision", 0) + 1
+                continue
+            for f, why in self.missing[i - 1].items():
                 reasons[f] = reasons.get(f, 0) + 1
         return {"decision_sessions": len(dec), "unknown_label": len(unknown),
                 "known_label_incomplete_features": len(incomplete), "incomplete_by_feature": reasons,
+                "feature_row": "index(D) − 1 (A1 §1)",
                 "usable_samples": len(self.labels) - len(incomplete),
-                "positives_usable": int(sum(self.labels[i] for i in self.labels if not self.missing[i]))}
+                "positives_usable": int(sum(self.labels[i] for i in self.labels if i >= 1 and not self.missing[i - 1]))}
 
 
 def _nan(n: int) -> np.ndarray:
@@ -290,6 +299,35 @@ def build_series(sessions: Sequence[dt.date], closes: dict, vix: dict, params: S
         if not miss:
             S.features[i] = [vals[f] for f in STRESS_FEATURES]
     return S
+
+
+def assert_sample_features_pit(S: StressSeries, idx: np.ndarray, X: np.ndarray, *, rebuild_every: int = 50) -> None:
+    """A1 §7 feature-level point-in-time check: every sample row of X must equal
+    features_at(S, index(D) − 1), and a sampled subset must equal the features
+    re-derived from a series REBUILT on data truncated at the feature cut
+    (nothing at or after D can enter a feature).  Raises ValueError on any
+    mismatch; an evaluation that fails here produces no registrable result."""
+    idx = np.asarray(idx, int)
+    for j, i in enumerate(idx):
+        i = int(i)
+        if i < 1:
+            raise ValueError(f"sample {j}: decision index {i} has no prior session for its feature row")
+        vals, miss = features_at(S, i - 1)
+        if miss:
+            raise ValueError(f"sample {j} ({S.sessions[i]}): feature row {S.sessions[i - 1]} incomplete: {miss}")
+        vec = np.array([vals[f] for f in STRESS_FEATURES], dtype=float)
+        if not np.array_equal(vec, np.asarray(X[j], dtype=float)):
+            raise ValueError(f"sample {j} ({S.sessions[i]}): matrix row differs from the point-in-time features at "
+                             f"{S.sessions[i - 1]} (A1 §7 check failed — possible feature look-ahead)")
+        if rebuild_every and j % rebuild_every == 0:
+            ss_t = S.sessions[:i]                              # sessions ≤ D−1: all a 15:00 decision may read
+            closes_t = {d: float(S.close[k]) for k, d in enumerate(ss_t) if math.isfinite(S.close[k])}
+            vix_t = {d: float(S.vix[k]) for k, d in enumerate(ss_t) if math.isfinite(S.vix[k])}
+            alt = build_series(ss_t, closes_t, vix_t, S.params)
+            v2, m2 = features_at(alt, len(alt.sessions) - 1)
+            if m2 or not np.array_equal(np.array([v2[f] for f in STRESS_FEATURES]), vec):
+                raise ValueError(f"sample {j} ({S.sessions[i]}): features change when the series is truncated at "
+                                 f"{S.sessions[i - 1]} (A1 §7 truncation check failed — feature look-ahead)")
 
 
 _SERIES_CACHE: "weakref.WeakKeyDictionary[Any, dict]" = weakref.WeakKeyDictionary()
@@ -465,6 +503,8 @@ class StressTransitionV1:
                           "sigma_lookback": p.sigma_lookback, "combine": p.combine, "vix_base": p.vix_base,
                           "sigma_end": p.sigma_end, "unknown_labels": "excluded"},
                 "features_through": "pit_cut(as_of): closes ≤ L (= D−1 for the 15:00 decision)",
+                "sample_feature_row": "index(D) − 1 = pit_cut(decision_ts on D): training/OOS samples use the same "
+                                      "cut and horizon as the deployed prediction (amendment A1 §1)",
                 "deployed_fit": "refit at each decision on samples with t1 < index(D) − 3",
                 "rule_version": self.rule_version}
 
@@ -495,9 +535,11 @@ class StressTransitionV1:
 
     # ── samples ──────────────────────────────────────────────────────────────
     def samples(self, data: SC.ResearchData):
+        """Sample matrix with the feature row at index(D) − 1 (A1 §1): the
+        decision's point-in-time cut, identical to the deployed prediction's."""
         S = series_for(data, self.params)
         idx, t0, t1, y = S.sample_arrays()
-        X = S.features[idx]
+        X = S.features[idx - 1]
         return S, idx, t0, t1, y, X
 
     # ── per-decision fit (§1.6 deployed) ─────────────────────────────────────
@@ -592,6 +634,7 @@ class StressTransitionV1:
     # ── OOS evaluation (§1.4 / §1.5) ──────────────────────────────────────────
     def oos_evaluate(self, data: SC.ResearchData, splitter: Optional[CAL.PurgedWalkForward] = None) -> SC.OOSReport:
         S, idx, t0, t1, y, X = self.samples(data)
+        assert_sample_features_pit(S, idx, X)                  # A1 §7: abort on any feature look-ahead
         sp = splitter or SC.default_splitter(S.sessions, EMBARGO)
         folds, rows, notes = [], [], []
         for f in sp.split(t0, t1, n_sessions=S.n):
@@ -612,7 +655,8 @@ class StressTransitionV1:
             yt = y[f.test_idx]
             for j, i in enumerate(f.test_idx):
                 rows.append(SC.OOSRow(S.sessions[int(t0[i])], S.sessions[int(t1[i])], float(p[j]), float(yt[j]), ref,
-                                      f.k, {"lambda": art.params["lambda"]}))
+                                      f.k, {"lambda": art.params["lambda"],
+                                            "features_through": S.sessions[int(t0[i]) - 1].isoformat()}))
             folds.append({**f.to_dict(), "test_first": S.sessions[f.test_start].isoformat(),
                           "test_last": S.sessions[min(f.test_end, S.n) - 1].isoformat(),
                           "trained_through": art.trained_through.isoformat() if art.trained_through else None,
@@ -676,5 +720,6 @@ def register(db, report: SC.OOSReport, notes: Optional[str] = None):
 
 
 __all__ = ["MODEL_ID", "VERSION", "H", "EMBARGO", "GATE_THRESHOLDS", "STRESS_FEATURES", "TARGET_TEXT", "StressSeries",
-           "features_at", "build_series", "series_for", "fit_logistic", "predict_logistic", "inner_splitter",
-           "select_lambda", "StressFeatureBuilder", "StressTransitionV1", "register"]
+           "features_at", "build_series", "series_for", "assert_sample_features_pit", "fit_logistic",
+           "predict_logistic", "inner_splitter", "select_lambda", "StressFeatureBuilder", "StressTransitionV1",
+           "register"]

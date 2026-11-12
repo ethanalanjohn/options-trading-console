@@ -360,9 +360,19 @@ Gate inputs are built by `backend/rules/gate_inputs.py`. Each one is either a us
   - An untimed event (RBI) hits its own date's session, or the next one.
 - **Coverage table:** `EventCalendar.coverage_table(years)` gives complete / partial / missing per (type, year).
 
-### 8.4 Stress, touch, EV (gates 11, 12, 14)
+### 8.4 Stress, touch, EV (gates 11, 12, 14) — S7 models
 
-`backend/forecast/registry.py` defines the interfaces `StressTransitionModel`, `TouchProbabilityModel` and `ExpectedValueModel`, and the append-only `forecast_model_registry` table (model_id, version, config_hash, kind, target, config, trained_until, metrics, status ∈ NOT_BUILT / OOS_EVALUATED / CALIBRATED / REJECTED). Until S7 builds and calibrates these models, each returns unavailable with its own reason, and the gate gives `REJECTED_FORECAST_UNAVAILABLE`. The NOFORECAST and NOFORECAST_NOADX15 ablations disable these gates.
+`backend/forecast/registry.py` defines `StressTransitionModel`, `TouchProbabilityModel` and `ExpectedValueModel` as adapters over the built models (`backend/forecast/stress.py`, `touch.py`, `ev_path.py`; what they are and how they were evaluated: `docs/S7_MODELS.md`, pre-registration `docs/S7_PREREGISTRATION.md` + frozen amendment A1 `docs/S7_PREREGISTRATION_A1.md`) and the append-only `forecast_model_registry` table (model_id, version, config_hash, kind, target, config, trained_until, metrics, status ∈ NOT_BUILT / OOS_EVALUATED / CALIBRATED / REJECTED).
+
+Availability is decided by the registry, never by a default:
+
+- no row matching the built model's identity (its config without the research-DB provenance block) → the input is unavailable with the model's own legacy reason, exactly as before S7 (the stored golden evaluations are unchanged);
+- the latest matching row is REJECTED (a pre-registered criterion failed) → unavailable with "registry status REJECTED: not authorised (registry #id; failed pre-registered criteria: …)"; no value is computed;
+- CALIBRATED → the model's value at the decision instant; `calibrated` on the gate input means AUTHORISED: ≥ 250 out-of-sample label windows that ended before the decision (the RV rule of §8.1).
+
+Inputs at the decision (`rules/gate_inputs.S7Inputs`, built by both providers of §9.1): stress from closes ≤ D−1 (the decision-time spot is recorded, not used); touch from the selected short strikes and spot, τ on the trading clock to the time-exit session and σ_fc = the authorised RV forecast of the iv_premium gate (prerequisite: strikes); EV from the selected candidate's four legs at their executable prices (daily tier: closes less the R1 haircut), the gross credit, lots = 1 (unit INR per lot), the dated cost schedule, the AVAILABLE stress probability and the CALIBRATED touch model's deployed fit (prerequisite: net_credit). The registry status is checked before any prerequisite. 15-minute readings for the emergency exit (§7.3) are attached to every live mark (`rules/marks.attach_forecast_readings`): stress at daily resolution, touch at the mark's spot and instant; an unavailable reading is "emergency check unavailable" and never an exit.
+
+State on 2026-11-13 (after the amendment-A1 re-evaluations, which corrected the stress sample's feature cut to the frozen D−1 text and re-ran stress and EV honestly — new rows appended, old rows kept as evidence): all three models are REJECTED by their pre-registered criteria (stress: reliability bins out of tolerance; touch: no skill over the climatology; EV: PIT and touch-frequency failures plus the dependency), so gates 11, 12 and 14 remain `REJECTED_FORECAST_UNAVAILABLE` with those reasons on the gate metric. The rules were not changed and the models were not retuned. `GET /api/rules/models` and the TRADING RULES tab show the statuses, criteria and the latest decision's outputs; `scripts/s7_register_models.py --db <db>` re-runs the evaluations and appends rows. The NOFORECAST and NOFORECAST_NOADX15 ablations disable these gates.
 
 ## 9. Experiments, reports and the daily paper job (step S5)
 

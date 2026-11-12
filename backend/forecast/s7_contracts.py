@@ -52,6 +52,14 @@ PREREG_RELPATH = "docs/S7_PREREGISTRATION.md"
 # sha256 of docs/S7_PREREGISTRATION.md at freeze (2026-11-12).  Changing the
 # document changes this constant AND the model versions — never silently.
 PREREG_SHA256 = "83f8c9a843feab0d58fcf17db88d6dd287ce6c0b792a2c1c4f6de63e3980ed3c"
+# Amendment A1 (2026-11-13, frozen BEFORE the re-evaluations it governs):
+# clarifications and guard hardenings only — no criterion, feature, form, grid
+# or split changed.  docs/S7_PREREGISTRATION_A1.md.
+PREREG_A1_PATH = REPO_ROOT / "docs" / "S7_PREREGISTRATION_A1.md"
+PREREG_A1_RELPATH = "docs/S7_PREREGISTRATION_A1.md"
+PREREG_A1_SHA256 = "6ebbbed3d892cef865cf412e1b3cd0404bbfb3eee7fd82dd2be0b4aa60f9251f"
+AUTHORISATION_MATCHING = ("latest registry row of (model_id, version) whose config minus the research_db "
+                          "provenance block equals the built model's identity config (amendment A1 §4)")
 MIN_OOS_OBS = 250                      # §0 / §4: same as the RV point forecast
 
 MODEL_STRESS = ("STRESS_TRANSITION_3S_V1", 1)
@@ -80,6 +88,14 @@ def check_prereg_frozen(path: Optional[Path] = None) -> None:
     if got != PREREG_SHA256:
         raise RuntimeError(f"{PREREG_RELPATH} sha256 {got} != frozen {PREREG_SHA256}: the pre-registration was "
                            "edited; register a new version instead of fitting against a changed document")
+    a1 = PREREG_A1_PATH
+    if not a1.exists():
+        raise RuntimeError(f"{PREREG_A1_RELPATH} is missing: the frozen amendment A1 must be on disk "
+                           f"(sha256 {PREREG_A1_SHA256[:12]}…) before any fit or registration")
+    got_a1 = hashlib.sha256(a1.read_bytes()).hexdigest()
+    if got_a1 != PREREG_A1_SHA256:
+        raise RuntimeError(f"{PREREG_A1_RELPATH} sha256 {got_a1} != frozen {PREREG_A1_SHA256}: the amendment was "
+                           "edited; register a new amendment instead of fitting against a changed document")
 
 
 def config_hash(cfg: Mapping[str, Any]) -> str:
@@ -115,11 +131,15 @@ class FeatureVector:
         return [float(self.values[n]) for n in names]
 
 
-def pit_cut(as_of: dt.datetime, sessions: Sequence[dt.date], close_time: dt.time = dt.time(15, 30)) -> Optional[dt.date]:
-    """L(as_of): the last session whose close instant (close_time IST) is ≤ as_of.
-    None when no session closed before as_of."""
+def pit_cut(as_of: dt.datetime, sessions: Sequence[dt.date], close_time: Optional[dt.time] = None) -> Optional[dt.date]:
+    """L(as_of): the last session whose close instant (close_time IST, default
+    the exchange close feed.calendar.SESSION_CLOSE) is ≤ as_of.  None when no
+    session closed before as_of."""
     if as_of.tzinfo is None:
         raise ValueError("as_of must be timezone-aware")
+    if close_time is None:
+        from backend.feed.calendar import SESSION_CLOSE
+        close_time = SESSION_CLOSE
     t = as_of.astimezone(IST)
     best = None
     for s in sessions:
@@ -293,17 +313,60 @@ class OOSReport:
 def registry_config(model: tuple[str, int], *, model_cfg: dict, features: Sequence[str], walk_forward: dict,
                     acceptance: dict, research_db_meta: Optional[dict] = None) -> dict:
     """The §0 config layout.  prereg_sha256 is the frozen constant, checked
-    against the file on disk so a fit against an edited document is refused."""
+    against the file on disk so a fit against an edited document is refused;
+    prereg_amendments records the frozen amendment(s) governing the run and
+    authorisation_matching the A1 §4 identity rule."""
     check_prereg_frozen()
     return {"model_id": model[0], "version": model[1], "prereg_sha256": PREREG_SHA256, "prereg_path": PREREG_RELPATH,
+            "prereg_amendments": [{"path": PREREG_A1_RELPATH, "sha256": PREREG_A1_SHA256}],
+            "authorisation_matching": AUTHORISATION_MATCHING,
             "model": dict(model_cfg), "features": list(features), "walk_forward": dict(walk_forward),
             "acceptance": dict(acceptance), "research_db": dict(research_db_meta or {})}
 
 
+_FROZEN_EMBARGO = {MODEL_STRESS[0]: STRESS_HORIZON_SESSIONS, MODEL_TOUCH[0]: TOUCH_MAX_HORIZON_SESSIONS,
+                   MODEL_EV[0]: TOUCH_MAX_HORIZON_SESSIONS}
+
+
+def frozen_param_violations(config: Mapping[str, Any]) -> list[str]:
+    """Hyper-parameters in `config` that differ from the pre-registered ones
+    (A1 §5): any `lambda_grid` must equal §1.3's grid, any `n_paths` §3.3's
+    2,000, and any `embargo_sessions` the §4 value for that model.  Research
+    overrides are honestly recorded in the config, so they are findable here;
+    a registration with any violation is refused."""
+    model_id = config.get("model_id")
+    expected_embargo = _FROZEN_EMBARGO.get(model_id)
+    out: list[str] = []
+
+    def walk(node, path: str) -> None:
+        if isinstance(node, Mapping):
+            for k, v in node.items():
+                p = f"{path}.{k}" if path else str(k)
+                if k == "lambda_grid" and list(v) != [float(x) for x in LAMBDA_GRID]:
+                    out.append(f"{p} = {list(v)} != pre-registered {list(LAMBDA_GRID)}")
+                elif k == "n_paths" and int(v) != N_PATHS:
+                    out.append(f"{p} = {v} != pre-registered {N_PATHS}")
+                elif k == "embargo_sessions" and expected_embargo is not None and int(v) != expected_embargo:
+                    out.append(f"{p} = {v} != pre-registered {expected_embargo} for {model_id}")
+                else:
+                    walk(v, p)
+        elif isinstance(node, (list, tuple)):
+            for i, v in enumerate(node):
+                walk(v, f"{path}[{i}]")
+
+    walk(config, "")
+    return out
+
+
 def register_report(db, report: OOSReport, *, kind: str, target: str, notes: Optional[str] = None):
-    """Append the registry row for an OOS report (status from its criteria)."""
+    """Append the registry row for an OOS report (status from its criteria).
+    Refuses an evaluation run with non-pre-registered hyper-parameters (A1 §5)."""
     from .registry import register_model
     assert report.config.get("prereg_sha256") == PREREG_SHA256, "report config lacks the frozen prereg sha256"
+    viol = frozen_param_violations(report.config)
+    if viol:
+        raise ValueError("registration refused — evaluation used non-pre-registered hyper-parameters (A1 §5): "
+                         + "; ".join(viol) + ". Research runs with overrides must not be registered.")
     return register_model(db, model_id=report.model_id, version=report.version, config_hash=report.config_hash,
                           kind=kind, target=target, config=report.config, status=report.status,
                           metrics=report.registry_metrics(), trained_until=report.trained_until(), notes=notes)
@@ -320,8 +383,11 @@ class Authorisation:
 
 
 def authorise_calibrated(row, decision_date: dt.date, min_oos_obs: int = MIN_OOS_OBS) -> Authorisation:
-    """§0: latest row of the exact (model_id, version, config_hash) is CALIBRATED
-    and holds ≥ min_oos_obs OOS forecasts whose label window ended before D."""
+    """§0 as clarified by amendment A1 §4: `row` is the latest registry row of
+    (model_id, version) whose config minus the research_db provenance block
+    equals the built model's identity (`registry.latest_matching`); it must be
+    CALIBRATED under the frozen pre-registration and hold ≥ min_oos_obs OOS
+    forecasts whose label window ended before D."""
     if row is None:
         return Authorisation(False, "no OOS evaluation registered for this model/config (not authorised)")
     if row.status != STATUS_CALIBRATED:
@@ -520,7 +586,9 @@ OWNERSHIP = {
                    "never hashed content)", "tests/test_s7_integration.py", "docs/S7_RESULTS.md"],
 }
 
-__all__ = ["PREREG_PATH", "PREREG_RELPATH", "PREREG_SHA256", "MIN_OOS_OBS", "MODEL_STRESS", "MODEL_TOUCH", "MODEL_EV",
+__all__ = ["PREREG_PATH", "PREREG_RELPATH", "PREREG_SHA256", "PREREG_A1_PATH", "PREREG_A1_RELPATH", "PREREG_A1_SHA256",
+           "AUTHORISATION_MATCHING", "frozen_param_violations",
+           "MIN_OOS_OBS", "MODEL_STRESS", "MODEL_TOUCH", "MODEL_EV",
            "STATUS_CALIBRATED", "STATUS_REJECTED", "STRESS_HORIZON_SESSIONS", "TOUCH_MAX_HORIZON_SESSIONS",
            "WALK_FORWARD_TEST_SESSIONS", "WALK_FORWARD_MIN_TRAIN", "FIRST_TEST_SESSION_ON_OR_AFTER", "LAMBDA_GRID",
            "N_PATHS", "prereg_sha256", "check_prereg_frozen", "config_hash", "seed_for", "FeatureVector", "pit_cut",

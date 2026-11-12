@@ -757,6 +757,12 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
           <tbody id="tr-a-assump"><tr><td colspan="4" class="empty">Loading…</td></tr></tbody></table></div>
         <div class="tr-hash" id="tr-a-approvals-note"></div>
       </div>
+      <div class="card span2" id="tr-a-models-card">
+        <div class="card-title">Forecast models (S7 — stress / touch / EV gate inputs) <span class="badge-sm" id="tr-a-models-prereg">—</span></div>
+        <div id="tr-a-models-note" class="muted" style="font-size:11px;margin-bottom:8px"></div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>model</th><th>gate</th><th>status</th><th>registry</th><th>OOS n</th><th>pre-registered criteria (observed)</th><th>authorised today</th><th>latest paper decision output</th></tr></thead>
+          <tbody id="tr-a-models"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody></table></div>
+      </div>
       <div class="card span2">
         <div class="card-title">Entry thresholds (profiles differ only here) <span class="badge-sm" id="tr-a-tmpl-id">—</span></div>
         <div id="tr-a-note" class="muted" style="font-size:11px;margin-bottom:8px"></div>
@@ -2820,8 +2826,53 @@ function trSortVariants(list, idOf){
 
 async function loadTradingRules(){
   trLoadToday();
-  await Promise.all([trLoadConfig(), trLoadExperiments()]);
+  await Promise.all([trLoadConfig(), trLoadExperiments(), trLoadModels()]);
   trSub(TR.sub);
+}
+
+// ── Forecast models (S7): GET /api/rules/models — statuses, criteria and the
+// latest paper decision's gate 11/12/14 outputs, shown exactly as the API gives them
+async function trLoadModels(){
+  const body = el('tr-a-models');
+  try{ TR.models = await api('/api/rules/models'); }
+  catch(e){ body.innerHTML = `<tr><td colspan="8" class="empty">Could not load /api/rules/models: ${escHtml(e.message)}</td></tr>`; return; }
+  trRenderModels();
+}
+function trModelStatusPill(s){
+  const c = s==='CALIBRATED' ? 'ok' : (s==='REJECTED' ? 'rej' : 'na');
+  return `<span class="tr-st ${c}">${trDash(s)}</span>`;
+}
+function trGateStatePill(st){
+  const c = st==='passed' ? 'ok' : (st==='failed' ? 'rej' : (st==='unavailable' ? 'draft' : 'na'));
+  return `<span class="tr-st ${c}">${trDash(st)}</span>`;
+}
+function trRenderModels(){
+  const d = TR.models;
+  if(!d) return;
+  const pr = d.preregistration || {};
+  el('tr-a-models-prereg').textContent = `pre-registration ${pr.frozen ? 'frozen' : 'EDITED — not the frozen document'} · ${String(pr.frozen_sha256||'').slice(0,12)}… · min OOS before a decision ${trDash(d.min_oos_obs_before_decision)}`;
+  el('tr-a-models-note').textContent = d.note || '';
+  const gateOf = {};
+  Object.entries(d.gates||{}).forEach(([g, m])=>{ gateOf[m] = g; });
+  const ld = d.latest_decision || {};
+  const variants = (ld.variants||[]).filter(v=>v.paper_active!==false);
+  const rows = (d.models||[]).map(m=>{
+    const gate = gateOf[m.model_id] || '—';
+    const crit = (m.criteria||[]).map(c=>{
+      const pill = c.passed===true ? '<span class="tr-st ok">PASS</span>' : (c.passed===false ? '<span class="tr-st rej">FAIL</span>' : '<span class="tr-st na">no evidence</span>');
+      const obs = c.observed==null ? '—' : (typeof c.observed==='number' ? fmt(c.observed, 4) : escHtml(String(c.observed)));
+      return `<div class="tr-hash" title="required ${escHtml(c.required||'')}${c.note ? ' · '+escHtml(c.note) : ''}">${pill} ${escHtml(c.name)} ${obs}</div>`;
+    }).join('') || '<span class="tr-st na">no evaluation registered</span>';
+    const auth = m.authorisation ? (m.authorisation.authorised ? `<span class="tr-st ok">yes</span> <span class="tr-hash">${escHtml(m.authorisation.reason||'')}</span>` : `<span class="tr-st rej">no</span> <span class="tr-hash">${escHtml(m.authorisation.reason||'')}</span>`) : '<span class="tr-st na">—</span>';
+    const reg = m.registered ? `#${trDash(m.registry_id)} · ${trShortHash(m.config_hash)}<div class="tr-hash">${trDash(m.trained_until)} · ${trDash(fmtTs(m.registered_at))}${m.prereg_frozen===false ? ' · <span class="tr-st rej">prereg mismatch</span>' : ''}</div>` : `<span class="tr-st na">not registered</span><div class="tr-hash">${escHtml(m.reason||'')}</div>`;
+    const latest = variants.length ? variants.map(v=>{
+      const g = (v.gates||{})[gate] || {};
+      const val = g.value==null ? '—' : fmt(g.value, g.unit==='probability' ? 4 : 1);
+      return `<div><span class="tr-hash">${escHtml(String(v.rule_id).replace('IRON_CONDOR_V1_',''))} v${trDash(v.version)} ${trDash(v.session_date)}</span> ${trGateStatePill(g.state)} ${val}${g.unit ? ' '+escHtml(g.unit) : ''}${g.reason ? `<div class="tr-reason" style="font-size:10px">${escHtml(g.reason)}</div>` : ''}</div>`;
+    }).join('') : `<span class="tr-st na">no paper decision stored</span>`;
+    return `<tr><td>${escHtml(m.model_id)} v${trDash(m.version)}<div class="tr-hash">${escHtml(m.target||'')}</div></td><td>${escHtml(gate)}</td><td>${trModelStatusPill(m.status)}</td><td>${reg}</td><td>${trDash(m.n_oos)}</td><td>${crit}</td><td>${auth}</td><td>${latest}</td></tr>`;
+  }).join('');
+  el('tr-a-models').innerHTML = rows || '<tr><td colspan="8" class="empty">No forecast models</td></tr>';
 }
 
 function trSub(name){

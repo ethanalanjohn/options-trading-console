@@ -358,6 +358,14 @@ class _GateInputsMixin:
                                f"{fp['sha256']}; event_calendar_v1 table empty or absent)")
         self.unbuilt = (FR.StressTransitionModel(db, template=getattr(self, "T", None)),
                         FR.TouchProbabilityModel(db), FR.ExpectedValueModel(db))
+        # S7: the stress / touch / EV gate inputs and the 15-min readings are
+        # built from these adapters (legacy "unbuilt" input when the DB holds
+        # no registry row matching the built model; see rules/gate_inputs.py)
+        from . import gate_inputs as GI
+        self.s7 = GI.S7Inputs(engine, db, getattr(self, "T", None), self.unbuilt, symbol=self.symbol,
+                              rv=GI.RVContext(engine, db, symbol=self.symbol,
+                                              parts=(self.prim, self.bars, self.auth_row, self.min_oos)),
+                              cost_schedule=getattr(self, "sched", None))
 
     def forecaster_versions(self) -> dict:
         out = {"iv_premium_primary": f"{self.prim.model_id}@v{self.prim.version}#{self.prim.hash}",
@@ -366,6 +374,7 @@ class _GateInputsMixin:
                "authorisation_registry_row": (self.auth_row.id if self.auth_row is not None else None),
                "unbuilt_models": [f"{m.model_id}@v{m.version} ({m.registry_row().status if m.registry_row() else 'not registered'})"
                                   for m in self.unbuilt],
+               "s7_models": self.s7.statuses(),
                "event_calendar": self.cal_source}
         feat = registry.load_model_config()["features"].get("ADX15")
         if feat:
@@ -406,12 +415,21 @@ class _GateInputsMixin:
         fq = getattr(getattr(self, "T", None), "forecast_quality", None)
         return getattr(fq, "iv_premium_measure", None) == IV_MEASURE_SHORT_STRIKES_MEAN
 
-    def _common_inputs(self, dts: dt.datetime, sessions, max_n: int) -> dict:
-        from . import gate_inputs as GI
-        return dict(events=self.cal.window_input(dts, sessions, max_n),
-                    stress_prob=GI.unbuilt_forecast_input(self.unbuilt[0], dts),
-                    touch_prob=GI.unbuilt_forecast_input(self.unbuilt[1], dts),
-                    ev_net_inr=GI.unbuilt_forecast_input(self.unbuilt[2], dts))
+    def _common_inputs(self, dts: dt.datetime, sessions, max_n: int, *, session_date: Optional[dt.date] = None,
+                       candidate=None, rvf=None, lot_size: Optional[int] = None, multiplier: float = 1.0,
+                       daily: bool = False, decision_reading: Optional[dict] = None) -> dict:
+        """The event input and the S7 stress / touch / EV inputs (gates 11, 12,
+        14).  Without a registry row matching a built model the input is the
+        legacy unbuilt one (unchanged evaluation); otherwise the model's result
+        at the decision instant, with the candidate's strikes / legs / credit
+        and the authorised RV forecast (`rvf`, vol points) as σ_fc."""
+        d = session_date or dts.astimezone(IST).date()
+        stress, stress_res = self.s7.stress_input(d, dts, decision_reading=decision_reading)
+        touch, _ = self.s7.touch_input(d, dts, candidate, rvf, sessions)
+        ev, _ = self.s7.ev_input(d, dts, candidate, rvf, sessions, stress_res, lot_size=lot_size,
+                                 multiplier=multiplier, daily=daily)
+        return dict(events=self.cal.window_input(dts, sessions, max_n), stress_prob=stress, touch_prob=touch,
+                    ev_net_inr=ev)
 
 
 def _resolved_lot(sel, spec) -> Optional[int]:
@@ -516,7 +534,9 @@ class DailyProvider(_GateInputsMixin):
             multiplier=float(getattr(spec, "multiplier", None) or 1.0),
             spot_at_decision=chain.spot, iv_minus_forecast_rv_volpts=ivf, adx15=adx, chain=chain,
             est_round_trip_costs_inr_per_lot=est, iv_premium_short_strikes=strike_iv,
-            **self._common_inputs(dts, self.all_sessions, self.max_n))
+            **self._common_inputs(dts, self.all_sessions, self.max_n, session_date=d, candidate=sel, rvf=rvf,
+                                  lot_size=lot, multiplier=float(getattr(spec, "multiplier", None) or 1.0),
+                                  daily=True))
         return Prepared(d, dts, base, candidate=sel, chain=chain,
                         notes={"selector": sel.outcome, "cost_estimate": est_why, **ivinfo})
 
@@ -775,7 +795,10 @@ class LiveProvider(_GateInputsMixin):
             multiplier=float(getattr(spec, "multiplier", None) or 1.0),
             spot_at_decision=chain.spot, iv_minus_forecast_rv_volpts=ivf, adx15=adx, chain=chain,
             est_round_trip_costs_inr_per_lot=est, iv_premium_short_strikes=strike_iv,
-            **self._common_inputs(dts, sessions, self.max_n))
+            **self._common_inputs(dts, sessions, self.max_n, session_date=d, candidate=sel, rvf=rvf, lot_size=lot,
+                                  multiplier=float(getattr(spec, "multiplier", None) or 1.0), daily=False,
+                                  decision_reading={"spot": chain.spot, "as_of": _iso(chain.as_of),
+                                                    "source": "decision snapshot (not a model input, §1.2)"}))
         return Prepared(d, dts, base, candidate=sel, chain=chain,
                         notes={"selector": sel.outcome, "cost_estimate": est_why, **ivinfo})
 
@@ -791,7 +814,7 @@ class LiveProvider(_GateInputsMixin):
 
     def marks_for(self, pos: ShadowPositionRow, plan: SessionPlan, *, before: Optional[dt.datetime] = None,
                   after_decision: bool = True) -> list:
-        from .marks import live_mark_from_snapshot
+        from .marks import attach_forecast_readings, live_mark_from_snapshot
         from .select import _parse_ts
         if not plan.data_present:
             return []
@@ -804,6 +827,8 @@ class LiveProvider(_GateInputsMixin):
         entry = dt.datetime.fromisoformat(pos.entry_ts_ist)
         dts = _decision_ts(self.T, d)
         legs = {l["role"]: (l["strike"], l["opt_type"]) for l in json.loads(pos.legs_json)["legs"]}
+        expiry = dt.date.fromisoformat(pos.expiry)
+        sessions = self.sessions_through(expiry) or []
         out, seen = [], set()
         for sid, ts in rows:
             t = _parse_ts(ts)
@@ -812,7 +837,11 @@ class LiveProvider(_GateInputsMixin):
             if (t < dts) == after_decision:          # pre-decision marks first, the rest after the decision
                 continue
             seen.add(t)
-            out.append(live_mark_from_snapshot(self.engine, sid, legs, expiry=pos.expiry, symbol=self.symbol))
+            mark = live_mark_from_snapshot(self.engine, sid, legs, expiry=pos.expiry, symbol=self.symbol)
+            # S7: the 15-min stress / touch readings for the emergency check
+            # (as_of = the mark; unavailable → "emergency check unavailable")
+            out.append(attach_forecast_readings(self.engine, mark, self.s7, snapshot_id=sid, legs=legs,
+                                                expiry=expiry, sessions=sessions))
         return out
 
     def data_sources(self, a: dt.date, b: dt.date) -> dict:

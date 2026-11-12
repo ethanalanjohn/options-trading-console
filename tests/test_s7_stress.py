@@ -178,7 +178,12 @@ def test_missing_vix_close_makes_sample_unavailable_with_reason(toy):
     assert not S.missing[k + 60]
     assert "vix_chg5" in S.missing[k + 5] and "vix_chg5" not in S.missing[k + 6]
     idx = S.sample_arrays()[0]
-    assert not any(k <= j < k + 60 for j in idx)
+    # the sample for decision D uses the FEATURE ROW AT D−1 (A1 §1): the blanked
+    # feature rows k..k+59 exclude decisions k+1..k+60, while decision k itself
+    # (feature row k−1, complete) stays usable
+    assert not any(k + 1 <= j <= k + 60 for j in idx)
+    assert k not in S.labels                     # V_k is the LABEL's base: deleting it removes the label, not a feature
+    assert k + 61 in idx                         # feature row k+60 is complete again → the decision is usable
     ex = S.exclusions()
     assert ex["incomplete_by_feature"]["vix_z60"] >= 60 and ex["usable_samples"] == len(idx)
 
@@ -424,6 +429,60 @@ def test_identity_hash_ignores_research_db_provenance():
     assert m.model_cfg()["lambda_grid"] == list(SC.LAMBDA_GRID) and m.acceptance_cfg()["n_oos_min"] == 250
     assert m.walk_forward_cfg()["embargo_sessions"] == 3 and m.walk_forward_cfg()["test_sessions"] == 63
     assert isinstance(m, SC.ProbabilityModel)
+
+
+def test_sample_feature_row_is_the_previous_session(toy, tmp_path):
+    """A1 §1: the sample matrix row for decision D equals the features at
+    index(D) − 1 — the exact information set of the deployed 15:00 decision —
+    and the deployed builder at 15:00 on D reproduces it."""
+    ss, c, v = toy
+    eng = _make_db(tmp_path / "sfr.db", ss, c, v)
+    data = SC.ResearchData(eng)
+    m = ST.StressTransitionV1(A6)
+    S, idx, t0, t1, y, X = m.samples(data)
+    assert idx.min() >= 1 and np.all(t0 == idx) and np.all(t1 - t0 == 3)
+    for j in (0, len(idx) // 2, len(idx) - 1):
+        i = int(idx[j])
+        np.testing.assert_array_equal(X[j], S.features[i - 1])
+        vals, miss = ST.features_at(S, i - 1)
+        assert not miss
+        np.testing.assert_array_equal(X[j], [vals[f] for f in ST.STRESS_FEATURES])
+        feats = m.builder.build(data, IST.localize(dt.datetime.combine(ss[i], dt.time(15, 0))), ss[i])
+        assert feats.features_through == ss[i - 1]
+        assert feats.vector(ST.STRESS_FEATURES) == pytest.approx(list(X[j]))
+    ST.assert_sample_features_pit(S, idx, X)                                  # the honest matrix passes
+
+
+def test_pit_feature_check_catches_shifted_sample_matrix(toy, tmp_path, monkeypatch):
+    """A1 §7 canary: a sample matrix built from the close of D (the old defect)
+    or from inside the label window is caught by the feature-level
+    point-in-time check and the evaluation aborts — it cannot be registered."""
+    ss, c, v = toy
+    eng = _make_db(tmp_path / "pitc.db", ss, c, v)
+    data = SC.ResearchData(eng)
+    m = ST.StressTransitionV1(A6)
+    S, idx, t0, t1, y, X = m.samples(data)
+    for shift in (0, 1):                                  # feature row at D (old defect) and at D+1 (label window)
+        fi = idx + shift
+        ok = (fi < S.n) & ~np.isnan(S.features[np.minimum(fi, S.n - 1)]).any(axis=1)
+        with pytest.raises(ValueError, match="point-in-time|look-ahead"):
+            ST.assert_sample_features_pit(S, idx[ok], S.features[fi[ok]])
+        shifted = (S, idx[ok], t0[ok], t1[ok], y[ok], S.features[fi[ok]])
+        monkeypatch.setattr(ST.StressTransitionV1, "samples", lambda self, d, _s=shifted: _s)
+        with pytest.raises(ValueError, match="point-in-time|look-ahead"):
+            ST.StressTransitionV1(A6).oos_evaluate(data)
+        monkeypatch.undo()
+
+
+def test_oos_rows_record_their_feature_cut(toy, tmp_path):
+    ss, c, v = toy
+    eng = _make_db(tmp_path / "ftc.db", ss, c, v)
+    data = SC.ResearchData(eng)
+    rep = ST.StressTransitionV1(A6).oos_evaluate(data)
+    pos = {d: i for i, d in enumerate(ss)}
+    for r in rep.rows:
+        ft = dt.date.fromisoformat(r.extra["features_through"])
+        assert pos[ft] == pos[r.decision_date] - 1                            # features through D−1, always
 
 
 def test_from_rules_reads_the_template_block():

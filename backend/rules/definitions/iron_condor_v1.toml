@@ -622,6 +622,38 @@ primary_model         = "RV_HAR"   # which forecaster feeds the iv_premium gate
 min_oos_obs_before_decision = 250  # OOS-scored forecasts whose target ended before the decision (authorisation)
 eval_horizons         = [5, 10]    # fixed horizons (sessions) for the OOS report, plus the V1 horizon
 
+# ── S7: the models that produce the stress / touch / EV gate inputs ──────────
+# NOT hashed (the gate thresholds are in the frozen profiles above).  Each
+# model's acceptance criteria, features, form, split and grid are FROZEN in
+# docs/S7_PREREGISTRATION.md (sha256 recorded in every registry row's config);
+# a model is used only when the registry's latest row for it is CALIBRATED and
+# holds >= min_oos_obs_before_decision OOS label windows that ended before the
+# decision.  Otherwise the gate stays REJECTED_FORECAST_UNAVAILABLE.
+[forecasters.STRESS]
+model_id        = "STRESS_TRANSITION_3S_V1"
+version         = 1
+module          = "backend/forecast/stress.py"
+label           = "template.stress_event (A6) via forecast/stress_labels.label_series"
+min_oos_obs_before_decision = 250
+preregistration = "docs/S7_PREREGISTRATION.md"
+
+[forecasters.TOUCH]
+model_id        = "SHORT_STRIKE_TOUCH_V1"
+version         = 1
+module          = "backend/forecast/touch.py"
+sigma_model     = "RV_HAR"      # the authorised RV forecaster whose vol feeds the base touch probability
+min_oos_obs_before_decision = 250
+preregistration = "docs/S7_PREREGISTRATION.md"
+
+[forecasters.EV]
+model_id        = "NET_EV_PATH_V1"
+version         = 1
+module          = "backend/forecast/ev_path.py"
+n_paths         = 2000
+requires        = ["STRESS", "TOUCH"]   # CALIBRATED stress probability and touch recalibration layer
+min_oos_obs_before_decision = 250
+preregistration = "docs/S7_PREREGISTRATION.md"
+
 [features.ADX15]
 period          = 14
 bar_minutes     = 15

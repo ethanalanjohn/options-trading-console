@@ -10,6 +10,13 @@ api/routes/rules.py — read-only view of the registered trading-rule versions.
                                  ablations), asserting template identity, plus
                                  how that version's template differs from the
                                  previous version's
+  GET /api/rules/models          S7: the three forecast models that produce the
+                                 stress / touch / EV gate inputs — registry
+                                 status (CALIBRATED / REJECTED / not registered),
+                                 the pre-registered criteria with their numbers,
+                                 the frozen pre-registration hash, today's
+                                 authorisation, and the latest paper decision's
+                                 three model outputs (gates 11, 12, 14)
   GET /api/rules/{rule_id}       the full definition (?version=N, default latest)
 
 GET only.  Nothing here evaluates, sizes or trades; the definitions come from
@@ -227,6 +234,101 @@ def _template_diff(a, b) -> list[dict]:
 
     walk(to_plain(a, include_defaults=True), to_plain(b, include_defaults=True), "")
     return out
+
+
+S7_GATES = (("stress_probability", "STRESS_TRANSITION_3S_V1"), ("touch_probability", "SHORT_STRIKE_TOUCH_V1"),
+            ("expected_value", "NET_EV_PATH_V1"))
+
+
+def _latest_paper_model_outputs(bind) -> dict:
+    """The latest stored paper decision per (rule_id, version) with the gate
+    11 / 12 / 14 outcomes exactly as stored in rule_evaluation.metrics_json
+    (state, value, threshold, comparator, source = model ref, as_of, reason)."""
+    from sqlalchemy import text
+    try:
+        with bind.connect() as c:
+            rows = [dict(r._mapping) for r in c.execute(text(
+                "SELECT e.rule_id, e.version, e.session_date, e.decision_ts_ist, e.status, e.first_failed_gate, "
+                "e.metrics_json FROM rule_evaluation e JOIN (SELECT rule_id, version, MAX(session_date) AS d FROM "
+                "rule_evaluation WHERE mode = 'paper' AND experiment_id IS NULL GROUP BY rule_id, version) x ON "
+                "x.rule_id = e.rule_id AND x.version = e.version AND x.d = e.session_date WHERE e.mode = 'paper' AND "
+                "e.experiment_id IS NULL ORDER BY e.version DESC, e.rule_id"))]
+    except Exception as exc:                                  # tables absent on an old DB
+        return {"latest_session": None, "variants": [], "error": str(exc)}
+    import json as _json
+    try:
+        from backend.rules.paper import paper_rule_version
+        pv = paper_rule_version()
+    except Exception:                                         # pragma: no cover - defensive
+        pv = None
+    out = []
+    for r in rows:
+        m = _json.loads(r.pop("metrics_json") or "{}")
+        gates = {}
+        for gate, model_id in S7_GATES:
+            g = m.get(gate) or {}
+            met = (g.get("metrics") or [None])[0] or {}
+            gates[gate] = {"model_id": model_id, "state": g.get("state", "absent"), "metric": met.get("name"),
+                           "value": met.get("value"), "threshold": met.get("threshold"),
+                           "comparator": met.get("comparator"), "unit": met.get("unit"), "source": met.get("source"),
+                           "as_of": met.get("as_of"), "reason": (g.get("reasons") or [None])[0]}
+        r["paper_active"] = (r["version"] == pv) if pv is not None else None
+        r["gates"] = gates
+        out.append(r)
+    return {"latest_session": max((r["session_date"] for r in out), default=None), "paper_rule_version": pv,
+            "variants": out}
+
+
+@router.get("/rules/models")
+def list_models(db: Session = Depends(get_db)):
+    """S7 forecast models: registry status, pre-registered criteria, today's
+    authorisation and the latest paper decision's gate 11/12/14 outputs.
+    Read-only; nothing here fits, evaluates or registers a model."""
+    import datetime as _dt
+    import pytz
+    from backend.forecast import registry as FR
+    from backend.forecast import s7_contracts as SC
+    if not hasattr(db, "get_bind"):                           # a test override that yields the session lazily
+        try:
+            db = next(iter(db))
+        except Exception as exc:                              # pragma: no cover - defensive
+            raise HTTPException(status_code=503, detail=f"no database session: {exc}")
+    bind = db.get_bind()
+    today = _dt.datetime.now(pytz.timezone("Asia/Kolkata")).date()
+    try:
+        from backend.rules.paper import paper_rules
+        template = paper_rules()[0].template
+    except Exception as exc:                                  # pragma: no cover - defensive
+        log.warning("rules/models: cannot resolve the paper template: %s", exc)
+        template = None
+    data = SC.ResearchData(bind)
+    models = []
+    for m in (FR.StressTransitionModel(db, template=template), FR.TouchProbabilityModel(db), FR.ExpectedValueModel(db)):
+        try:
+            models.append(m.status_summary(today, data, db))
+        except Exception as exc:                              # pragma: no cover - defensive
+            log.warning("rules/models: %s status unavailable: %s", m.model_id, exc)
+            models.append({"model_id": m.model_id, "version": m.version, "status": "unknown",
+                           "error": f"{type(exc).__name__}: {exc}"})
+    try:
+        on_disk = SC.prereg_sha256()
+    except Exception as exc:                                  # pragma: no cover - defensive
+        on_disk = f"unreadable: {exc}"
+    return {
+        "models": models,
+        "gates": {g: mid for g, mid in S7_GATES},
+        "min_oos_obs_before_decision": SC.MIN_OOS_OBS,
+        "statuses": list(FR.STATUSES),
+        "preregistration": {"path": SC.PREREG_RELPATH, "frozen_sha256": SC.PREREG_SHA256, "on_disk_sha256": on_disk,
+                            "frozen": on_disk == SC.PREREG_SHA256},
+        "latest_decision": _latest_paper_model_outputs(bind),
+        "docs": "docs/S7_MODELS.md",
+        "note": ("A gate input exists only when the model's latest registry row (matching the built model's identity) "
+                 "is CALIBRATED and holds >= 250 out-of-sample label windows that ended before the decision; a REJECTED "
+                 "or absent row leaves the gate REJECTED_FORECAST_UNAVAILABLE with the registry's reason. Statuses are "
+                 "decided by the pre-registered criteria only (docs/S7_PREREGISTRATION.md, frozen) and are never "
+                 "edited: a re-evaluation appends a new row."),
+    }
 
 
 @router.get("/rules/{rule_id}")

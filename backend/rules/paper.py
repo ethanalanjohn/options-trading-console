@@ -270,7 +270,7 @@ def run_paper_marks(engine, *, now: Optional[dt.datetime] = None, symbol: str = 
     one shared deadline (`wait_s` from the start of the tick) for all open
     positions, not `wait_s` per position."""
     from backend.feed.calendar import is_trading_day
-    from .marks import live_mark_from_snapshot
+    from .marks import attach_forecast_readings, live_mark_from_snapshot, sessions_through
     from .select import _parse_ts
     live_clock = now is None
     now = (now or _now()).astimezone(IST)
@@ -293,12 +293,20 @@ def run_paper_marks(engine, *, now: Optional[dt.datetime] = None, symbol: str = 
             return {**out, "note": "no open paper shadow positions"}
         g = (grid_ts or now).astimezone(IST)
         deadline = clock() + max(0.0, wait_s)          # ONE wait budget for the whole tick
+        s7_by_template: dict = {}                       # S7 readings builder per rule template (lazy, never raises)
         for pos in open_pos:
             rv = registry.by_hash(pos.content_hash)
             if rv is None:
                 out["positions"][pos.id] = "rule version not in the registry: skipped"
                 continue
             led = Ledger(db, rv, PAPER_MODE, PAPER_EXPERIMENT_ID)
+            s7 = _s7_inputs(engine, db, rv, symbol, s7_by_template)
+            expiry_d = dt.date.fromisoformat(pos.expiry)
+            try:
+                sessions = sessions_through(engine, symbol, expiry_d) if s7 is not None else []
+            except Exception as exc:                        # readings only; the mark itself is unaffected
+                log.warning("V1 paper mark: session list through %s unavailable: %s", pos.expiry, exc)
+                sessions = []
             _wait_until(lambda: _snapshot_since(engine, symbol, g, pos.expiry), deadline, poll_s, sleep, clock)
             hi = _now() if live_clock else now          # include what arrived while waiting
             last = (db.query(ShadowMarkRow).filter(ShadowMarkRow.position_id == pos.id)
@@ -317,8 +325,11 @@ def run_paper_marks(engine, *, now: Optional[dt.datetime] = None, symbol: str = 
                 if special_session(t.astimezone(IST).date()) is not None:
                     continue                            # never marked on a special session, even on a later tick
                 seen.add(t)
-                dec = led.process_mark(pos, live_mark_from_snapshot(engine, sid, legs, expiry=pos.expiry,
-                                                                    symbol=symbol))
+                mark = live_mark_from_snapshot(engine, sid, legs, expiry=pos.expiry, symbol=symbol)
+                # S7: stress / touch readings at the mark (unavailable → "emergency check unavailable")
+                mark = attach_forecast_readings(engine, mark, s7, snapshot_id=sid, legs=legs, expiry=expiry_d,
+                                                sessions=sessions)
+                dec = led.process_mark(pos, mark)
                 done.append(dec.exit_reason or ("hold" if dec.complete else "incomplete"))
                 if dec.exit_reason:
                     break
@@ -332,6 +343,25 @@ def run_paper_marks(engine, *, now: Optional[dt.datetime] = None, symbol: str = 
         return out
     finally:
         db.close()
+
+
+def _s7_inputs(engine, db: Session, rv, symbol: str, cache: dict):
+    """The S7 readings builder (rules/gate_inputs.S7Inputs) for a rule version's
+    template, built once per template per tick; None when it cannot be built
+    (the marks then carry no readings, exactly as before S7)."""
+    key = rv.template_hash
+    if key not in cache:
+        try:
+            from backend.forecast import registry as FR
+            from . import gate_inputs as GI
+            models = (FR.StressTransitionModel(db, template=rv.template), FR.TouchProbabilityModel(db),
+                      FR.ExpectedValueModel(db))
+            cache[key] = GI.S7Inputs(engine, db, rv.template, models, symbol=symbol,
+                                     rv=GI.RVContext(engine, db, symbol=symbol))
+        except Exception as exc:                            # scheduler jobs never raise
+            log.warning("V1 paper mark: S7 readings unavailable for %s v%d: %s", rv.rule_id, rv.version, exc)
+            cache[key] = None
+    return cache[key]
 
 
 __all__ = ["run_paper_evaluation", "run_paper_marks", "decision_hm", "paper_rules", "paper_rule_version",
