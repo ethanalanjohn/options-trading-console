@@ -254,7 +254,8 @@ class EventCalendar:
         return cls(docs, events, tax)
 
     # coverage
-    def covered(self, event_type: str, day: dt.date, as_of: Optional[dt.datetime] = None) -> bool:
+    def covered(self, event_type: str, day: dt.date, as_of: Optional[dt.datetime] = None,
+                year_complete_types: Sequence[str] = ()) -> bool:
         for d in self.docs:
             if d.event_type != event_type or d.covers_from is None:
                 continue
@@ -262,7 +263,26 @@ class EventCalendar:
                 continue
             if d.covers_from <= day <= d.covers_to:
                 return True
+        if event_type in year_complete_types:
+            return self.year_complete(event_type, day.year, as_of)
         return False
+
+    def year_complete_since(self, event_type: str, year: int) -> Optional[dt.datetime]:
+        """DAILYRESEARCH R3: the instant from which `year` counts as complete for
+        `event_type` — the earliest known_at of a non-withdrawn event of that
+        type dated in that year with a cited (https) source — or None when no
+        such event is seeded.  Used ONLY for the research family's types."""
+        memo = self.__dict__.setdefault("_year_complete_memo", {})
+        if (event_type, year) not in memo:
+            ks = [e.known_at for e in self.events
+                  if e.event_type == event_type and e.event_date.year == year and e.withdrawn_at is None
+                  and e.known_at is not None and str(e.source_url).startswith("https://")]
+            memo[(event_type, year)] = min(ks) if ks else None
+        return memo[(event_type, year)]
+
+    def year_complete(self, event_type: str, year: int, as_of: Optional[dt.datetime] = None) -> bool:
+        since = self.year_complete_since(event_type, year)
+        return since is not None and (as_of is None or since <= as_of)
 
     def coverage_table(self, years: Iterable[int]) -> list[dict]:
         out = []
@@ -281,8 +301,11 @@ class EventCalendar:
     def known_events(self, as_of: dt.datetime) -> list[Event]:
         return [e for e in self.events if e.known_by(as_of)]
 
-    def window(self, decision_ts: dt.datetime, sessions: Sequence[dt.date], max_offset: int) -> WindowCheck:
-        """Coverage and known events for offsets 0..max_offset of the decision session."""
+    def window(self, decision_ts: dt.datetime, sessions: Sequence[dt.date], max_offset: int,
+               year_complete_types: Sequence[str] = ()) -> WindowCheck:
+        """Coverage and known events for offsets 0..max_offset of the decision
+        session.  `year_complete_types` (DAILYRESEARCH R3 only; empty for every
+        primary / ablation) adds the year-complete coverage rule for those types."""
         if decision_ts.tzinfo is None:
             raise ValueError("decision_ts must be tz-aware")
         D = decision_ts.astimezone(IST).date()
@@ -306,7 +329,7 @@ class EventCalendar:
             day = lo
             while day <= hi:
                 for t in self.required:
-                    if not self.covered(t, day, decision_ts):
+                    if not self.covered(t, day, decision_ts, year_complete_types):
                         gaps.setdefault(t, [day, day])[1] = day
                 day += dt.timedelta(days=1)
             if gaps:
@@ -330,13 +353,16 @@ class EventCalendar:
                       f"at offset {covered_through + 1}: " + "; ".join(parts))
         return WindowCheck(True, covered_through, tuple(sorted(set(hits))), listed, reason, first_gap)
 
-    def window_input(self, decision_ts: dt.datetime, sessions: Sequence[dt.date], max_offset: int):
+    def window_input(self, decision_ts: dt.datetime, sessions: Sequence[dt.date], max_offset: int,
+                     year_complete_types: Sequence[str] = ()):
         """evaluate.EventWindowInput for the evaluator's event_risk gate."""
         from .evaluate import EventWindowInput
-        w = self.window(decision_ts, sessions, max_offset)
+        w = self.window(decision_ts, sessions, max_offset, year_complete_types)
+        src = SOURCE if not year_complete_types else \
+            f"{SOURCE} + DAILYRESEARCH R3 year-complete rule for {', '.join(year_complete_types)}"
         return EventWindowInput(calendar_available=w.calendar_available,
                                 high_impact_session_offsets=w.high_impact_session_offsets,
-                                source=SOURCE, as_of=decision_ts,
+                                source=src, as_of=decision_ts,
                                 covered_through_offset=w.covered_through_offset,
                                 unavailable_reason=None if w.covered_through_offset == max_offset else w.reason)
 

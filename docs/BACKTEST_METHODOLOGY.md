@@ -17,6 +17,7 @@ Every statement below was checked against the code named next to it. The rule de
   - `cost_schedule_version`: the dated cost schedule id plus the sha256 of `costs_in_fo.toml`.
   - `forecaster_versions_json`: the RV forecaster refs and the event-calendar source.
   - `starting_equity_inr` and `equity_source`.
+- **Write transactions (Review-B):** the run never holds a write transaction across sessions or across an evaluation: each variant is evaluated with no write pending and its rows are committed at once (milliseconds), on a connection with `PRAGMA busy_timeout` 30 000 ms, so the live app's snapshot writes are not blocked. The failure handler marks only the run row this call created.
 - **Starting equity is never implicit.** It must be passed (`--equity`, or `equity` in the POST body, with an optional `equity_source`) or set in the rules toml `[experiment]`. Otherwise the run is refused (`resolve_equity`). `config.toml [risk].capital` is never used silently.
 - The Trading Rules tab, section F, shows all of these fields for a selected run and links the CSV/XLSX exports.
 
@@ -26,7 +27,7 @@ Every statement below was checked against the code named next to it. The rule de
   - Daily tier: the bhavcopy trade dates, plus `feed.calendar` trading days in the years whose holiday list is complete (2025, 2026).
   - Live tier: days with an ok `chain_snapshot`, plus calendar trading days.
   - A calendar trading day without data is still a session. It is recorded in `experiment_session` with `data_present = 0` and the reason.
-- **Variants:** by default every registered primary and ablation (12 in version 1).
+- **Variants:** by default every registered primary and ablation (12 in version 1). The DAILYRESEARCH research family (§3.3) runs only when named with `--rules`.
 - **One evaluation per variant per session** (`rule_evaluation`, mode `backtest`). Each row is APPROVED or one specific `REJECTED_*`. Every gate's state is stored in `metrics_json`, including the gates after the first failure.
 - **Independent ledgers:** one `shadow_ledger` per variant. They all start from the same equity. A trade in one variant never changes another variant's equity, open risk or one-open-position check (`ledger.py`, `AGGREGATE_SCOPE = "per_variant_ledger"`).
 
@@ -54,6 +55,10 @@ Every statement below was checked against the code named next to it. The rule de
 - **Fill:** an APPROVED entry fills at the decision snapshot's quotes: sell at bid, buy at ask (`LiveProvider.execute`). Gate 3 (I6) has already required those quotes to be stamped at or after 10:00 and no more than 60 s later.
 - **Marks:** every later ok snapshot of the position's expiry. Marks stamped before 10:00 are applied before the decision and the rest after it.
 - **Paper job:** `backend/rules/paper.py` applies the same rule every trading day in mode `paper` (scheduler ids `v1paper_eval` at 10:00 IST and `v1paper_mark_HHMM` on the 15-minute grid). The latest paper decision per variant is on the Trading Rules tab's "Today" card (`GET /api/paper/latest`).
+
+### 3.3 DAILYRESEARCH research family (daily tier only)
+
+`IRON_CONDOR_V1_<P>_DAILYRESEARCH` replaces, on TIER_B_DAILY only, the quote-based data-quality and liquidity checks with the traded-leg rule (R1), prices legs at traded closes with a per-leg spread haircut against us on entry and exit, switches off the adx15/stress/touch/EV gates (R2) and uses the year-complete coverage rule for UNION_BUDGET and IN_ELECTION_RESULT (R3). Everything else (DTE, strikes, wings, sizing, costs, exits, next-session execution, no look-ahead) is the primaries'. Results are DERIVED-EOD and **not execution-grade**; the selection criteria in §6 already exclude DERIVED-EOD runs from "CANDIDATE FOR REVIEW". Details: STRATEGY_V1_SPECIFICATION.md §11.
 
 ## 4. No look-ahead
 

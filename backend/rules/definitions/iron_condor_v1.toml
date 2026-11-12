@@ -343,6 +343,66 @@ suffix         = "NOFORECAST_NOADX15"
 disabled_gates = ["stress_probability", "touch_probability", "expected_value", "adx15"]
 description    = "research ablation: intraday trend filter not testable on daily data (stress, touch, EV and 15-min ADX gates off; IV-premium and event gates on)"
 
+# ── DAILYRESEARCH: a separate research family for the daily tier (NEW rule_ids) ──
+# IRON_CONDOR_V1_<PROFILE>_DAILYRESEARCH (RELAXED / BALANCED / STRICT), version 1.
+# Derived by registry._derive_research from each primary: the SAME template
+# object (same template hash), the SAME entry thresholds, and ONLY the three
+# documented differences R1–R3 below, each recorded as an assumption with
+# status PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER.  The R* assumptions and the
+# regime are hashed into these rule versions only; the three primaries and the
+# nine earlier ablations do not include them and keep their pinned hashes.
+# Stored in rule_version as kind "ablation" (the table's CHECK allows only
+# primary|ablation), ablation_of = the primary, and kept out of
+# registry.RULE_VERSIONS: never run by default, never by the paper job.
+# Every result is DERIVED-EOD and NOT execution-grade.
+
+[[research_assumptions]]
+id = "R1"
+title = "Daily-tier data quality, prices and spread haircut (DAILYRESEARCH only)"
+decision = "For TIER_B_DAILY the quote-age / exchange-stamp / I6 checks (gate 3) and the bid/ask checks (gates 5-6) are replaced by: every leg must have a bhavcopy row with a positive close on the decision session (else REJECTED_DATA_QUALITY) and must have TRADED (traded flag and volume > 0) on the decision session AND on the execution session (else REJECTED_LIQUIDITY: at decision, from the strikes/liquidity gate; at execution, recorded as the entry refusal status because the evaluation row is immutable and the decision may not read the next session). Lot size and strike interval (A3) are still checked. Prices are the traded closes, with a per-leg spread haircut applied AGAINST us on entry and on exit: h = max(0.05 x close, 0.05 pts); entry sells at close - h and buys at close + h; exit buys shorts back at close + h and sells longs at close - h (floored at 0). Rationale: 5 % of the price is half of the widest spread the primary admits (max_spread_frac_of_mid = 0.10, so a primary fill at bid/ask is at most 5 % of mid from mid), i.e. the worst per-leg execution cost any primary trade could incur; 0.05 pts is one NSE index-option tick. The close is treated as the mid (it is a last trade, not a mid: not execution-grade). On the dev DB copy's live snapshots (TIER_B_SNAPSHOT, DTE 5-30, 09:45-15:00, n = 18 short-band and 72 wing-band quotes) the median half-spread was 0.14 % and 0.31 % of mid, so the haircut is far wider than the typical observed half-spread; that sample is too small to calibrate on, which is why the bound comes from the primary's rule, not from data."
+status = "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER"
+
+[[research_assumptions]]
+id = "R2"
+title = "Gates not testable on daily data are off (DAILYRESEARCH only)"
+decision = "The adx15, stress_probability, touch_probability and expected_value gates are disabled: 15-minute ADX cannot be computed from daily bhavcopy data (A10 forbids daily ADX), and the stress / touch / EV models are not built. iv_premium and event_risk stay on with the primary's thresholds; gates 1-8 stay on. require_positive_ev is false because the EV gate is off."
+status = "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER"
+
+[[research_assumptions]]
+id = "R3"
+title = "Event coverage for UNION_BUDGET and IN_ELECTION_RESULT (DAILYRESEARCH only)"
+decision = "For UNION_BUDGET and IN_ELECTION_RESULT only, a calendar year counts as COMPLETE for the event gate (no event of that type on any other day of that year) once at least one non-withdrawn event of that type dated in that year is seeded from a cited source (https source_url and a schedule document giving known_at), point in time: from the earliest known_at of those events on. Before that instant, and in a year with no such seeded event, the type is covered only by the schedule documents' own spans, exactly as for the primaries. Events still count only when known_at <= the decision instant. RBI_MPC, IN_CPI, US_FOMC, US_CPI and US_NFP coverage is unchanged. With the current seed this makes UNION_BUDGET complete in 2021-2026 and IN_ELECTION_RESULT complete in 2024 only (no other general-election year is seeded), so outside 2024 the gate stays unavailable unless the documents' spans cover the window."
+status = "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER"
+
+[research_regimes.DAILY_RESEARCH_V1]
+regime_id      = "DAILY_RESEARCH_V1"
+family_suffix  = "DAILYRESEARCH"
+applies_to_data_tier = "TIER_B_DAILY"
+result_label   = "DERIVED-EOD"
+result_note    = "DERIVED-EOD research family: not execution-grade (EOD traded closes with a spread haircut, no bid/ask, not a test of the 10:00 intraday rule)"
+# R1
+data_quality_rule                  = "every_leg_traded_on_decision_and_execution_session"
+require_traded_on_decision_session  = true
+require_traded_on_execution_session = true
+price_basis                        = "traded_close"
+spread_haircut_frac_of_close       = 0.05
+spread_haircut_min_pts             = 0.05
+haircut_application                = "against_us_on_entry_and_exit"
+untraded_leg_status                = "REJECTED_LIQUIDITY"
+missing_price_status               = "REJECTED_DATA_QUALITY"
+# R2
+disabled_gates = ["adx15", "stress_probability", "touch_probability", "expected_value"]
+# R3
+event_year_complete_types = ["UNION_BUDGET", "IN_ELECTION_RESULT"]
+event_year_complete_basis = "year complete once a non-withdrawn event of the type dated in that year is seeded from a cited source; point in time from its earliest known_at"
+assumption_ids = ["R1", "R2", "R3"]
+
+[[research_families]]
+suffix      = "DAILYRESEARCH"
+regime      = "DAILY_RESEARCH_V1"
+created_at  = "2026-11-12"
+description = "DAILYRESEARCH research family (daily tier only, DERIVED-EOD, not execution-grade): R1 traded-leg data quality with traded closes and a per-leg spread haircut against us, R2 adx15/stress/touch/EV gates off, R3 year-complete event coverage for UNION_BUDGET and IN_ELECTION_RESULT; thresholds and template as the primary"
+
 # ── S4: gate-input models (NOT part of any rule version's hash) ──────────────
 # These configure the models that PRODUCE gate inputs.  They are versioned by
 # their own model_id + version + config hash, which is recorded on every

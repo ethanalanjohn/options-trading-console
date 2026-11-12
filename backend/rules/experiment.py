@@ -29,6 +29,12 @@ Tiers
          data does not have.  The daily tier is therefore a rejection-funnel
          study; the execution path exists for a rule version that defines a
          daily data-quality regime, and is tested with a test-double evaluator.
+         The DAILYRESEARCH family (rule_ids *_DAILYRESEARCH, named explicitly,
+         daily tier only) is such a regime: R1 traded-leg data quality with a
+         spread haircut against us on the fill and the marks, R2 adx15/stress/
+         touch/EV off, R3 year-complete event coverage for UNION_BUDGET and
+         IN_ELECTION_RESULT (its own event input; every other variant gets the
+         strict one).  Results: DERIVED-EOD, not execution-grade.
   live   TIER_B_SNAPSHOT.  The 10:00 snapshot rule of rules.select.LiveSnapshot-
          Adapter; an APPROVED entry fills at that snapshot's quotes (sell bid,
          buy ask; I6 requires them stamped at/after 10:00 and within 60 s).
@@ -60,6 +66,11 @@ Sessions
          from a holiday; the session source says so.
   live   feed.calendar trading days (complete years) ∪ days with ok snapshots.
 
+Write transactions (Review-B): see the note above run_experiment — each
+variant is evaluated with no write pending and its writes are committed at
+once, on a connection with PRAGMA busy_timeout, so the live app's snapshot
+writes are never blocked for more than a few milliseconds by a run.
+
 Starting equity is never read silently from config.toml [risk].capital: it
 must be passed explicitly (CLI --equity) or set in the rules toml
 `[experiment].starting_equity_inr` (version 1 ships without it).  The value
@@ -67,6 +78,7 @@ and its source are recorded on experiment_run and on every shadow_ledger row.
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import datetime as dt
 import hashlib
@@ -81,7 +93,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Optional, Sequence
 
 import pytz
-from sqlalchemy import inspect, text
+from sqlalchemy import event as sa_event, inspect, text
 from sqlalchemy.orm import Session
 
 from . import costs_dated as C
@@ -92,7 +104,7 @@ from .ledger import Ledger, LedgerError, LedgerRefusal
 from .models import (RULE_TABLES, ExperimentRunRow, ExperimentSessionRow, ShadowMarkRow, ShadowPositionRow,
                      ensure_rule_triggers)
 from .schema import RuleVersion
-from .store import record_evaluation, register_all
+from .store import record_evaluation, register_all, register_research
 
 log = logging.getLogger(__name__)
 IST = pytz.timezone("Asia/Kolkata")
@@ -258,6 +270,11 @@ class Execution:
     entry_ts: dt.datetime
     reprice: Optional[str] = None
     refusal: Optional[str] = None
+    # status recorded with a refusal in the run's entry_refusals; None →
+    # "EXECUTION_UNAVAILABLE".  DAILYRESEARCH (R1) sets REJECTED_LIQUIDITY for a
+    # leg that did not trade on the execution session, REJECTED_DATA_QUALITY for
+    # a leg with no row / no positive close.
+    refusal_status: Optional[str] = None
 
 
 class _GateInputsMixin:
@@ -423,10 +440,25 @@ class DailyProvider(_GateInputsMixin):
         return Prepared(d, dts, base, candidate=sel, chain=chain,
                         notes={"selector": sel.outcome, "cost_estimate": est_why, **ivinfo})
 
+    def research_events(self, decision_ts: dt.datetime, year_complete_types: Sequence[str]):
+        """DAILYRESEARCH R3: the event-gate input with the year-complete
+        coverage rule for `year_complete_types` (same calendar, sessions and
+        window as the strict input every other variant gets)."""
+        key = (decision_ts, tuple(year_complete_types))
+        memo = self.__dict__.setdefault("_research_events_memo", {})
+        if key not in memo:
+            memo.clear()                                   # one session at a time
+            memo[key] = self.cal.window_input(decision_ts, self.all_sessions, self.max_n,
+                                              tuple(year_complete_types))
+        return memo[key]
+
     # execution / marks -----------------------------------------------------------
-    def execute(self, candidate, decision_date: dt.date, exec_plan: Optional[SessionPlan]) -> Execution:
+    def execute(self, candidate, decision_date: dt.date, exec_plan: Optional[SessionPlan],
+                research=None) -> Execution:
         """Fill an approval made on `decision_date` at the NEXT session's traded
-        closes of the same four contracts (DERIVED-EOD)."""
+        closes of the same four contracts (DERIVED-EOD).  With `research`
+        (DAILYRESEARCH, R1) every leg must have traded that session and the
+        fill applies the regime's spread haircut against us."""
         from backend.feed.calendar import SESSION_CLOSE
         from .marks import daily_mark_on
         if exec_plan is None:
@@ -434,7 +466,8 @@ class DailyProvider(_GateInputsMixin):
         nd = exec_plan.session_date
         if not exec_plan.data_present:
             return Execution(None, None, refusal=f"next session {nd} has no data ({exec_plan.missing_reason}); "
-                                                 f"no later day is substituted")
+                                                 f"no later day is substituted",
+                             refusal_status=research.missing_price_status if research is not None else None)
         sess = self.sessions_through(candidate.expiry)
         tsess, _ = last_session_before_expiry(candidate.expiry, sess)
         if nd >= tsess:
@@ -443,18 +476,38 @@ class DailyProvider(_GateInputsMixin):
         legs = {r: (candidate.legs[r].strike, candidate.legs[r].opt_type) for r in ROLES}
         mark = daily_mark_on(self.engine, self.symbol, candidate.expiry, legs, nd)
         new_legs, missing = {}, []
+        untraded = False
         for r in ROLES:
             lm = mark.legs.get(r)
             px, _, why = leg_close_price(r, lm, daily=True)
             if px is None:
                 missing.append(f"{r} {legs[r][0]:g}{legs[r][1]}: {why}")
+                if lm is not None and (not lm.traded or (lm.volume is not None and lm.volume <= 0)):
+                    untraded = True
                 continue
-            new_legs[r] = dataclasses.replace(
-                candidate.legs[r], price=px, close=px, volume=lm.volume, traded=lm.traded, price_side="close",
-                price_label=f"next-session close {nd} (DERIVED-EOD execution; not a bid/ask)")
+            if research is not None and research.require_traded_on_execution_session and \
+                    (lm.volume is None or lm.volume <= 0):
+                missing.append(f"{r} {legs[r][0]:g}{legs[r][1]}: volume {lm.volume!r} is not > 0 (R1)")
+                untraded = True
+                continue
+            if research is not None:
+                side = candidate.legs[r].side
+                fill = research.entry_price(side, px)
+                new_legs[r] = dataclasses.replace(
+                    candidate.legs[r], price=fill, close=px, volume=lm.volume, traded=lm.traded,
+                    price_side="close - haircut" if side == "sell" else "close + haircut",
+                    price_label=f"next-session close {nd} {'-' if side == 'sell' else '+'} spread haircut "
+                                f"{research.haircut_pts(px):.4f} (R1; {research.result_note})")
+            else:
+                new_legs[r] = dataclasses.replace(
+                    candidate.legs[r], price=px, close=px, volume=lm.volume, traded=lm.traded, price_side="close",
+                    price_label=f"next-session close {nd} (DERIVED-EOD execution; not a bid/ask)")
         if missing:
+            st = None
+            if research is not None:
+                st = research.untraded_leg_status if untraded else research.missing_price_status
             return Execution(None, None, refusal=f"execution session {nd}: no traded close for "
-                                                 + "; ".join(missing) + " (no substitution)")
+                                                 + "; ".join(missing) + " (no substitution)", refusal_status=st)
         # the exchange may re-lot a live contract overnight (e.g. NSE/FAOP/61415:
         # every NIFTY contract traded from 2024-04-26 at 25); the decision's lot
         # must still be the contract's lot on the execution session
@@ -475,7 +528,10 @@ class DailyProvider(_GateInputsMixin):
         lot = candidate.lot_size
         exec_c = dataclasses.replace(
             candidate, legs=new_legs, net_credit_pts=credit,
-            net_credit_basis=f"next-session closes {nd} (DERIVED-EOD)", contractual_max_loss_pts=mlp,
+            net_credit_basis=(f"next-session closes {nd} (DERIVED-EOD)" if research is None else
+                              f"next-session closes {nd} with the R1 spread haircut against us "
+                              f"({research.result_note})"),
+            contractual_max_loss_pts=mlp,
             max_loss_inr_per_lot=(mlp * lot * float(candidate.multiplier or 1.0)) if lot else None,
             notes=list(candidate.notes) + [f"decided on {decision_date} closes, executed at {nd} closes"])
         return Execution(exec_c, IST.localize(dt.datetime.combine(nd, SESSION_CLOSE)),
@@ -678,13 +734,56 @@ def _cost_schedule_version(schedule) -> str:
            f"{schedule.first_covered_date()})"
 
 
+# ── write-transaction discipline (Review-B) ───────────────────────────────────
+# The live app writes snapshots into the same SQLite file.  The runner therefore
+# never holds one write transaction across many sessions — nor across any
+# computation: per session it first does the heavy read-only work (chain load,
+# selection, IV, events: no write pending), then for each variant reads the
+# ledger state and EVALUATES with no write pending, writes that variant's rows
+# (evaluation, execution, marks, exits) and commits at once.  A write
+# transaction therefore spans only one variant's inserts/updates (milliseconds),
+# never an evaluation.  The session row is written with the last variant's
+# commit.  The runner's own connection waits up to BUSY_TIMEOUT_MS when the app
+# holds the lock (PRAGMA busy_timeout) instead of failing "database is locked".
+BUSY_TIMEOUT_MS = 30_000
+
+
+@contextlib.contextmanager
+def _runner_connection(engine, busy_timeout_ms: int):
+    """A dedicated connection for the runner's Session with busy_timeout set;
+    the previous value is restored before it goes back to the pool."""
+    conn = engine.connect()
+    prev = None
+    sqlite = engine.dialect.name == "sqlite"
+    try:
+        if sqlite:
+            prev = conn.exec_driver_sql("PRAGMA busy_timeout").scalar()
+            conn.exec_driver_sql(f"PRAGMA busy_timeout = {int(busy_timeout_ms)}")
+            conn.commit()
+        yield conn
+    finally:
+        try:
+            if conn.in_transaction():
+                conn.rollback()
+            if sqlite and prev is not None:
+                conn.exec_driver_sql(f"PRAGMA busy_timeout = {int(prev)}")
+                conn.commit()
+        finally:
+            conn.close()
+
+
 def run_experiment(engine, *, tier: str, date_from: dt.date, date_to: dt.date,
                    rules: Optional[Iterable] = None, equity: Optional[float] = None,
                    equity_source: Optional[str] = None, symbol: str = "NIFTY",
                    evaluator: Optional[Callable] = None, provider: Any = None,
                    experiment_id: Optional[str] = None, commit_every: int = 20,
-                   progress: Optional[Callable[[str], None]] = None, config_extra: Optional[dict] = None) -> str:
-    """Run one experiment; returns its experiment_id.  See the module doc."""
+                   progress: Optional[Callable[[str], None]] = None, config_extra: Optional[dict] = None,
+                   busy_timeout_ms: int = BUSY_TIMEOUT_MS) -> str:
+    """Run one experiment; returns its experiment_id.  See the module doc.
+
+    Writes are committed after every variant of every session (see the
+    write-transaction note above); `commit_every` now only sets how often the
+    run's progress counter is refreshed."""
     if tier not in PROVIDERS:
         raise ExperimentError(f"tier must be one of {sorted(PROVIDERS)}, got {tier!r}")
     if date_to < date_from:
@@ -697,177 +796,242 @@ def run_experiment(engine, *, tier: str, date_from: dt.date, date_to: dt.date,
     rvs = rvs or default_rules()
     if not rvs:
         raise ExperimentError("no rule versions to run")
+    research_rvs = [r for r in rvs if r.research is not None]
+    bad_tier = [r.rule_id for r in research_rvs if DATA_TIER[tier] != r.research.applies_to_data_tier]
+    if bad_tier:
+        raise ExperimentError(f"research rule version(s) {bad_tier} are defined for the daily tier "
+                              f"(TIER_B_DAILY) only, not tier {tier!r}")
     eq, eq_src = resolve_equity(equity, equity_source)
     evaluate = evaluator or evaluate_session
     eid = experiment_id or str(uuid.uuid4())
     say = progress or (lambda m: log.info("%s", m))
+    commit_every = max(1, int(commit_every))
 
     ensure_experiment_tables(engine)
-    db = Session(engine)
     t0 = time.time()
-    try:
-        register_all(db)
-        db.commit()
-        if db.query(ExperimentRunRow).filter(ExperimentRunRow.experiment_id == eid).count():
-            raise ExperimentError(f"experiment {eid} already exists: runs never overwrite (use a new id)")
-        T = rvs[0].template
-        if any(r.template_hash != rvs[0].template_hash for r in rvs):
-            raise ExperimentError("rule versions on different templates cannot share one session loop")
-        sched = C.load_schedule()
-        max_n = max(r.profile.event_window_sessions for r in rvs)
-        prov = provider or PROVIDERS[tier](engine, db, T, symbol=symbol, schedule=sched, max_event_window=max_n)
-        plans = prov.sessions(date_from, date_to)
-        missing = [p for p in plans if not p.data_present]
-        cfg = {"tier": tier, "symbol": symbol, "decision_time": T.entry.decision_time,
-               "execution": ("next session's traded closes of the four contracts (DERIVED-EOD daily analogue of "
-                             "'next executable quote'; no same-bar fill)" if tier == TIER_DAILY else
-                             "the 10:00 snapshot's quotes: sell at bid, buy at ask (I6: stamped >= 10:00, <= 60 s)"),
-               "marks": ("each later session's closes (DERIVED-EOD)" if tier == TIER_DAILY else
-                         "every later ok snapshot of the position's expiry"),
-               "aggregate_scope": "per_variant_ledger (I2 decision, S3)",
-               "calendar_complete_years": list(CALENDAR_COMPLETE_YEARS),
-               "evaluator": getattr(evaluate, "__qualname__", repr(evaluate)),
-               "code_note": "code_git_sha is .git HEAD; uncommitted working-tree changes are not captured",
-               "max_event_window_sessions": max_n, **(config_extra or {})}
-        row = ExperimentRunRow(
-            experiment_id=eid, created_at=_now(), mode=MODE, tier=tier, data_tier=DATA_TIER[tier],
-            result_label=RESULT_LABEL[tier], date_from=date_from.isoformat(), date_to=date_to.isoformat(),
-            rule_versions_json=_dumps([{"rule_id": r.rule_id, "version": r.version, "content_hash": r.content_hash,
-                                        "kind": r.kind, "ablation_of": r.ablation_of,
-                                        "template_hash": r.template_hash} for r in rvs]),
-            code_git_sha=git_sha(), data_sources_json=_dumps(prov.data_sources(date_from, date_to)),
-            cost_schedule_version=_cost_schedule_version(sched),
-            forecaster_versions_json=_dumps(prov.forecaster_versions()),
-            starting_equity_inr=eq, equity_source=eq_src, config_json=_dumps(cfg), status="running",
-            summary_json=_dumps({"sessions": len(plans), "progress": 0}))
-        db.add(row)
-        db.commit()
-        say(f"experiment {eid}: {tier} {date_from}..{date_to}, {len(rvs)} rule versions, {len(plans)} sessions "
-            f"({len(missing)} with missing data), equity ₹{eq:,.2f} [{eq_src}]")
+    with _runner_connection(engine, busy_timeout_ms) as conn:
+        db = Session(bind=conn, expire_on_commit=False)
+        txn = {"commits": 0, "max_write_s": 0.0, "first_write": None}
 
-        ledgers = {r.content_hash: Ledger(db, r, MODE, eid, initial_equity_inr=eq, equity_source=eq_src,
-                                          schedule=sched) for r in rvs}
-        pending: dict[str, _Pending] = {}
-        refusals: list[dict] = []
-        unresolved: list[dict] = []
-        counts = {r.rule_id + f"@v{r.version}": {} for r in rvs}
+        @sa_event.listens_for(db, "after_flush")
+        def _wrote(session, flush_context):                          # noqa: ARG001
+            if txn["first_write"] is None:
+                txn["first_write"] = time.monotonic()
 
-        def do_marks(led: Ledger, plan: SessionPlan, after_decision: bool):
-            for pos in led.open_positions():
-                for m in prov.marks_for(pos, plan, after_decision=after_decision):
-                    if pos.status != "open":
-                        break
-                    led.process_mark(pos, m)
+        def commit():
+            db.commit()
+            if txn["first_write"] is not None:
+                txn["max_write_s"] = max(txn["max_write_s"], time.monotonic() - txn["first_write"])
+            txn["first_write"] = None
+            txn["commits"] += 1
 
-        def settle_expired(led: Ledger, plan: SessionPlan):
-            for pos in led.open_positions():
-                if plan.session_date >= dt.date.fromisoformat(pos.expiry):
-                    why = (f"reached expiry {pos.expiry} without a complete mark that triggered an exit "
-                           f"(last checked on session {plan.session_date})")
-                    led.mark_unresolved(pos, why)
-                    unresolved.append({"rule_id": led.rv.rule_id, "position_id": pos.id, "reason": why})
+        created_row_id: Optional[int] = None          # the run row THIS call inserted (failure handler)
+        try:
+            register_all(db)
+            if research_rvs:
+                register_research(db, research_rvs)    # NEW rule_ids, via the immutable store
+            commit()
+            if db.query(ExperimentRunRow).filter(ExperimentRunRow.experiment_id == eid).count():
+                raise ExperimentError(f"experiment {eid} already exists: runs never overwrite (use a new id)")
+            T = rvs[0].template
+            if any(r.template_hash != rvs[0].template_hash for r in rvs):
+                raise ExperimentError("rule versions on different templates cannot share one session loop")
+            sched = C.load_schedule()
+            max_n = max(r.profile.event_window_sessions for r in rvs)
+            prov = provider or PROVIDERS[tier](engine, db, T, symbol=symbol, schedule=sched, max_event_window=max_n)
+            if research_rvs and not callable(getattr(prov, "research_events", None)):
+                raise ExperimentError("research rule versions need a provider with research_events() (R3)")
+            plans = prov.sessions(date_from, date_to)
+            missing = [p for p in plans if not p.data_present]
+            cfg = {"tier": tier, "symbol": symbol, "decision_time": T.entry.decision_time,
+                   "execution": ("next session's traded closes of the four contracts (DERIVED-EOD daily analogue of "
+                                 "'next executable quote'; no same-bar fill)" if tier == TIER_DAILY else
+                                 "the 10:00 snapshot's quotes: sell at bid, buy at ask (I6: stamped >= 10:00, <= 60 s)"),
+                   "marks": ("each later session's closes (DERIVED-EOD)" if tier == TIER_DAILY else
+                             "every later ok snapshot of the position's expiry"),
+                   "aggregate_scope": "per_variant_ledger (I2 decision, S3)",
+                   "calendar_complete_years": list(CALENDAR_COMPLETE_YEARS),
+                   "evaluator": getattr(evaluate, "__qualname__", repr(evaluate)),
+                   "code_note": "code_git_sha is .git HEAD; uncommitted working-tree changes are not captured",
+                   "max_event_window_sessions": max_n,
+                   "write_transactions": f"evaluate with no write pending; commit after each variant's writes; "
+                                         f"busy_timeout {busy_timeout_ms} ms",
+                   **({"research_family": {
+                       r.rule_id: {"regime": r.research.regime_id, "result_note": r.research.result_note,
+                                   "assumptions": list(r.research.assumption_ids),
+                                   "spread_haircut": f"max({r.research.spread_haircut_frac_of_close} x close, "
+                                                     f"{r.research.spread_haircut_min_pts} pts) per leg, against us "
+                                                     f"on entry and exit",
+                                   "event_year_complete_types": list(r.research.event_year_complete_types)}
+                       for r in research_rvs}} if research_rvs else {}),
+                   **(config_extra or {})}
+            row = ExperimentRunRow(
+                experiment_id=eid, created_at=_now(), mode=MODE, tier=tier, data_tier=DATA_TIER[tier],
+                result_label=RESULT_LABEL[tier], date_from=date_from.isoformat(), date_to=date_to.isoformat(),
+                rule_versions_json=_dumps([{"rule_id": r.rule_id, "version": r.version,
+                                            "content_hash": r.content_hash, "kind": r.kind,
+                                            "ablation_of": r.ablation_of, "template_hash": r.template_hash,
+                                            **({"research_family": r.research.family_suffix}
+                                               if r.research is not None else {})} for r in rvs]),
+                code_git_sha=git_sha(), data_sources_json=_dumps(prov.data_sources(date_from, date_to)),
+                cost_schedule_version=_cost_schedule_version(sched),
+                forecaster_versions_json=_dumps(prov.forecaster_versions()),
+                starting_equity_inr=eq, equity_source=eq_src, config_json=_dumps(cfg), status="running",
+                summary_json=_dumps({"sessions": len(plans), "progress": 0}))
+            db.add(row)
+            commit()
+            created_row_id = row.id
+            say(f"experiment {eid}: {tier} {date_from}..{date_to}, {len(rvs)} rule versions, {len(plans)} sessions "
+                f"({len(missing)} with missing data), equity ₹{eq:,.2f} [{eq_src}]")
 
-        def open_entry(led: Ledger, ev_row, cand, decision_date: dt.date, ex: Execution):
-            rv = led.rv
-            if ex.refusal:
-                refusals.append({"rule_id": rv.rule_id, "version": rv.version, "decision_date": decision_date,
-                                 "evaluation_id": ev_row.id, "status": "EXECUTION_UNAVAILABLE",
-                                 "reason": ex.refusal})
-                return None
-            try:
-                return led.open(ev_row, ex.candidate, entry_ts_ist=ex.entry_ts,
-                                sessions=prov.sessions_through(ex.candidate.expiry),
-                                execution_reprice=ex.reprice,
-                                provenance={"experiment_id": eid, "tier": tier, "label": RESULT_LABEL[tier],
-                                            "decision_date": decision_date.isoformat()})
-            except LedgerRefusal as e:
-                refusals.append({"rule_id": rv.rule_id, "version": rv.version, "decision_date": decision_date,
-                                 "evaluation_id": ev_row.id, "status": e.status, "reason": e.reason})
-                return None
+            ledgers = {r.content_hash: Ledger(db, r, MODE, eid, initial_equity_inr=eq, equity_source=eq_src,
+                                              schedule=sched) for r in rvs}
+            commit()
+            pending: dict[str, _Pending] = {}
+            refusals: list[dict] = []
+            unresolved: list[dict] = []
+            counts = {r.rule_id + f"@v{r.version}": {} for r in rvs}
 
-        for i, plan in enumerate(plans):
-            d = plan.session_date
-            db.add(ExperimentSessionRow(experiment_id=eid, session_date=d.isoformat(),
-                                        data_present=int(plan.data_present), missing_reason=plan.missing_reason,
-                                        session_source=plan.source[:120],
-                                        notes_json=_dumps(plan.notes) if plan.notes else None))
-            prep = prov.prepare(plan)
-            for rv in rvs:
-                led = ledgers[rv.content_hash]
-                if tier == TIER_LIVE:
-                    do_marks(led, plan, after_decision=False)
-                pend = pending.get(rv.content_hash)
+            def do_marks(led: Ledger, plan: SessionPlan, after_decision: bool):
+                for pos in led.open_positions():
+                    for m in prov.marks_for(pos, plan, after_decision=after_decision):
+                        if pos.status != "open":
+                            break
+                        led.process_mark(pos, m)
+
+            def settle_expired(led: Ledger, plan: SessionPlan):
+                for pos in led.open_positions():
+                    if plan.session_date >= dt.date.fromisoformat(pos.expiry):
+                        why = (f"reached expiry {pos.expiry} without a complete mark that triggered an exit "
+                               f"(last checked on session {plan.session_date})")
+                        led.mark_unresolved(pos, why)
+                        unresolved.append({"rule_id": led.rv.rule_id, "position_id": pos.id, "reason": why})
+
+            def open_entry(led: Ledger, ev_row, cand, decision_date: dt.date, ex: Execution):
+                rv = led.rv
+                if ex.refusal:
+                    refusals.append({"rule_id": rv.rule_id, "version": rv.version, "decision_date": decision_date,
+                                     "evaluation_id": ev_row.id,
+                                     "status": ex.refusal_status or "EXECUTION_UNAVAILABLE",
+                                     "reason": ex.refusal})
+                    return None
+                prov_doc = {"experiment_id": eid, "tier": tier, "label": RESULT_LABEL[tier],
+                            "decision_date": decision_date.isoformat()}
+                if rv.research is not None:
+                    prov_doc.update({"research_family": rv.research.family_suffix,
+                                     "research_regime": rv.research.regime_id,
+                                     "research_note": rv.research.result_note})
                 try:
-                    eq_now = led.equity_inr()
-                except LedgerError:
-                    eq_now = None
-                n_open = len(led.open_positions()) + (1 if pend else 0)
-                risk = led.open_risk_inr() + (pend.est_risk_inr if pend else 0.0)
-                inp = dataclasses.replace(prep.base, open_positions_this_variant=n_open, equity_inr=eq_now,
-                                          open_risk_inr=risk)
-                res = evaluate(rv, inp)
-                ev_row = record_evaluation(db, rv, res, mode=MODE, experiment_id=eid)
-                key = rv.rule_id + f"@v{rv.version}"
-                counts[key][res.status.value] = counts[key].get(res.status.value, 0) + 1
-                # daily: yesterday's approval fills at today's close
-                if pend is not None:
-                    ex = prov.execute(pend.candidate, pend.decision_date, plan)
-                    open_entry(led, pend.evaluation_row, pend.candidate, pend.decision_date, ex)
-                    pending.pop(rv.content_hash, None)
-                if res.approved:
-                    cand = prep.candidate
-                    if cand is None or not getattr(cand, "selected", False):
-                        refusals.append({"rule_id": rv.rule_id, "version": rv.version, "decision_date": d,
-                                         "evaluation_id": ev_row.id, "status": "EXECUTION_UNAVAILABLE",
-                                         "reason": "approved, but the runner holds no selected candidate"})
-                    elif tier == TIER_LIVE:
-                        open_entry(led, ev_row, cand, d, prov.execute(cand, d, chain=prep.chain))
-                    else:
-                        mll = cand.max_loss_inr_per_lot or 0.0
-                        pending[rv.content_hash] = _Pending(ev_row, cand, d, mll * (res.lots or 1))
-                do_marks(led, plan, after_decision=True)
-                settle_expired(led, plan)
-            if (i + 1) % commit_every == 0:
-                row.summary_json = _dumps({"sessions": len(plans), "progress": i + 1})
-                db.commit()
+                    return led.open(ev_row, ex.candidate, entry_ts_ist=ex.entry_ts,
+                                    sessions=prov.sessions_through(ex.candidate.expiry),
+                                    execution_reprice=ex.reprice, provenance=prov_doc)
+                except LedgerRefusal as e:
+                    refusals.append({"rule_id": rv.rule_id, "version": rv.version, "decision_date": decision_date,
+                                     "evaluation_id": ev_row.id, "status": e.status, "reason": e.reason})
+                    return None
+
+            for i, plan in enumerate(plans):
+                d = plan.session_date
+                # heavy, read-only preparation first: no write lock is held here
+                prep = prov.prepare(plan)
+                research_events = {}
+                if research_rvs and plan.data_present:
+                    for rv in research_rvs:
+                        key = tuple(rv.research.event_year_complete_types)
+                        if key not in research_events:
+                            research_events[key] = prov.research_events(prep.decision_ts, key)
+                for rv in rvs:
+                    led = ledgers[rv.content_hash]
+                    if tier == TIER_LIVE:
+                        do_marks(led, plan, after_decision=False)
+                    pend = pending.get(rv.content_hash)
+                    try:
+                        eq_now = led.equity_inr()
+                    except LedgerError:
+                        eq_now = None
+                    n_open = len(led.open_positions()) + (1 if pend else 0)
+                    risk = led.open_risk_inr() + (pend.est_risk_inr if pend else 0.0)
+                    over = {}
+                    if rv.research is not None and plan.data_present:
+                        over["events"] = research_events[tuple(rv.research.event_year_complete_types)]
+                    inp = dataclasses.replace(prep.base, open_positions_this_variant=n_open, equity_inr=eq_now,
+                                              open_risk_inr=risk, **over)
+                    res = evaluate(rv, inp)
+                    ev_row = record_evaluation(db, rv, res, mode=MODE, experiment_id=eid)
+                    key = rv.rule_id + f"@v{rv.version}"
+                    counts[key][res.status.value] = counts[key].get(res.status.value, 0) + 1
+                    # daily: yesterday's approval fills at today's close
+                    if pend is not None:
+                        ex = (prov.execute(pend.candidate, pend.decision_date, plan, research=rv.research)
+                              if rv.research is not None else prov.execute(pend.candidate, pend.decision_date, plan))
+                        open_entry(led, pend.evaluation_row, pend.candidate, pend.decision_date, ex)
+                        pending.pop(rv.content_hash, None)
+                    if res.approved:
+                        cand = prep.candidate
+                        if cand is None or not getattr(cand, "selected", False):
+                            refusals.append({"rule_id": rv.rule_id, "version": rv.version, "decision_date": d,
+                                             "evaluation_id": ev_row.id, "status": "EXECUTION_UNAVAILABLE",
+                                             "reason": "approved, but the runner holds no selected candidate"})
+                        elif tier == TIER_LIVE:
+                            open_entry(led, ev_row, cand, d, prov.execute(cand, d, chain=prep.chain))
+                        else:
+                            mll = cand.max_loss_inr_per_lot or 0.0
+                            pending[rv.content_hash] = _Pending(ev_row, cand, d, mll * (res.lots or 1))
+                    do_marks(led, plan, after_decision=True)
+                    settle_expired(led, plan)
+                    commit()                           # one variant's writes only; never across an evaluation
+                db.add(ExperimentSessionRow(experiment_id=eid, session_date=d.isoformat(),
+                                            data_present=int(plan.data_present), missing_reason=plan.missing_reason,
+                                            session_source=plan.source[:120],
+                                            notes_json=_dumps(plan.notes) if plan.notes else None))
+                if (i + 1) % commit_every == 0:
+                    row.summary_json = _dumps({"sessions": len(plans), "progress": i + 1})
+                commit()
                 if (i + 1) % (commit_every * 10) == 0:
                     say(f"  {i + 1}/{len(plans)} sessions ({time.time() - t0:.0f} s)")
 
-        end_pending = [{"rule_id": ledgers[h].rv.rule_id, "decision_date": p.decision_date,
-                        "reason": "approved on the last session of the range; its execution session is outside "
-                                  "the range"} for h, p in pending.items()]
-        summary = {
-            "sessions": len(plans), "sessions_with_data": len(plans) - len(missing),
-            "sessions_missing_data": [{"date": p.session_date, "reason": p.missing_reason} for p in missing],
-            "session_sources": sorted({p.source for p in plans}),
-            "status_counts": counts,
-            "entry_refusals": refusals, "pending_at_end": end_pending, "unresolved_positions": unresolved,
-            "ledgers": {f"{l.rv.rule_id}@v{l.rv.version}": l.summary() for l in ledgers.values()},
-            "elapsed_s": round(time.time() - t0, 1),
-            "result_label": RESULT_LABEL[tier],
-        }
-        row.summary_json = _dumps(summary)
-        row.status = "completed"
-        row.finished_at = _now()
-        db.commit()
-        say(f"experiment {eid} completed in {summary['elapsed_s']} s")
-        return eid
-    except Exception as exc:
-        db.rollback()
-        try:
-            r = db.query(ExperimentRunRow).filter(ExperimentRunRow.experiment_id == eid,
-                                                  ExperimentRunRow.status == "running").one_or_none()
-            if r is not None:
-                r.status = "failed"
-                r.finished_at = _now()
-                r.summary_json = _dumps({"error": f"{type(exc).__name__}: {exc}",
-                                         "traceback": traceback.format_exc()[-4000:]})
-                db.commit()
-        except Exception:                                           # pragma: no cover - best effort
+            end_pending = [{"rule_id": ledgers[h].rv.rule_id, "decision_date": p.decision_date,
+                            "reason": "approved on the last session of the range; its execution session is "
+                                      "outside the range"} for h, p in pending.items()]
+            summary = {
+                "sessions": len(plans), "sessions_with_data": len(plans) - len(missing),
+                "sessions_missing_data": [{"date": p.session_date, "reason": p.missing_reason} for p in missing],
+                "session_sources": sorted({p.source for p in plans}),
+                "status_counts": counts,
+                "entry_refusals": refusals, "pending_at_end": end_pending, "unresolved_positions": unresolved,
+                "ledgers": {f"{l.rv.rule_id}@v{l.rv.version}": l.summary() for l in ledgers.values()},
+                "elapsed_s": round(time.time() - t0, 1),
+                "result_label": RESULT_LABEL[tier],
+                "write_commits": txn["commits"] + 1,
+                "max_write_transaction_s": round(txn["max_write_s"], 4),
+            }
+            if research_rvs:
+                summary["research_note"] = {r.rule_id: r.research.result_note for r in research_rvs}
+            row.summary_json = _dumps(summary)
+            row.status = "completed"
+            row.finished_at = _now()
+            commit()
+            say(f"experiment {eid} completed in {summary['elapsed_s']} s")
+            return eid
+        except Exception as exc:
             db.rollback()
-        raise
-    finally:
-        db.close()
+            # Review-B: only the run row THIS call created is ever marked failed
+            # (never another run that happens to share the id, e.g. a refused
+            # duplicate id while the original is still running).
+            if created_row_id is not None:
+                try:
+                    r = db.get(ExperimentRunRow, created_row_id)
+                    if r is not None and r.experiment_id == eid and r.status == "running":
+                        r.status = "failed"
+                        r.finished_at = _now()
+                        r.summary_json = _dumps({"error": f"{type(exc).__name__}: {exc}",
+                                                 "traceback": traceback.format_exc()[-4000:]})
+                        db.commit()
+                except Exception:                                       # pragma: no cover - best effort
+                    db.rollback()
+            raise
+        finally:
+            db.close()
 
 
 __all__ = ["run_experiment", "DailyProvider", "LiveProvider", "ExperimentError", "resolve_equity",

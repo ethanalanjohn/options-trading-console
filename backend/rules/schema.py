@@ -431,17 +431,90 @@ class EntryProfile:
     )
 
 
+ASSUMPTION_STATUSES: tuple[str, ...] = (
+    "ACCEPTED_DEFAULT", "DRAFT_PENDING_USER_APPROVAL", "PROPOSED_IMPLEMENTATION_CHOICE",
+    # research-family assumptions (DAILYRESEARCH): proposed for a research
+    # study only, never part of a primary rule, awaiting the user's decision
+    "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER",
+)
+
+
 @dataclass(frozen=True)
 class Assumption:
     id: str
     title: str
     decision: str
-    status: str               # ACCEPTED_DEFAULT | DRAFT_PENDING_USER_APPROVAL | PROPOSED_IMPLEMENTATION_CHOICE
+    status: str               # one of ASSUMPTION_STATUSES
 
     def __post_init__(self):
-        _need(self.status in ("ACCEPTED_DEFAULT", "DRAFT_PENDING_USER_APPROVAL",
-                              "PROPOSED_IMPLEMENTATION_CHOICE"),
-              f"assumption {self.id}: unknown status {self.status!r}")
+        _need(self.status in ASSUMPTION_STATUSES, f"assumption {self.id}: unknown status {self.status!r}")
+
+
+# ── research regime (DAILYRESEARCH family; never on a primary) ────────────────
+
+RESEARCH_EVENT_TYPES_ALLOWED: tuple[str, ...] = ("UNION_BUDGET", "IN_ELECTION_RESULT")
+
+
+@dataclass(frozen=True)
+class DailyResearchRegime:
+    """The documented, hashed differences of a daily-tier RESEARCH rule version
+    from its primary (R1–R3).  The template is NOT changed (same template hash);
+    these fields replace, for data tier `applies_to_data_tier` only, the
+    template's quote-based data-quality / liquidity checks and the event-gate
+    coverage rule for the listed event types."""
+    regime_id: str
+    family_suffix: str                         # "DAILYRESEARCH"
+    applies_to_data_tier: str                  # "TIER_B_DAILY"
+    result_label: str                          # "DERIVED-EOD"
+    result_note: str                           # "not execution-grade"
+    # R1 — tier-specific data quality / pricing
+    data_quality_rule: str                     # "every_leg_traded_on_decision_and_execution_session"
+    require_traded_on_decision_session: bool
+    require_traded_on_execution_session: bool
+    price_basis: str                           # "traded_close"
+    spread_haircut_frac_of_close: float        # per leg, against us
+    spread_haircut_min_pts: float              # per leg floor (index points)
+    haircut_application: str                   # "against_us_on_entry_and_exit"
+    untraded_leg_status: str                   # status when a leg did not trade
+    missing_price_status: str                  # status when a leg has no row / no positive close
+    # R2 — gates switched off (also reflected in the profile's enabled_gates)
+    disabled_gates: tuple[str, ...]
+    # R3 — event coverage rule, this family only
+    event_year_complete_types: tuple[str, ...]
+    event_year_complete_basis: str
+    assumption_ids: tuple[str, ...]            # the R* assumptions that document this regime
+
+    def __post_init__(self):
+        from .status import is_valid_status
+        _need(self.applies_to_data_tier == "TIER_B_DAILY",
+              f"research regime {self.regime_id}: only TIER_B_DAILY is supported")
+        _need(0.0 <= self.spread_haircut_frac_of_close < 1.0, "spread_haircut_frac_of_close must be in [0, 1)")
+        _need(self.spread_haircut_min_pts >= 0.0, "spread_haircut_min_pts must be ≥ 0")
+        _need(self.price_basis == "traded_close", f"unsupported price_basis {self.price_basis!r}")
+        _need(self.haircut_application == "against_us_on_entry_and_exit",
+              f"unsupported haircut_application {self.haircut_application!r}")
+        for name in ("untraded_leg_status", "missing_price_status"):
+            v = getattr(self, name)
+            _need(is_valid_status(v), f"{name}: unknown status {v!r}")
+        bad = [g for g in self.disabled_gates if g not in TOGGLEABLE_GATES]
+        _need(self.disabled_gates and not bad, f"research disabled_gates invalid: {list(self.disabled_gates)}")
+        badt = [t for t in self.event_year_complete_types if t not in RESEARCH_EVENT_TYPES_ALLOWED]
+        _need(not badt, f"event_year_complete_types may only name {RESEARCH_EVENT_TYPES_ALLOWED}, got {badt}")
+        _need(len(self.assumption_ids) > 0, "a research regime must name the assumptions that document it")
+
+    def haircut_pts(self, close: float) -> float:
+        """Per-leg spread haircut in index points for a traded close."""
+        return max(self.spread_haircut_frac_of_close * float(close), self.spread_haircut_min_pts)
+
+    def entry_price(self, side: str, close: float) -> float:
+        """Sell legs receive close − h, buy legs pay close + h (never < 0)."""
+        h = self.haircut_pts(close)
+        return max(0.0, float(close) - h) if side == "sell" else float(close) + h
+
+    def exit_price(self, role_is_short: bool, close: float) -> float:
+        """Closing: shorts are bought back at close + h, longs sold at close − h (never < 0)."""
+        h = self.haircut_pts(close)
+        return float(close) + h if role_is_short else max(0.0, float(close) - h)
 
 
 # ── canonical JSON / hashing ───────────────────────────────────────────────────
@@ -480,6 +553,11 @@ class RuleVersion:
     profile: EntryProfile
     assumptions: tuple[Assumption, ...]
     created_at: str                       # definition date (metadata, not hashed)
+    # DAILYRESEARCH family only (None for every primary / ablation).  Stored
+    # as kind "ablation" (the rule_version CHECK allows primary|ablation only)
+    # with ablation_of = the primary; `research` is what makes it a separate
+    # research family.  Hashed ONLY when set, so every existing hash is unchanged.
+    research: Optional[DailyResearchRegime] = None
 
     def __post_init__(self):
         _need(self.version >= 1, "version must be ≥ 1")
@@ -489,12 +567,26 @@ class RuleVersion:
         if self.kind == "primary":
             _need(set(self.profile.enabled_gates) == set(TOGGLEABLE_GATES),
                   f"{self.rule_id}: a primary rule must enable every entry gate")
+            _need(self.research is None, f"{self.rule_id}: a primary rule cannot carry a research regime")
         ids = [a.id for a in self.assumptions]
         _need(len(ids) == len(set(ids)), "duplicate assumption ids")
+        if self.research is not None:
+            r = self.research
+            _need(self.rule_id.endswith("_" + r.family_suffix),
+                  f"{self.rule_id}: a research rule_id must end with _{r.family_suffix}")
+            _need(set(self.disabled_gates) == set(r.disabled_gates),
+                  f"{self.rule_id}: profile gates off {list(self.disabled_gates)} != research regime "
+                  f"{list(r.disabled_gates)}")
+            missing = [a for a in r.assumption_ids if a not in ids]
+            _need(not missing, f"{self.rule_id}: research assumptions {missing} not attached")
+
+    @property
+    def is_research(self) -> bool:
+        return self.research is not None
 
     # what is hashed: everything that defines behaviour, nothing that is metadata
     def payload(self) -> dict:
-        return {
+        out = {
             "rule_id": self.rule_id,
             "version": self.version,
             "kind": self.kind,
@@ -504,6 +596,9 @@ class RuleVersion:
             "profile": to_plain(self.profile),
             "assumptions": to_plain(self.assumptions),
         }
+        if self.research is not None:              # absent key for every pre-existing version
+            out["research"] = to_plain(self.research)
+        return out
 
     @property
     def canonical_json(self) -> str:
@@ -533,10 +628,14 @@ class RuleVersion:
             "template_hash": self.template_hash, "profile_id": self.profile.profile_id,
             "profile_hash": self.profile_hash, "disabled_gates": list(self.disabled_gates),
             "created_at": self.created_at,
+            **({"research_family": self.research.family_suffix, "research_regime": self.research.regime_id}
+               if self.research is not None else {}),
         }
 
     def full(self) -> dict:
         out = self.summary()
         out.update({"template": to_plain(self.template), "profile": to_plain(self.profile),
                     "assumptions": to_plain(self.assumptions)})
+        if self.research is not None:
+            out["research"] = to_plain(self.research)
         return out

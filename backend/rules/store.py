@@ -92,6 +92,18 @@ def register_all(db: Session, versions: Optional[Iterable[RuleVersion]] = None) 
     return {"definitions": len(versions), "inserted": after - before, "superseded_linked": linked}
 
 
+def register_research(db: Session, versions: Optional[Iterable[RuleVersion]] = None) -> dict:
+    """Register the DAILYRESEARCH family (NEW rule_ids, version 1) through the
+    same immutable store path.  Not part of register_all()'s default set, so
+    the app's startup registration and the primaries are unaffected."""
+    from .registry import RESEARCH_VERSIONS
+    vs = list(RESEARCH_VERSIONS if versions is None else versions)
+    bad = [v.rule_id for v in vs if v.research is None]
+    if bad:
+        raise ValueError(f"register_research: not research versions: {bad}")
+    return register_all(db, vs)
+
+
 def tables_present(db: Session) -> bool:
     names = set(inspect(db.get_bind()).get_table_names())
     return {"rule_version", "rule_evaluation"} <= names

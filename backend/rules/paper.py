@@ -106,14 +106,21 @@ def _capture_settled(engine, symbol: str, since: dt.datetime, quiet_s: float = 9
     return (_now() - _parse_ts(r)).total_seconds() >= quiet_s
 
 
-def _wait(cond: Callable[[], bool], wait_s: float, poll_s: float, sleep: Callable[[float], None]) -> bool:
-    deadline = time.monotonic() + max(0.0, wait_s)
+def _wait(cond: Callable[[], bool], wait_s: float, poll_s: float, sleep: Callable[[float], None],
+          clock: Callable[[], float] = time.monotonic) -> bool:
+    return _wait_until(cond, clock() + max(0.0, wait_s), poll_s, sleep, clock)
+
+
+def _wait_until(cond: Callable[[], bool], deadline: float, poll_s: float, sleep: Callable[[float], None],
+                clock: Callable[[], float] = time.monotonic) -> bool:
+    """Poll `cond` until it holds or the absolute `deadline` (on `clock`) passes."""
     while True:
         if cond():
             return True
-        if time.monotonic() >= deadline:
+        now = clock()
+        if now >= deadline:
             return False
-        sleep(poll_s)
+        sleep(min(poll_s, max(0.0, deadline - now)))
 
 
 def _evaluated(db: Session, rv, day: dt.date) -> bool:
@@ -216,9 +223,14 @@ def _ledger_exists(db: Session, rv) -> bool:
 
 def run_paper_marks(engine, *, now: Optional[dt.datetime] = None, symbol: str = "NIFTY",
                     grid_ts: Optional[dt.datetime] = None, wait_s: float = WAIT_FOR_CAPTURE_S,
-                    poll_s: float = POLL_S, sleep: Callable[[float], None] = time.sleep) -> dict:
+                    poll_s: float = POLL_S, sleep: Callable[[float], None] = time.sleep,
+                    clock: Callable[[], float] = time.monotonic) -> dict:
     """Apply exits to every open paper shadow position from the snapshots of
-    its expiry captured after its last mark (or entry) and up to `now`."""
+    its expiry captured after its last mark (or entry) and up to `now`.
+
+    Review-B: the job waits for the tick's snapshots at most ONCE per tick —
+    one shared deadline (`wait_s` from the start of the tick) for all open
+    positions, not `wait_s` per position."""
     from backend.feed.calendar import is_trading_day
     from .marks import live_mark_from_snapshot
     from .select import _parse_ts
@@ -236,13 +248,14 @@ def run_paper_marks(engine, *, now: Optional[dt.datetime] = None, symbol: str = 
         if not open_pos:
             return {**out, "note": "no open paper shadow positions"}
         g = (grid_ts or now).astimezone(IST)
+        deadline = clock() + max(0.0, wait_s)          # ONE wait budget for the whole tick
         for pos in open_pos:
             rv = registry.by_hash(pos.content_hash)
             if rv is None:
                 out["positions"][pos.id] = "rule version not in the registry: skipped"
                 continue
             led = Ledger(db, rv, PAPER_MODE, PAPER_EXPERIMENT_ID)
-            _wait(lambda: _snapshot_since(engine, symbol, g, pos.expiry), wait_s, poll_s, sleep)
+            _wait_until(lambda: _snapshot_since(engine, symbol, g, pos.expiry), deadline, poll_s, sleep, clock)
             hi = _now() if live_clock else now          # include what arrived while waiting
             last = (db.query(ShadowMarkRow).filter(ShadowMarkRow.position_id == pos.id)
                     .order_by(ShadowMarkRow.ts_ist.desc()).first())

@@ -54,6 +54,15 @@ S4: rules/gate_inputs.py builds the gate-9..14 inputs (RV forecast + ATM IV,
 EV models).  An input may carry `unavailable_reason`; the gate is then
 unavailable with exactly that reason.  The stress / touch / EV models are not
 built yet (S7), so those gates are unavailable and say so.
+
+DAILYRESEARCH (Review-B; only for a rule version whose `research` regime is
+set, never a primary): on TIER_B_DAILY gate 3 skips the quote-stamp / quote-age
+/ I6 checks (R1); gate 5 requires a bhavcopy row with a positive close per leg
+(REJECTED_DATA_QUALITY); gate 6 requires every leg to have traded on the
+decision session (REJECTED_LIQUIDITY; an untraded long strike found by the
+selector is reported by gate 4 as REJECTED_LIQUIDITY too); gate 7 prices legs
+at the closes with the regime's spread haircut against us.  On any other tier
+a research version fails gate 3.
 """
 from __future__ import annotations
 
@@ -552,9 +561,23 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
     g = new("data_quality")
     if inp.missing_data_reason:
         fail(g, f"no session data: {inp.missing_data_reason}")
-    if dq.require_exchange_stamp and inp.data_ts_ist is None:
+    # DAILYRESEARCH (R1): on its own data tier the quote-age / exchange-stamp /
+    # I6 checks (here) and the bid/ask checks (gates 5-6) are replaced by the
+    # traded-leg rule; lot size and the strike interval (A3) still apply.  On
+    # any other tier a research version is refused outright.
+    research = rv.research
+    if research is not None:
+        g.metrics.append(Metric("data_quality_regime", research.regime_id, research.applies_to_data_tier, "eq",
+                                inp.data_tier == research.applies_to_data_tier, None,
+                                f"{research.data_quality_rule} (R1)", inp.session_date))
+        if inp.data_tier != research.applies_to_data_tier:
+            fail(g, f"research family {research.family_suffix} is defined for {research.applies_to_data_tier} "
+                    f"only, not {inp.data_tier}")
+    if research is not None:
+        pass                                   # R1: no quote stamps on daily data; see gates 5-6
+    elif dq.require_exchange_stamp and inp.data_ts_ist is None:
         fail(g, "quotes have no exchange data timestamp (data_ts_ist)")
-    if inp.data_ts_ist is not None:
+    if research is None and inp.data_ts_ist is not None:
         if inp.fetched_ts_ist is None:
             fail(g, "no fetch timestamp: quote age cannot be measured (A2)")
         else:
@@ -593,7 +616,7 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
     from .select import SOURCE_LIVE
     sel_chain = inp.chain
     sel_ec = (sel_chain.chains.get(ctx["expiry"])
-              if inp.candidate is None and sel_chain is not None and getattr(sel_chain, "source", None) == SOURCE_LIVE
+              if research is None and inp.candidate is None and sel_chain is not None and getattr(sel_chain, "source", None) == SOURCE_LIVE
               and "expiry" in ctx else None)
     if sel_ec is not None:
         src = f"chain_snapshot {sel_ec.snapshot_id}"
@@ -680,6 +703,13 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
                     g.reasons.append(f"selector: {sel.reason} (left to the leg-quote gate)")
             else:
                 st = sel.status.value if sel.status else t.strikes.no_valid_status
+                untraded = getattr(sel, "untraded_leg", None)
+                if research is not None and untraded and research.require_traded_on_decision_session:
+                    # R1: the rule's long strike exists but did not trade on the
+                    # decision session — a liquidity failure, not a strike-rule one
+                    st = research.untraded_leg_status
+                    g.metrics.append(Metric(f"{untraded}_traded_on_decision_session", False, True, "eq", False,
+                                            None, "nse_bhavcopy traded flag / volume (R1)", inp.session_date))
                 fail(g, f"selector: {sel.reason}", status=st)
         elif c is None:
             fail(g, "no candidate legs and no stored chain to select from", unavailable=True)
@@ -766,8 +796,75 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
                             fail(g, f"{role} strike {leg.strike} is not listed")
             ctx["legs"] = [asdict(leg) for leg in c.legs]
 
+    # ---- 5..7 under DAILYRESEARCH (R1): traded closes + spread haircut
+    def research_row(role: str, leg: LegQuote):
+        ec_ = inp.chain.chains.get(cand.expiry) if (inp.chain is not None and cand is not None) else None
+        return ec_.row(leg.strike, leg.opt_type) if ec_ is not None else None
+
+    if research is not None:
+        closes: dict[str, float] = {}
+        if prereqs_ok("leg_quotes"):
+            g = new("leg_quotes")
+            for role, leg in roles.items():
+                r_ = research_row(role, leg)
+                c_ = r_.close if r_ is not None else None
+                ok = c_ is not None and isinstance(c_, (int, float)) and math.isfinite(float(c_)) and c_ > 0
+                if ok:
+                    closes[role] = float(c_)
+                check(g, Metric(f"{role}_close", c_, 0, "gt", ok, "index_points",
+                                "nse_bhavcopy close (R1, DERIVED-EOD)", inp.session_date),
+                      f"{role} {leg.strike:g}{leg.opt_type}: no bhavcopy row with a positive close on the decision "
+                      f"session (R1)")
+            if g.failed:
+                g.status_on_fail = research.missing_price_status
+        if prereqs_ok("liquidity"):
+            g = new("liquidity")
+            g.status_on_fail = research.untraded_leg_status
+            for role, leg in roles.items():
+                r_ = research_row(role, leg)
+                vol = r_.volume if r_ is not None else None
+                traded = bool(r_ is not None and r_.traded and vol is not None and vol > 0)
+                check(g, Metric(f"{role}_traded_on_decision_session", vol, 0, "gt", traded, "contracts",
+                                "nse_bhavcopy traded flag and volume (R1)", inp.session_date),
+                      f"{role} {leg.strike:g}{leg.opt_type} did not trade on the decision session "
+                      f"(traded={getattr(r_, 'traded', None)}, volume={vol}) (R1)")
+                if role in closes:
+                    h = research.haircut_pts(closes[role])
+                    px = research.entry_price(leg.side, closes[role])
+                    g.metrics.append(Metric(f"{role}_spread_haircut_pts", h, research.spread_haircut_frac_of_close,
+                                            None, None, "index_points",
+                                            f"max({research.spread_haircut_frac_of_close} x close, "
+                                            f"{research.spread_haircut_min_pts}) against us (R1)", inp.session_date))
+                    g.metrics.append(Metric(f"{role}_research_entry_price", px, None, None, None, "index_points",
+                                            ("sell at close - haircut" if leg.side == "sell"
+                                             else "buy at close + haircut") + " (R1, not execution-grade)",
+                                            inp.session_date))
+        if prereqs_ok("net_credit"):
+            g = new("net_credit")
+            gross = sum(research.entry_price(leg.side, closes[role]) * (1 if leg.side == "sell" else -1) * leg.qty
+                        for role, leg in roles.items()) / max(1, roles["short_put"].qty)
+            ctx["gross_credit_pts"] = gross
+            lot = inp.lot_size or 0
+            gross_inr = gross * lot * inp.multiplier
+            g.metrics.append(Metric("gross_credit_pts", gross, None, None, None, "index_points_per_unit",
+                                    "traded closes with the R1 spread haircut against us (DERIVED-EOD, "
+                                    "not execution-grade)", inp.session_date))
+            costs = cand.est_round_trip_costs_inr_per_lot if cand else None
+            if costs is None:
+                fail(g, "cost estimate unavailable: net credit after costs cannot be computed (I1)",
+                     unavailable=True)
+            elif not isinstance(costs, (int, float)) or not math.isfinite(costs) or costs < 0:
+                fail(g, f"cost estimate {costs!r} is negative or not finite: net credit after costs cannot be "
+                        f"computed (I1)", unavailable=True)
+            else:
+                net = gross_inr - costs
+                ctx["net_credit_inr_per_lot"] = net
+                check(g, Metric("net_credit_after_costs_inr_per_lot", net, 0, "gt", net > 0, "INR_per_lot",
+                                t.entry.credit_cost_basis + " / " + t.cost_model_id, inp.session_date),
+                      f"net credit after estimated costs ₹{net:,.2f}/lot is not positive")
+
     # ---- 5 leg_quotes
-    if prereqs_ok("leg_quotes"):
+    if research is None and prereqs_ok("leg_quotes"):
         g = new("leg_quotes")
         for role, leg in roles.items():
             b, a = leg.bid, leg.ask
@@ -784,7 +881,7 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
                                 "inputs.candidate", inp.data_ts_ist), f"{role} has no valid mid")
 
     # ---- 6 liquidity
-    if prereqs_ok("liquidity"):
+    if research is None and prereqs_ok("liquidity"):
         g = new("liquidity")
         for role, leg in roles.items():
             mid = (leg.ask + leg.bid) / 2
@@ -802,7 +899,7 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
                                 inp.data_ts_ist), f"{role} shows no quantity on the traded side")
 
     # ---- 7 net_credit
-    if prereqs_ok("net_credit"):
+    if research is None and prereqs_ok("net_credit"):
         g = new("net_credit")
         gross = sum((leg.bid if leg.side == "sell" else -leg.ask) * leg.qty for leg in roles.values()) \
             / max(1, roles["short_put"].qty)

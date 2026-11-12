@@ -171,12 +171,20 @@ def leg_close_price(role: str, lm: Optional[LegMark], *, daily: bool) -> tuple[O
     return float(px), side, None
 
 
-def liquidation_debit(mark: Mark) -> tuple[Optional[float], dict, list]:
-    """(debit per unit or None, {role: {price, side}}, [missing descriptions])."""
+def liquidation_debit(mark: Mark, research=None) -> tuple[Optional[float], dict, list]:
+    """(debit per unit or None, {role: {price, side}}, [missing descriptions]).
+
+    `research` (a schema.DailyResearchRegime, DAILYRESEARCH family only) applies
+    its per-leg spread haircut AGAINST us to a daily mark's closes: shorts are
+    bought back at close + h, longs sold at close − h (R1).  None → unchanged."""
     prices, missing = {}, []
     for role in ROLES:
         px, side, why = leg_close_price(role, mark.legs.get(role), daily=mark.daily)
         prices[role] = {"price": px, "side": side}
+        if research is not None and mark.daily and px is not None:
+            adj = research.exit_price(role in SHORTS, px)
+            prices[role] = {"price": adj, "side": ("close + haircut" if role in SHORTS else "close - haircut"),
+                            "close": px, "haircut_pts": research.haircut_pts(px)}
         if why:
             missing.append(f"{role}: {why}")
     if missing:
@@ -269,13 +277,13 @@ def _time_due(pos: PositionView, mark: Mark, rule: ExitRules) -> tuple[bool, lis
 
 # ── the decision ───────────────────────────────────────────────────────────────
 
-def decide_exit(pos: PositionView, mark: Mark, rule: ExitRules, state: Optional[EmergencyState] = None
-                ) -> ExitDecision:
+def decide_exit(pos: PositionView, mark: Mark, rule: ExitRules, state: Optional[EmergencyState] = None,
+                research=None) -> ExitDecision:
     if mark.ts_ist.tzinfo is None:
         raise ValueError("mark.ts_ist must be timezone-aware")
     state = state or EmergencyState()
     C, L = float(pos.entry_credit_pts), float(pos.max_loss_pts)
-    D, prices, missing = liquidation_debit(mark)
+    D, prices, missing = liquidation_debit(mark, research)
     em_avail, em_hit, em_count, notes = emergency_reading(mark, rule, state)
     time_due, tnotes = _time_due(pos, mark, rule)
     notes += tnotes

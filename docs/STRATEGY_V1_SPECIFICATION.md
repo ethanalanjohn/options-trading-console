@@ -17,8 +17,9 @@
 | `<primary>_NOEV` ×3 | ablation | primary's thresholds; `expected_value` gate off |
 | `<primary>_NOFORECAST` ×3 | ablation | primary's thresholds; `stress_probability`, `touch_probability`, `expected_value` gates off |
 | `<primary>_NOFORECAST_NOADX15` ×3 (S4) | ablation | as NOFORECAST and also `adx15` off. **Research ablation: intraday trend filter not testable on daily data.** New rule_ids; the 9 above are unchanged |
+| `<primary>_DAILYRESEARCH` ×3 (Review-B) | stored as `ablation`, `research` regime set | **separate daily-tier research family** (§11): primary's thresholds and template; R1 traded-leg data quality with a spread haircut, R2 `adx15`/stress/touch/EV off, R3 year-complete event coverage for UNION_BUDGET and IN_ELECTION_RESULT. Not in `registry.RULE_VERSIONS`: never run by default or by the paper job |
 
-All 12 versions use the one template `IC_V1_T1`. Profile thresholds are listed in [RULE_VARIANT_COMPARISON.md](RULE_VARIANT_COMPARISON.md).
+All 12 versions (and the 3 DAILYRESEARCH versions) use the one template `IC_V1_T1`. Profile thresholds are listed in [RULE_VARIANT_COMPARISON.md](RULE_VARIANT_COMPARISON.md).
 
 ## 2. Template `IC_V1_T1` (shared by every variant)
 
@@ -136,6 +137,8 @@ Gaps that the spec leaves open were filled and flagged as **PROPOSED_IMPLEMENTAT
 - **I2 (input contract):** `open_risk_inr` has no default. If it is missing, non-finite or negative, the `risk_budget` gate is unavailable and the session is `REJECTED_RISK_BUDGET`. It is never clamped to zero.
 - **I7:** the extreme emergency threshold is unset.
 - **I8:** a forecast must be dated on the decision session and not after the decision instant.
+
+The DAILYRESEARCH family (§11) adds **R1, R2, R3** with status **PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER**. They are attached (and hashed) only to the three `_DAILYRESEARCH` rule versions, never to a primary or an earlier ablation.
 
 ## 4. Status codes
 
@@ -359,6 +362,8 @@ python -m scripts.run_experiment --db PATH --tier daily|live --from YYYY-MM-DD -
   - Live: pre-decision marks → decision → fill → post-decision marks.
   - A position still open on or after its expiry date is marked `unresolved`, never closed at a made-up price.
   - Ledger refusals (risk budget, costs) are listed in the summary.
+- **Write transactions (Review-B):** the live app writes snapshots into the same SQLite file, so the runner never holds one write transaction across sessions or across any computation. Per session it first does the read-only work (chain load, selection, IV, events), then for each variant reads the ledger state and evaluates with **no write pending**, writes that variant's rows (evaluation, execution, marks, exits) and commits at once; the session row goes with the last commit of the session. A write transaction therefore spans one variant's inserts/updates (milliseconds; the summary records `write_commits` and `max_write_transaction_s`). The runner uses its own connection with `PRAGMA busy_timeout` = 30 000 ms (restored before the connection returns to the pool), so it waits for the app's lock instead of failing. `tests/test_review_b_dailyresearch.py::TestRunnerTransactions` runs a concurrent writer thread on a WAL temp DB with a slow (1.2 s per session) evaluator and requires every app write to get the lock in < 1 s.
+- **Failure handler (Review-B):** on an exception the runner marks `failed` only the `experiment_run` row it inserted itself (by primary key). A refused duplicate id never touches the existing run.
 - **No look-ahead:**
   - The decision for d reads no bhavcopy row dated after d. A spy test checks every query, and a perturbation test changes every row after a cut-off and checks that nothing up to the cut-off changes.
   - The only rows after d that are read are the next session's closes of an approved entry's contracts.
@@ -403,7 +408,7 @@ python -m scripts.run_experiment --db PATH --tier daily|live --from YYYY-MM-DD -
   - An approval opens a **shadow** position. No order is placed; no feed, broker or legacy `position` table is touched.
   - It logs one line per variant.
   - A rerun on the same day is a no-op, because the variant already has today's row and the UNIQUE key refuses a second one.
-- **`v1paper_mark_HHMM`** runs at every 15-minute grid time (09:30–15:15). It applies the S3 exits to open paper positions from the snapshots of their expiry captured since the last mark.
+- **`v1paper_mark_HHMM`** runs at every 15-minute grid time (09:30–15:15). It applies the S3 exits to open paper positions from the snapshots of their expiry captured since the last mark. It waits for the tick's snapshots **at most once per tick** (Review-B): one shared deadline of `WAIT_FOR_CAPTURE_S` from the start of the tick for all open positions, not `WAIT_FOR_CAPTURE_S` per position.
 - **New paper ledgers** take their starting equity from `[experiment].starting_equity_inr`, or else from `config.toml [risk].capital`. The source is recorded on `shadow_ledger.equity_source`. At ₹5,00,000, 0.5 % (₹2,500) cannot carry one lot of a 1 %-of-spot-wing condor (about ₹12,000 max loss per lot), so an approval would be `REJECTED_RISK_BUDGET` at entry. This is a test; the user decides the paper equity.
 
 ### 9.5 First runs (dev DB copy, daily tier, all 12 rule versions, equity ₹5,00,000 passed with `--equity`)
@@ -459,3 +464,25 @@ Research equity runs record `equity_source = "research equity — config capital
 - **Execution.** A daily approval is refused if the exchange-printed lot of its contracts on the execution session differs from the decision's lot (e.g. the 2024-04-26 re-lot).
 - **S2 strict E2E, dev DB copy, bhavcopy 2021-01-01 → 2026-11-11 (1,444 sessions, no A3 bypass):** before D1, REJECTED_DATA_QUALITY 1,232 (1,202 of them "strike interval: dated contract spec None"), SELECTED 185, REJECTED_NO_VALID_STRIKES 22, REJECTED_DTE 5. After D1, SELECTED 1,185, REJECTED_NO_VALID_STRIKES 224, REJECTED_DATA_QUALITY 30 (spot unavailable), REJECTED_DTE 5. No lot mismatch and no selected session with an unknown lot.
 
+## 11. DAILYRESEARCH research family (Review-B)
+
+**A research study, not a V1 result. Every result is DERIVED-EOD and not execution-grade.** The three PRIMARY versions and all nine earlier ablations are unchanged and strict (pinned hashes; `tests/test_review_b_dailyresearch.py::TestPrimariesUnaffected`).
+
+- **Rule versions:** `IRON_CONDOR_V1_RELAXED_DAILYRESEARCH`, `IRON_CONDOR_V1_BALANCED_DAILYRESEARCH`, `IRON_CONDOR_V1_STRICT_DAILYRESEARCH`, version 1, derived by `registry._derive_research` from `[[research_families]]`, `[research_regimes.DAILY_RESEARCH_V1]` and `[[research_assumptions]]` in `iron_condor_v1.toml`.
+  - Same template **object** as the primaries (template hash `9fcb0d1e…ccae7b`), same entry thresholds as their profile.
+  - The payload differs from the primary's only in `rule_id`, `kind`/`ablation_of`, `description`, the profile's id/name/`enabled_gates`/`require_positive_ev`, the appended assumptions R1–R3, and the added `research` block (`schema.DailyResearchRegime`). The `research` key exists only on these versions, so no earlier hash changed.
+  - Stored as `kind = "ablation"` with `ablation_of = <primary>` because the existing `rule_version` CHECK allows only `primary|ablation`; the `research` block in `canonical_json` is what marks the family.
+  - Registered as new versions through the immutable store (`store.register_research`, called by `run_experiment` when a research version is named). Not in `registry.RULE_VERSIONS`, so app startup, `default_rules()` and the paper job do not include them. Lookups (`get_rule`, `by_hash`) see them via `registry.ALL_RULE_VERSIONS`.
+  - Daily tier only: `run_experiment` refuses them on the live tier, and the evaluator rejects them at gate 3 on any tier other than `TIER_B_DAILY`.
+
+| Id | Difference (this family only) | Where |
+|---|---|---|
+| **R1** | **Data quality on TIER_B_DAILY.** Gate 3 drops the exchange-stamp / quote-age / I6 checks (lot size and A3 strike interval still apply). Gate 5 requires a bhavcopy row with a positive close for every leg (else `REJECTED_DATA_QUALITY`). Gate 6 requires every leg to have **traded** on the decision session (traded flag and volume > 0, else `REJECTED_LIQUIDITY`). When the rule's long strike did not trade, the selector cannot form the structure; the strikes gate reports that as `REJECTED_LIQUIDITY` for this family (primaries keep `REJECTED_NO_VALID_STRIKES`). On the **execution session** every leg must also have traded: otherwise the entry is refused with status `REJECTED_LIQUIDITY` in the run's `entry_refusals` (a missing row / close: `REJECTED_DATA_QUALITY`); the decision's evaluation row stays APPROVED because it is immutable and the decision may not read the next session. **Prices** are traded closes with a per-leg **spread haircut against us**, h = max(0.05 × close, 0.05 pts): entry sells at close − h and buys at close + h (gate 7 and the execution fill); exit buys shorts back at close + h and sells longs at close − h (`exits.liquidation_debit(mark, research)`, applied by `Ledger.process_mark` on daily marks), floored at 0. | `evaluate.py` gates 3–7, `DailyProvider.execute`, `exits.py`, `ledger.py` |
+| **R2** | `adx15`, `stress_probability`, `touch_probability`, `expected_value` gates disabled (not testable on daily data / models not built); `require_positive_ev = false`. `iv_premium`, `event_risk` and gates 1–8 stay on. | profile `enabled_gates` |
+| **R3** | For **UNION_BUDGET** and **IN_ELECTION_RESULT** only, a year counts as complete (no event of that type on any other day of it) once a non-withdrawn event of that type dated in that year is seeded from a cited source, point in time from that event's earliest `known_at`. Otherwise coverage is the schedule documents' spans, as for the primaries. RBI_MPC, IN_CPI, US_FOMC, US_CPI, US_NFP are unchanged. | `events.EventCalendar.covered(…, year_complete_types)`, `DailyProvider.research_events` |
+
+- **Haircut value and rationale (R1).** 5 % of the price is half of the widest spread the primary admits (`max_spread_frac_of_mid = 0.10`): a primary fill at bid/ask is at most 5 % of mid away from mid, so the haircut equals the worst per-leg execution cost any primary trade could incur. 0.05 pts is one NSE index-option tick. The close is treated as the mid although it is a last trade. On the dev DB copy's live snapshots (TIER_B_SNAPSHOT, DTE 5–30, 09:45–15:00 IST) the median half-spread was 0.14 % of mid for |Δ| 0.12–0.20 (n = 18 quotes) and 0.31 % for |Δ| 0.02–0.12 (n = 72), so the haircut is much wider than the typical observed half-spread. That sample is too small to calibrate on, which is why the value is derived from the primary's rule, not from the data.
+- **R3 coverage with the current seed:** UNION_BUDGET complete in 2021–2026, IN_ELECTION_RESULT complete in **2024 only** (no other general-election year is seeded; none is invented). Outside 2024 the IN_ELECTION_RESULT type is still uncovered except within cited spans, so the event gate stays unavailable (`REJECTED_EVENT_RISK`, "event calendar incomplete") for this family too. Caveat: in 2024 the year became "complete" on the interim-budget announcement (2024-01-29), before the July 2024 budget was announced (2024-07-06); no window of ≤ 3 sessions decided between those dates reaches 2024-07-23, and events still count only once known.
+- **Labels:** the run's `config_json.research_family`, the summary's `research_note`, every research position's `provenance` (`research_family`, `research_regime`, `research_note`) and every leg's `price_label` carry "DERIVED-EOD … not execution-grade". The run's `result_label` column stays `DERIVED-EOD`.
+- **Tests:** `tests/test_review_b_dailyresearch.py` (primaries unaffected by hash and behaviour, family differs only in R1–R3, store registration, haircut on entry and exit, non-traded leg → `REJECTED_LIQUIDITY`, missing row → `REJECTED_DATA_QUALITY`, R3 only for this family).
+- **Validation run (dev DB copy, daily 2021-01-01 → 2026-11-10, ₹30,00,000 research equity, `e7fc9e0e-ecdd-493f-9c19-98e704bc903e`):** completed in 405 s; 5,776 commits, longest write transaction 0.28 s. Approved / entered: RELAXED 6 / 6, BALANCED 2 / 2, STRICT 1 / 1. Every entry is in 2024, the only year where the event gate is available under R3 (IN_ELECTION_RESULT is seeded only for 2024); the event gate is unavailable on about 1,250 of the 1,443 sessions per variant. Other leading rejections per variant: REJECTED_NO_VALID_STRIKES 449, REJECTED_IV_PREMIUM 391–442, REJECTED_RISK_BUDGET 247, REJECTED_LIQUIDITY 206–212. **9 trades in total: far below the 30-trade minimum. Research only, DERIVED-EOD, not execution-grade; NO VALIDATED STRATEGY YET.**

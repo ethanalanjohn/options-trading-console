@@ -12,9 +12,11 @@
 | Quote timing | I6: stamped at or after 10:00:00 and no more than `max_quote_age_s` (60 s) after it, on the session date; quote age = `fetched_ts − data_ts` ≤ 60 s (A2) — `evaluate.py` gate 3 | No quote stamp exists, so gate 3 always fails under version 1 |
 | Refused when | No timestamp for the decision snapshot's quotes | Any leg untraded on the next session, no data that session, the next session is on or after the time-exit session, the exchange-printed lot changed, or the net credit at those closes is not positive. Nothing is substituted and no later day is used |
 
+**DAILYRESEARCH family (R1, daily tier only):** the next-session fill is each leg's traded close with a spread haircut against us, h = max(0.05 × close, 0.05 pts): sell legs at close − h, buy legs at close + h. Every leg must have traded (volume > 0) on the decision session and on the execution session; an untraded leg on the execution session refuses the entry with `REJECTED_LIQUIDITY` (a missing row or close: `REJECTED_DATA_QUALITY`). Rationale and limits: STRATEGY_V1_SPECIFICATION.md §11. Not execution-grade.
+
 ## 2. What is **not** modelled
 
-- **Slippage or market impact beyond the quoted touch.** Live fills are exactly at the stored bid/ask; there is no slippage model anywhere in `backend/rules/`.
+- **Slippage or market impact beyond the quoted touch.** Live fills are exactly at the stored bid/ask; there is no slippage model in `backend/rules/`. The only adjustment is the DAILYRESEARCH family's fixed spread haircut on daily closes (R1), which is a bound on the bid/ask spread, not a market-impact model.
 - **Depth.** Depth is checked only as quantity > 0 on the traded side, and only when depth is present (I3). There is no size threshold and no partial fill.
 - **Order splitting** above the exchange freeze quantity, and per-order rounding on contract notes (`STRATEGY_V1_SPECIFICATION.md` §7.1).
 - **Exercise or assignment at expiry.** The time exit closes the position on the last session before expiry. A position still open on or after its expiry date is marked `unresolved` and is never settled at an assumed price.
@@ -27,6 +29,7 @@
 - **Liquidation debit:**
   - Live: buy back the shorts at **ask**, sell the longs at **bid**.
   - Daily: every leg at its traded close (DERIVED-EOD).
+  - Daily, DAILYRESEARCH family: shorts bought back at close + h, longs sold at close − h (the same haircut as entry, floored at 0); closing costs are computed on those prices.
 - **Exit price:** the exit fills at the liquidation debit D of the mark that triggered it. For an unresolved bar (a mark with a worst/best debit range that breaches both the stop and the target), the stop wins and fills at the worst debit.
 - **Time exit:**
   - Live: the first mark at or after 15:00:00 IST on the last trading session before expiry.

@@ -456,7 +456,11 @@ def select_condor(chain: SessionChain, decision_ts: dt.datetime, spot: Optional[
         if row is None:
             return reject(nsv, f"{role}: strike {k:g} listed but no {ot} row (no substitution)")
         if daily and not _priced_daily(row):
-            return reject(nsv, f"{role}: {ot} {k:g} has no traded close (volume {row.volume}, traded "
+            # informational marker (not a dataclass field, so the candidate's
+            # dict shape and its status are unchanged): the DAILYRESEARCH
+            # evaluator reports this case as REJECTED_LIQUIDITY (R1)
+            out.untraded_leg = role
+            return reject(nsv,f"{role}: {ot} {k:g} has no traded close (volume {row.volume}, traded "
                                f"{row.traded}): a zero-volume row is not a price; no substitution")
         picks[role] = row
     out.wing_actual_pts = {"put": picks["short_put"].strike - picks["long_put"].strike,

@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from .schema import (
-    Assumption, EntryProfile, RuleDefinitionError, RuleVersion, StrategyTemplate,
+    Assumption, DailyResearchRegime, EntryProfile, RuleDefinitionError, RuleVersion, StrategyTemplate,
     TOGGLEABLE_GATES, build,
 )
 
@@ -59,6 +59,41 @@ def _derive_ablation(primary: RuleVersion, suffix: str, disabled: tuple[str, ...
     )
 
 
+def _derive_research(primary: RuleVersion, fam: dict, regimes: dict, research_assumptions: dict,
+                     default_created_at: str) -> RuleVersion:
+    """A DAILYRESEARCH rule version from its primary: same template object
+    (same template hash), same thresholds, gates switched off per the regime
+    (R2), plus the regime (R1/R3) and its R* assumptions.  Nothing else differs."""
+    extra = sorted(set(fam) - {"suffix", "regime", "description", "created_at"})
+    if extra:
+        raise RuleDefinitionError(f"research_families: unknown key(s) {extra}")
+    try:
+        regime = regimes[fam["regime"]]
+    except KeyError as exc:
+        raise RuleDefinitionError(f"research_families: unknown regime {exc}") from exc
+    if regime.family_suffix != fam["suffix"]:
+        raise RuleDefinitionError(f"research_families: suffix {fam['suffix']} != regime family_suffix "
+                                  f"{regime.family_suffix}")
+    missing = [a for a in regime.assumption_ids if a not in research_assumptions]
+    if missing:
+        raise RuleDefinitionError(f"research regime {regime.regime_id}: assumptions {missing} not defined")
+    p = primary.profile
+    prof = dataclasses.replace(
+        p,
+        profile_id=f"{p.profile_id}_{fam['suffix']}",
+        name=f"{p.name}_{fam['suffix']}",
+        enabled_gates=tuple(g for g in p.enabled_gates if g not in regime.disabled_gates),
+        require_positive_ev=("expected_value" not in regime.disabled_gates) and p.require_positive_ev,
+    )
+    return RuleVersion(
+        rule_id=f"{primary.rule_id}_{fam['suffix']}", version=primary.version, kind="ablation",
+        ablation_of=primary.rule_id, description=f"{primary.description} — {fam['description']}",
+        template=primary.template, profile=prof,
+        assumptions=primary.assumptions + tuple(research_assumptions[a] for a in regime.assumption_ids),
+        created_at=str(fam.get("created_at") or default_created_at), research=regime,
+    )
+
+
 def load_definitions(data: dict) -> list[RuleVersion]:
     """Build and validate every rule version from a parsed definitions dict."""
     # "forecasters" / "features" (S4) configure the models that PRODUCE gate
@@ -66,8 +101,12 @@ def load_definitions(data: dict) -> list[RuleVersion]:
     # "experiment" (S5, optional) may hold `starting_equity_inr` for the
     # experiment runner / paper ledgers; like the model config it is not part
     # of any rule hash.  Version 1 ships WITHOUT it (no value was chosen).
+    # "research_regimes" / "research_assumptions" / "research_families" define
+    # the separate DAILYRESEARCH family (new rule_ids; the primaries and every
+    # earlier ablation are untouched — their hashes do not include these keys).
     allowed = {"family", "created_at", "assumptions", "templates", "profiles", "rules", "ablations",
-               "forecasters", "features", "experiment"}
+               "forecasters", "features", "experiment",
+               "research_regimes", "research_assumptions", "research_families"}
     unknown = sorted(set(data) - allowed)
     if unknown:
         raise RuleDefinitionError(f"definitions: unknown top-level key(s) {unknown}")
@@ -114,6 +153,25 @@ def load_definitions(data: dict) -> list[RuleVersion]:
         for p in primaries:
             out.append(_derive_ablation(p, a["suffix"], tuple(a["disabled_gates"]), a["description"]))
 
+    regimes: dict[str, DailyResearchRegime] = {}
+    for rid, r in (data.get("research_regimes") or {}).items():
+        reg = build(DailyResearchRegime, r, f"research_regimes.{rid}")
+        if reg.regime_id != rid:
+            raise RuleDefinitionError(f"research_regimes.{rid}: regime_id mismatch")
+        regimes[rid] = reg
+    r_assumptions: dict[str, Assumption] = {}
+    for i, a in enumerate(data.get("research_assumptions") or []):
+        asm = build(Assumption, a, f"research_assumptions[{i}]")
+        if asm.status != "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER":
+            raise RuleDefinitionError(f"research_assumptions[{i}] ({asm.id}): status must be "
+                                      f"PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER")
+        if asm.id in {x.id for x in assumptions} or asm.id in r_assumptions:
+            raise RuleDefinitionError(f"research_assumptions[{i}]: duplicate id {asm.id}")
+        r_assumptions[asm.id] = asm
+    for fam in data.get("research_families") or []:
+        for p in primaries:
+            out.append(_derive_research(p, fam, regimes, r_assumptions, created_at))
+
     keys = [(rv.rule_id, rv.version) for rv in out]
     dupes = sorted({k for k in keys if keys.count(k) > 1})
     if dupes:
@@ -155,7 +213,13 @@ def all_rule_versions() -> tuple[RuleVersion, ...]:
 
 
 # validated at import: a malformed definition file fails loudly here
-RULE_VERSIONS: tuple[RuleVersion, ...] = all_rule_versions()
+ALL_RULE_VERSIONS: tuple[RuleVersion, ...] = all_rule_versions()
+# The V1 primaries and ablations (what the app registers at startup, the paper
+# job runs and an experiment runs by default).  The DAILYRESEARCH family is
+# kept OUT of this tuple on purpose: it is a separate research family that is
+# run only when named explicitly, and registered through the store when it is.
+RULE_VERSIONS: tuple[RuleVersion, ...] = tuple(r for r in ALL_RULE_VERSIONS if r.research is None)
+RESEARCH_VERSIONS: tuple[RuleVersion, ...] = tuple(r for r in ALL_RULE_VERSIONS if r.research is not None)
 
 
 def primary_rules(version: Optional[int] = None) -> list[RuleVersion]:
@@ -166,8 +230,13 @@ def ablation_rules(version: Optional[int] = None) -> list[RuleVersion]:
     return [r for r in RULE_VERSIONS if r.kind == "ablation" and (version is None or r.version == version)]
 
 
+def research_rules(version: Optional[int] = None) -> list[RuleVersion]:
+    """The DAILYRESEARCH family (stored kind 'ablation', `research` set)."""
+    return [r for r in RESEARCH_VERSIONS if version is None or r.version == version]
+
+
 def versions_of(rule_id: str) -> list[RuleVersion]:
-    return sorted((r for r in RULE_VERSIONS if r.rule_id == rule_id), key=lambda r: r.version)
+    return sorted((r for r in ALL_RULE_VERSIONS if r.rule_id == rule_id), key=lambda r: r.version)
 
 
 def get_rule(rule_id: str, version: Optional[int] = None) -> Optional[RuleVersion]:
@@ -180,7 +249,7 @@ def get_rule(rule_id: str, version: Optional[int] = None) -> Optional[RuleVersio
 
 
 def by_hash(content_hash: str) -> Optional[RuleVersion]:
-    return next((r for r in RULE_VERSIONS if r.content_hash == content_hash), None)
+    return next((r for r in ALL_RULE_VERSIONS if r.content_hash == content_hash), None)
 
 
 def rule_ids() -> list[str]:

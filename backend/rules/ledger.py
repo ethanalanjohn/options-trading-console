@@ -366,7 +366,10 @@ class Ledger:
         if last is not None and ts <= dt.datetime.fromisoformat(last.ts_ist):
             raise LedgerError(f"mark {ts.isoformat()} is not after the previous mark {last.ts_ist}")
         view = self.position_view(pos)
-        dec = decide_exit(view, mark, self.rv.template.exits, self._emergency_state(pos))
+        # DAILYRESEARCH (R1): the regime's spread haircut against us on a daily
+        # mark's closes; None for every primary / ablation (unchanged)
+        dec = decide_exit(view, mark, self.rv.template.exits, self._emergency_state(pos),
+                          research=self.rv.research)
         units = pos.lot_size * pos.lots * float(json.loads(pos.legs_json).get("multiplier", 1.0))
         mpnl = None if dec.liquidation_debit_pts is None else \
             (pos.entry_credit_gross_pts - dec.liquidation_debit_pts) * units
