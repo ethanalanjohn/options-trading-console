@@ -147,3 +147,52 @@ The Trading Rules tab (`frontend/index.html`, `page-rules`) only reads these end
 - Under version 1 both tiers stop at gate 3 on the stored data (E1, §5 of RULE_VARIANT_COMPARISON.md). No performance statistic has been computed on real data. The reports, bootstrap, DSR/PBO and selection are exercised only on fixtures.
 - `code_git_sha` does not capture uncommitted changes.
 - Reports recompute from all of a run's stored rows on every request. On the 2021–2026 daily runs (17,316 evaluations) the performance endpoint is the slowest page to load.
+
+## 9. S8 — Validation harness (additive)
+
+`backend/quant/validation.py` adds an out-of-sample and robustness layer on
+top of the §6 reports. It is read-only, reuses the existing machinery
+(`reports.deflated_sharpe`, `reports.pbo_cscv`,
+`forecast.calibration.PurgedWalkForward`) rather than re-implementing it, and
+returns **every number as a `Stat` (value, ci_lo, ci_hi, n, verdict)** so a
+point estimate can never appear without its CI or an insufficient label. Full
+specification and conventions: [S8_VALIDATION.md](S8_VALIDATION.md).
+
+- **Purged, embargoed walk-forward at the trade level:** folds over trade
+  entry dates on the session grid (OOS = entry decisions inside the test
+  window); training only from trades whose `[entry, exit]` interval resolved
+  before test start − embargo, so no training interval overlaps — or comes
+  within the embargo of — any test trade's interval (López de Prado's
+  purge); 5-session embargo; defaults 252 training sessions, 63-session
+  folds. Per-fold and pooled OOS stats.
+- **Stationary block bootstrap** (Politis & Romano 1994; geometric blocks,
+  mean length `n^(1/3)`, B = 10 000, seed 12345) for expectancy and per-trade
+  Sharpe CIs — labelled distinctly from the §6 circular fixed-block
+  bootstrap, which is unchanged.
+- **Deflated Sharpe / PBO:** delegated to the §6 implementations (trials =
+  variants with ≥ 2 trades; CSCV 16 blocks). The PBO wrapper states its
+  threshold explicitly: under 16 months × 2 variants the verdict is
+  insufficient, not a number. The PBO Stat's `n` counts monthly periods, not
+  trades (stated in its verdict and method), and the verdict is downgraded
+  to insufficient whenever any variant inside the CSCV selection matrix has
+  fewer than 30 completed trades.
+- **Regime breakdown without look-ahead:** per-trade P&L by entry-session
+  India VIX tercile, where the VIX value is the prior session's close and the
+  tercile boundaries come from **trailing closes only** (full-sample terciles
+  would be look-ahead); plus the stored `feature_snapshot` regime, which on
+  the daily tier is always "regime unavailable" and is reported as such.
+- **Minimum sample, everywhere:** fewer than 30 completed trades →
+  "insufficient evidence" on every stat, every bucket, every fold and the
+  overall verdict.
+- **Wiring:** `performance()` gains the additive `validation` sub-dict and
+  `selection()` the additive advisory `validation_evidence`; no existing key
+  changed. CLI: `python -m scripts.validation_report --db PATH --eid ID`
+  (opens the DB read-only).
+- **Known-answer tests** (`tests/test_s8_validation.py`): the Bailey &
+  López de Prado (2014) numerical example (DSR 0.90 / 0.9505 / 0.95), PBO
+  ≈ 0.5 on iid noise, bootstrap CI coverage on a known distribution, a
+  planted leaking trade, and a look-ahead canary on the terciles.
+- **Real output to date:** on the 2021–2026 daily experiment every variant
+  has ≤ 6 completed trades, so the harness's honest answer is insufficient
+  evidence across the board (§8 still stands: no performance statistic has
+  validated anything).

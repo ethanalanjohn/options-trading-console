@@ -59,6 +59,10 @@ counted separately and excluded):
                         λ = ln(ω/(1−ω)); PBO = share of splits with λ ≤ 0.
                         Not computed with < 16 months or < 2 variants with trades.
   min sample            < 30 completed trades → 'insufficient evidence'
+  validation (S8)       additive sub-dict from backend/quant/validation.py:
+                        purged walk-forward, stationary-bootstrap CIs,
+                        trailing-VIX regime buckets, DSR/PBO verdicts; every
+                        leaf is {value, ci_lo, ci_hi, n, verdict}
 """
 from __future__ import annotations
 
@@ -557,7 +561,20 @@ def performance(bind, eid: str, *, bootstrap_B: int = BOOTSTRAP_B) -> dict:
     for p in per:
         p["deflated_sharpe"] = dsr.get(p["variant"])
     return {**_labels(exp), "min_trades": MIN_TRADES, "pbo": pbo, "variants": per,
+            "validation": _validation(bind, eid, bootstrap_B),
             "definitions": "see backend/rules/reports.py module docstring (PERFORMANCE DEFINITIONS)"}
+
+
+def _validation(bind, eid: str, bootstrap_B: int) -> dict:
+    """S8 (additive): the quant/validation.py report — purged walk-forward,
+    stationary-bootstrap CIs, trailing-VIX regime buckets, DSR/PBO verdicts.
+    Every numeric leaf carries {value, ci_lo, ci_hi, n, verdict}.  Never
+    allowed to break the existing report: failures are reported as data."""
+    try:
+        from backend.quant.validation import to_jsonable, validate_experiment
+        return to_jsonable(validate_experiment(bind, eid, B=bootstrap_B))
+    except Exception as exc:                    # pragma: no cover - defensive
+        return {"error": f"validation unavailable: {exc!r}"}
 
 
 # ── selection (never promotes) ────────────────────────────────────────────────
@@ -598,7 +615,9 @@ def selection(bind, eid: str, perf: Optional[dict] = None) -> dict:
                                     "computed), and not a DERIVED-EOD result (proposed implementation choice)"},
             "best_risk_adjusted": best_ra or "none eligible", "capital_preservation": cap or "none eligible",
             "most_active": active or "none eligible", "insufficient_evidence": insufficient,
-            "overall": overall, "reasons": reasons}
+            "overall": overall, "reasons": reasons,
+            # S8 (additive): the validation harness's overall evidence verdict, when present
+            "validation_evidence": (perf.get("validation") or {}).get("overall_evidence")}
 
 
 # ── evaluations (paginated) / export ──────────────────────────────────────────
