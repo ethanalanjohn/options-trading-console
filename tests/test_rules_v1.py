@@ -310,9 +310,12 @@ class TestStore:
 
     def test_register_all_then_rerun_is_noop(self, db):
         res = register_all(db)
-        # per version: 9 (S1) + 3 NOFORECAST_NOADX15 (S4); versions 1 and 2 (2026-11-12)
-        assert res["inserted"] == len(registry.RULE_VERSIONS) == 24
-        assert len([r for r in registry.RULE_VERSIONS if r.version == 1]) == 12
+        # per version: 9 (S1) + 3 NOFORECAST_NOADX15 (S4); versions 1, 2, 3 ... (2026-11-12)
+        n_versions = len({r.version for r in registry.RULE_VERSIONS})
+        assert n_versions >= 3
+        assert res["inserted"] == len(registry.RULE_VERSIONS) == 12 * n_versions
+        for v in range(1, n_versions + 1):
+            assert len([r for r in registry.RULE_VERSIONS if r.version == v]) == 12
         db.commit()
         again = register_all(db)
         assert again["inserted"] == 0 and again["superseded_linked"] == 0
@@ -864,7 +867,8 @@ class TestAdditiveCreation:
 
         S = sessionmaker(bind=eng)
         with S() as s:
-            assert register_all(s)["inserted"] == 24          # 12 per version, versions 1 and 2
+            assert register_all(s)["inserted"] == len(registry.RULE_VERSIONS)   # 12 per version
+            assert len(registry.RULE_VERSIONS) == 12 * len({r.version for r in registry.RULE_VERSIONS})
             s.commit()
         with S() as s:
             assert register_all(s)["inserted"] == 0
@@ -922,17 +926,22 @@ class TestRulesAPI:
         assert body["primary"] == list(PRIMARY_IDS) and len(body["ablation"]) == 9
         assert body["source"] == "backend/rules/definitions/iron_condor_v1.toml"
         assert body["registry_table_present"] is True
-        assert body["rule_versions_available"] == [1, 2] and body["latest_version"] == 2
-        assert body["decision_time_by_version"] == {"1": "10:00:00", "2": "15:00:00"}
-        assert len(body["versions"]) == 24
+        versions = sorted({r.version for r in registry.RULE_VERSIONS})
+        assert versions[:3] == [1, 2, 3]
+        assert body["rule_versions_available"] == versions and body["latest_version"] == versions[-1]
+        assert {k: body["decision_time_by_version"][k] for k in ("1", "2", "3")} == \
+            {"1": "10:00:00", "2": "15:00:00", "3": "15:00:00"}
+        assert set(body["decision_time_by_version"]) == {str(v) for v in versions}
+        assert len(body["versions"]) == len(registry.RULE_VERSIONS) == 12 * len(versions)
         for v in body["versions"]:
             rv = registry.get_rule(v["rule_id"], v["version"])
             assert v["content_hash"] == rv.content_hash and v["registered"] is True
             assert "A6" in v["assumption_ids"]
-            # version 1 is superseded by version 2 of the same rule_id; version 2 is current
+            # version N is superseded by version N+1 of the same rule_id; the latest is current
             nxt = registry.get_rule(v["rule_id"], v["version"] + 1)
             assert v["superseded_by"] == (nxt.content_hash if nxt else None)
-            assert ("A14" in v["assumption_ids"]) == (v["version"] == 2)
+            assert ("A14" in v["assumption_ids"]) == (v["version"] in (2, 3))   # 15:00 decision
+            assert ("A15" in v["assumption_ids"]) == (v["version"] == 3)        # 25 % sizing
         assert "REJECTED_FEATURE_UNAVAILABLE" in body["extension_statuses"]
         assert {a["id"] for a in body["assumptions"]} >= {"A1", "A13"}
 
@@ -941,7 +950,8 @@ class TestRulesAPI:
         assert body["kind"] == "ablation" and body["ablation_of"] == "IRON_CONDOR_V1_STRICT"
         assert body["profile"]["adx15_max"] == 20.0 and body["disabled_gates"] == ["expected_value"]
         assert body["template"]["dte"]["target_calendar_days"] == 14
-        assert body["versions"] == [1, 2] and body["version"] == 2           # default: latest
+        versions = sorted({r.version for r in registry.RULE_VERSIONS})
+        assert body["versions"] == versions and body["version"] == versions[-1]   # default: latest
         assert json.loads(body["canonical_json"])["rule_id"] == "IRON_CONDOR_V1_STRICT_NOEV"
         v1 = rules_api.get("/api/rules/IRON_CONDOR_V1_STRICT_NOEV", params={"version": 1}).json()
         assert v1["version"] == 1 and v1["content_hash"] == PINNED_HASHES["IRON_CONDOR_V1_STRICT_NOEV"]

@@ -22,6 +22,18 @@
 
 **15:00-specific notes.** The time exit is also at 15:00 but on the last session before expiry; with DTE ≥ 11 the entry session is never that session. ADX(14) at 15:00 uses 15-min bars up to [14:45, 15:00). Event offsets are unchanged (offset 0 = the decision session; an event earlier the same day still counts at offset 0). The RV forecaster is unchanged: its horizon still counts sessions D..E with the full close-to-close D move, although at 15:00 only 30 minutes of D remain (see `backend/forecast/rv.py`; a version-of-the-forecaster question, not a rule change). The daily tier (DERIVED-EOD) is unaffected in substance: it decides on day d's closes either way; only the recorded decision instant (15:00) and the event-knowledge cut-off move.
 
+## 0a. Version 3 — risk sizing 25 % per trade, 25 % aggregate (2026-11-12)
+
+**What changed.** Version 3 of every IRON_CONDOR_V1 rule_id uses template `IC_V1_T3` = `extends = "IC_V1_T2"` (so the 15:00:00 decision is kept) with **two** overrides: `sizing.max_loss_per_trade_frac_equity = 0.25` (was 0.005) and `sizing.max_aggregate_open_risk_frac_equity = 0.25` (was 0.02). Nothing else in the template, no profile threshold, no exit and no gate moved (`tests/test_rules_v3.py` deep-compares `IC_V1_T3` with `IC_V1_T2`: the only differing fields are those two and `template_id`). `IC_V1_T3` hashes to `ed355dec63b889a608b407c6ac2d1829a5c2af84e4628b9364c74eb373a82fed`; primary hashes RELAXED `aa764463…`, BALANCED `b9fba00f…`, STRICT `c9f71cb4…` (full values pinned in `tests/test_rules_v3.py`). Version 3 carries A14 (restated: 15:00 decision) and **A15** (the sizing decision), both via `[[version_assumptions]]` with `version = 3`; versions 1 and 2 do not carry A15 and their hashes are unchanged. The version-3 DAILYRESEARCH rules use regime `DAILY_RESEARCH_V1_1500`.
+
+**Why.** The user's instruction of 2026-11-12: they have ₹2,00,000 of **surplus** capital they accept losing in full, are an experienced options trader, and want the per-trade risk set accordingly (not "₹2,500"). Chosen from the offered options: 25 % of equity per trade, aggregate = per trade. This is a **risk preference, not a performance change**: no backtest or paper result was consulted. The spec default (0.5 %) could not size a single NIFTY lot on any realistic equity — one lot of today's condor risked ₹15,691 against a ₹2,500 limit at ₹5,00,000.
+
+**What it means on ₹2,00,000.** Per-trade budget ₹50,000; aggregate open contractual risk on the variant's own ledger (I2, `per_variant_ledger`) also ≤ ₹50,000; whole lots, floored, minimum 1. Examples (pinned): ₹15,691 per lot → 3 lots (₹47,073); ₹4,400 → 11 lots; ₹60,000 → `REJECTED_RISK_BUDGET`; with ₹40,000 already open on the ledger, ₹10,000 remain and a ₹15,691 lot is refused (aggregate binds). With max 1 open position per variant and aggregate = per trade, the aggregate cap is effectively redundant in normal operation (a new entry is only evaluated with no open position on the ledger); it binds only when open risk is already on the ledger, as in the pinned example.
+
+**Margin is not modelled.** The rule checks contractual max loss only, never SPAN + exposure margin. On ₹2,00,000 roughly 3 lots of a hedged NIFTY condor fit typical margin, which is consistent with the 3-lot result above, but nothing in the rule enforces it.
+
+**Paper.** `[experiment].paper_rule_version = 3` and `[experiment].starting_equity_inr = 200000` (both not hashed). New paper ledgers of version 3 start at ₹2,00,000 with `equity_source = "rules toml [experiment].starting_equity_inr"`; ledgers of versions 1 and 2 keep their own starting equity, and their open positions keep their own version's exits. Experiments without `--equity` now default to the same ₹2,00,000 (recorded with the same source); `config.toml [risk].capital` is still never used silently.
+
 ## 1. Rule versions
 
 | rule_id (version 1) | kind | profile |
@@ -82,8 +94,8 @@ TOML paths are relative to `[templates.IC_V1_T1]`.
 | Open positions per variant | max 1, else `REJECTED_ALREADY_OPEN` | `concurrency.max_open_per_variant`, `concurrency.already_open_status` |
 | Averaging / pyramiding / rolling / adjusting | all false | `concurrency.allow_*` |
 | Risk measure | contractual max loss | `sizing.risk_measure` |
-| Per-trade limit | 0.5% of equity at entry | `sizing.max_loss_per_trade_frac_equity = 0.005`, `sizing.equity_reference` |
-| Aggregate open risk | 2.0% of equity, scoped across all V1 variants in the same mode and experiment (I2) | `sizing.max_aggregate_open_risk_frac_equity = 0.02`, `sizing.aggregate_scope` |
+| Per-trade limit | 0.5% of equity at entry (version 3: 25 %, §0a) | `sizing.max_loss_per_trade_frac_equity = 0.005`, `sizing.equity_reference` |
+| Aggregate open risk | 2.0% of equity (version 3: 25 %, §0a), scoped across all V1 variants in the same mode and experiment (I2) | `sizing.max_aggregate_open_risk_frac_equity = 0.02`, `sizing.aggregate_scope` |
 | Lots | floor to whole lots, minimum 1; one lot over budget → `REJECTED_RISK_BUDGET` | `sizing.lot_rounding`, `sizing.min_lots`, `sizing.over_budget_status` |
 
 Max loss per lot is `(wider wing − gross credit) × lot_size × multiplier` (`evaluate.condor_max_loss_per_lot`).
@@ -424,7 +436,7 @@ python -m scripts.run_experiment --db PATH --tier daily|live --from YYYY-MM-DD -
   - It logs one line per variant.
   - A rerun on the same day is a no-op, because the variant already has today's row and the UNIQUE key refuses a second one.
 - **`v1paper_mark_HHMM`** runs at every 15-minute grid time (09:30–15:15). It applies the S3 exits to open paper positions from the snapshots of their expiry captured since the last mark. It waits for the tick's snapshots **at most once per tick** (Review-B): one shared deadline of `WAIT_FOR_CAPTURE_S` from the start of the tick for all open positions, not `WAIT_FOR_CAPTURE_S` per position.
-- **New paper ledgers** take their starting equity from `[experiment].starting_equity_inr`, or else from `config.toml [risk].capital`. The source is recorded on `shadow_ledger.equity_source`. At ₹5,00,000, 0.5 % (₹2,500) cannot carry one lot of a 1 %-of-spot-wing condor (about ₹12,000 max loss per lot), so an approval would be `REJECTED_RISK_BUDGET` at entry. This is a test; the user decides the paper equity.
+- **New paper ledgers** take their starting equity from `[experiment].starting_equity_inr`, or else from `config.toml [risk].capital`. The source is recorded on `shadow_ledger.equity_source`. At ₹5,00,000, 0.5 % (₹2,500) cannot carry one lot of a 1 %-of-spot-wing condor (about ₹12,000 max loss per lot), so an approval would be `REJECTED_RISK_BUDGET` at entry. This is a test; the user decides the paper equity. **2026-11-12:** the user chose ₹2,00,000 (`[experiment].starting_equity_inr = 200000`) and version 3's 25 % sizing (§0a); the ₹5,00,000 config-capital fallback is still exercised by that test with a toml that has no `starting_equity_inr`.
 
 ### 9.5 First runs (dev DB copy, daily tier, all 12 rule versions, equity ₹5,00,000 passed with `--equity`)
 

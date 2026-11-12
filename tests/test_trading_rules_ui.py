@@ -309,18 +309,23 @@ class TestPaperLatest:
 
     def test_latest_paper_decision_per_variant(self, tmp_path):
         from tests.test_s5_experiment import IST, TestPaperJob, _engine
-        from backend.rules.paper import run_paper_evaluation
+        from backend.rules.paper import paper_rule_version, paper_rules, run_paper_evaluation
         eng = _engine(tmp_path, "paper_s6.db")
         job = TestPaperJob()
-        # the paper rule version is 2 (15:00) since 2026-11-12
-        job._live_day(eng, dt.date(2026, 11, 2), at=dt.time(15, 0))
+        # the configured paper rule version (15:00 decision since version 2, 2026-11-12)
+        pv = paper_rule_version()
+        assert pv == 3                       # the shipped value; pinned with its equity in test_rules_v3
+        hh, mm, _ = (int(x) for x in paper_rules()[0].template.entry.decision_time.split(":"))
+        at = dt.time(hh, mm)
+        assert at == dt.time(15, 0)
+        job._live_day(eng, dt.date(2026, 11, 2), at=at)
         run_paper_evaluation(eng, now=IST.localize(dt.datetime(2026, 11, 2, 15, 3)), wait_s=0)
-        job._live_day(eng, dt.date(2026, 11, 3), sid0=500, at=dt.time(15, 0))
+        job._live_day(eng, dt.date(2026, 11, 3), sid0=500, at=at)
         run_paper_evaluation(eng, now=IST.localize(dt.datetime(2026, 11, 3, 15, 3)), wait_s=0)
         out = R.paper_latest(eng)
-        assert out["paper_rule_version"] == 2 and out["decision_time"] == "15:00:00"
+        assert out["paper_rule_version"] == pv and out["decision_time"] == "15:00:00"
         assert out["decision_rule"].startswith("15:00 IST")
-        assert {v["version"] for v in out["variants"]} == {2} and all(v["paper_active"] for v in out["variants"])
+        assert {v["version"] for v in out["variants"]} == {pv} and all(v["paper_active"] for v in out["variants"])
         assert out["latest_session"] == "2026-11-03"
         assert len(out["variants"]) == 12 and {v["session_date"] for v in out["variants"]} == {"2026-11-03"}
         stored = {r["rule_id"]: r for r in _q(eng, "SELECT rule_id, status, first_failed_gate, decision_ts_ist "

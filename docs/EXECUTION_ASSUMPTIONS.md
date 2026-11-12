@@ -4,6 +4,8 @@
 
 > **2026-11-12 — rule version 2: decision at 15:00:00 IST.** On the user's operational instruction (the laptop is usually not open at 10:00; *not* a performance change) version 2 of every rule decides at 15:00:00 instead of 10:00:00 (template `IC_V1_T2`, assumption A14). Paper trading now runs version 2 only. Everything below holds for both versions with "the decision instant" read as 10:00:00 (version 1) or 15:00:00 (version 2): the fill is still the decision snapshot's bid/ask, I6 still requires quotes stamped at/after the decision and within 60 s, the time exit is still 15:00 on the last session before expiry. Capture side (not a rule): at the decision time the paper job holds the feed lock for the whole decision-capture window (90 s), then runs the decision-time full pass, then evaluates — no other capture job competes in that second (2026-11-12 lock fix). Consequence: the expiries outside the DTE window and open-position expiries (e.g. a position's time-exit expiry on E−1) get their 15:00 fetch only after the capture returns — typically 15:00:25–15:00:45, at most 15:01:30 plus the pass time — so the "≤ 15-min sampling" of the mark grid is per cron tick, with up to the capture window of extra delay at the decision minute. The 15:00 paper mark waits for that snapshot (up to 600 s); none is lost. A decision-time run that fires more than 60 s early (the misfire catch-up of a missed decision run, firing on wake the next morning) skips the capture without taking the feed lock; a paper mark job whose grid time is still in the future on wake marks what is stored, without waiting. If the laptop opens after the window (e.g. 15:20), the late run skips the capture and the evaluation is rejected (no chain in the 15-min window → `REJECTED_DTE` "listed DTEs: none"; a chain more than 60 s after 15:00 → `REJECTED_DATA_QUALITY`), never filled at a later quote.
 
+> **2026-11-12 — rule version 3: sizing 25 % per trade, 25 % aggregate, ₹2,00,000 paper equity.** On the user's instruction (surplus capital they accept losing; experienced trader) version 3 (template `IC_V1_T3` = version 2's 15:00 template with only the two sizing fractions changed, assumption A15) caps contractual max loss at 25 % of equity per trade and 25 % in total open risk on the variant's own ledger. A risk preference, not a performance change. Paper runs version 3 on new ledgers starting at ₹2,00,000 (`[experiment].starting_equity_inr`, recorded as the equity source). Fills, costs, exits and I6 are exactly as for version 2. **Margin is not modelled** — about 3 lots of a hedged NIFTY condor fit ₹2,00,000 of typical SPAN + exposure margin, and the rule happens to size ~3 lots of a ₹15–16k-max-loss condor, but no margin check exists.
+
 ## 1. Entry fills
 
 | | Live tier / paper (`TIER_B_SNAPSHOT`) | Daily tier (`TIER_B_DAILY`, **DERIVED-EOD**) |
@@ -56,12 +58,13 @@
 `evaluate.size_by_risk_budget`, applied by `Ledger.open` against the variant's own ledger.
 
 - **Risk measure:** contractual max loss = (wider wing − gross credit) × lot size × multiplier, per lot.
-- **Budget:** min(0.5 % × equity at entry, 2 % × equity − open risk). The lot count is the floor of budget ÷ max loss per lot. Fewer than 1 lot gives `REJECTED_RISK_BUDGET`.
+- **Budget:** min(0.5 % × equity at entry, 2 % × equity − open risk) for versions 1–2; **version 3 (2026-11-12): min(25 % × equity, 25 % × equity − open risk)** — on ₹2,00,000 that is ₹50,000, e.g. 3 lots at ₹15,691 max loss per lot, 11 lots at ₹4,400. The lot count is the floor of budget ÷ max loss per lot. Fewer than 1 lot gives `REJECTED_RISK_BUDGET`.
 - **Scope (decision I2):** each variant is an independent portfolio (`per_variant_ledger`).
 - **Starting equity:** always explicit and recorded with its source.
   - E1 ran every experiment twice: at research equity ₹30,00,000 (`equity_source = "research equity — config capital ₹5,00,000 cannot size one V1 lot at 0.5% risk; user decision pending"`) and at ₹5,00,000 (the config capital).
   - At ₹5,00,000 the per-trade budget is ₹2,500. The paper-job test (`tests/test_s5_experiment.py::TestPaperJob::test_paper_ledger_at_config_capital_refuses_one_lot`) shows that this refuses one lot with `REJECTED_RISK_BUDGET` when an approval is forced.
   - In E1, gate 8 was never reached, so the two equities gave identical results.
+  - **2026-11-12:** the rules toml now sets `[experiment].starting_equity_inr = 200000` (the user's ₹2,00,000). It is the default for new paper ledgers and for experiments run without `--equity`, always recorded as `rules toml [experiment].starting_equity_inr`. The config-capital refusal test above now sets up its own toml without that key.
 
 ## 6. Lot size and strike step
 

@@ -272,6 +272,17 @@ template_id = "IC_V1_T2"
 [templates.IC_V1_T2.entry]
 decision_time = "15:00:00"
 
+# Version 3 (2026-11-12): IC_V1_T2 (15:00 decision) with the user's own risk
+# sizing — ₹50,000 max loss per trade on ₹2,00,000 equity (25 %), and the same
+# 25 % cap on the variant ledger's total open contractual risk.  See A15.
+[templates.IC_V1_T3]
+extends     = "IC_V1_T2"
+template_id = "IC_V1_T3"
+
+[templates.IC_V1_T3.sizing]
+max_loss_per_trade_frac_equity      = 0.25
+max_aggregate_open_risk_frac_equity = 0.25
+
 # ── entry profiles ──────────────────────────────────────────────────────────
 # Primary profiles enable every entry gate.  Ablation profiles copy a primary's
 # thresholds exactly and only switch gates off.
@@ -373,6 +384,46 @@ title    = "Decision time 15:00:00 IST (version 2)"
 decision = "Version 2 decides at 15:00:00 IST (template IC_V1_T2: entry.decision_time = 15:00:00); everything else is version 1 unchanged. Source: the user's instruction of 2026-11-12 ('move it from 10 to 3pm'), for an operational reason (the laptop that runs the paper job is usually not open at 10:00 IST). It is NOT a performance-driven change: no backtest or paper result was consulted. For version 2 this supersedes every '10:00' / '10:00:00' in the shared assumption texts (I6 reads: quotes stamped at or after the 15:00:00 IST decision instant, within 60 s). The time exit (15:00:00 on the last trading session before expiry) is unchanged; with the 11-17 calendar-day DTE window an entry is never on that session."
 status   = "ACCEPTED_DEFAULT"
 
+# ── version 3 (2026-11-12): same rule_ids and profiles, template IC_V1_T3 ──
+# Versions 1 and 2 are untouched.
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_RELAXED"
+version     = 3
+template    = "IC_V1_T3"
+profile     = "RELAXED_P1"
+description = "IRON_CONDOR_V1, RELAXED entry profile, decision at 15:00:00 IST, 25 % of equity max loss per trade"
+created_at  = "2026-11-12"
+
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_BALANCED"
+version     = 3
+template    = "IC_V1_T3"
+profile     = "BALANCED_P1"
+description = "IRON_CONDOR_V1, BALANCED entry profile, decision at 15:00:00 IST, 25 % of equity max loss per trade"
+created_at  = "2026-11-12"
+
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_STRICT"
+version     = 3
+template    = "IC_V1_T3"
+profile     = "STRICT_P1"
+description = "IRON_CONDOR_V1, STRICT entry profile, decision at 15:00:00 IST, 25 % of equity max loss per trade"
+created_at  = "2026-11-12"
+
+[[version_assumptions]]
+version  = 3
+id       = "A14"
+title    = "Decision time 15:00:00 IST (versions 2 and 3)"
+decision = "Version 3 keeps version 2's decision time: 15:00:00 IST (template IC_V1_T3 extends IC_V1_T2). Source: the user's instruction of 2026-11-12 ('move it from 10 to 3pm'), operational (the laptop is usually not open at 10:00 IST), not performance-driven. For version 3 this supersedes every '10:00' / '10:00:00' in the shared assumption texts (I6 reads: quotes stamped at or after the 15:00:00 IST decision instant, within 60 s)."
+status   = "ACCEPTED_DEFAULT"
+
+[[version_assumptions]]
+version  = 3
+id       = "A15"
+title    = "Risk sizing: 25 % of equity per trade and 25 % aggregate (version 3)"
+decision = "Version 3 sizes each condor to at most 25 % of equity at entry in contractual max loss (₹50,000 on the user's ₹2,00,000 paper equity), whole lots floored, min 1 lot, and caps the variant ledger's total open contractual risk at the same 25 % (I2 per-variant-ledger scope unchanged). Replaces the spec defaults of 0.5 % per trade / 2 % aggregate, which could not size a single NIFTY lot (₹4.4k–19.8k max loss per lot) on any realistic equity. Source: the user's instruction of 2026-11-12 (experienced trader; the capital is surplus they accept losing; choice made from the offered options, 25 % per trade and aggregate = per trade). Risk preference, not performance-driven: no backtest or paper result was consulted. Margin is NOT modelled: on ₹2,00,000 about 3 lots of a hedged condor fit typical NSE SPAN+exposure margin, which this rule does not check."
+status   = "ACCEPTED_DEFAULT"
+
 [[ablations]]
 suffix         = "NOEV"
 disabled_gates = ["expected_value"]
@@ -465,19 +516,21 @@ result_note = "DERIVED-EOD research family: not execution-grade (EOD traded clos
 [[research_families]]
 suffix      = "DAILYRESEARCH"
 regime      = "DAILY_RESEARCH_V1_1500"
-versions    = [2]
+versions    = [2, 3]
 created_at  = "2026-11-12"
 description = "DAILYRESEARCH research family (daily tier only, DERIVED-EOD, not execution-grade): R1 traded-leg data quality with traded closes and a per-leg spread haircut against us, R2 adx15/stress/touch/EV gates off, R3 year-complete event coverage for UNION_BUDGET and IN_ELECTION_RESULT; thresholds and template as the primary"
 
 # ── paper / experiment settings (NOT part of any rule hash) ──────────────────
 # paper_rule_version: the ONE rule version the daily paper job evaluates (its
-# template's decision_time is when the job is scheduled).  2026-11-12: version 2
-# (15:00:00), the user's instruction.  Version 1's paper ledgers and
-# evaluations stay in the database untouched; open paper positions of any
-# version keep being marked with their own version's exits.
-# starting_equity_inr is still unset (no value was chosen).
+# template's decision_time is when the job is scheduled).  2026-11-12: version 3
+# (15:00:00 decision, 25 % sizing), the user's instructions.  Earlier versions'
+# paper ledgers and evaluations stay in the database untouched; open paper
+# positions of any version keep being marked with their own version's exits.
 [experiment]
-paper_rule_version = 2
+paper_rule_version = 3
+# The user's paper equity (2026-11-12): ₹2,00,000 surplus capital.  Used for a
+# NEW paper ledger and as the experiment default (--equity overrides).
+starting_equity_inr = 200000
 
 # ── S4: gate-input models (NOT part of any rule version's hash) ──────────────
 # These configure the models that PRODUCE gate inputs.  They are versioned by

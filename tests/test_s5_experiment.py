@@ -112,6 +112,34 @@ class ForceApprove:
         return res
 
 
+# The latest registered rule version (what an unversioned rule name and the
+# experiment default resolve to) — derived, so adding a version moves it.
+LATEST = max(r.version for r in registry.RULE_VERSIONS)
+
+
+def set_experiment_cfg(monkeypatch, **experiment):
+    """Monkeypatch the rules toml's [experiment] block (paper_rule_version /
+    starting_equity_inr) for one test; a value of None removes the key.  The
+    forecaster / feature blocks stay the real ones."""
+    real = registry.load_model_config
+
+    def _cfg(*a, **k):
+        cfg = real(*a, **k)
+        exp = dict(cfg.get("experiment", {}))
+        for key, v in experiment.items():
+            if v is None:
+                exp.pop(key, None)
+            else:
+                exp[key] = v
+        return {**cfg, "experiment": exp}
+    monkeypatch.setattr(registry, "load_model_config", _cfg)
+
+
+def paper_decision_time() -> dt.time:
+    from backend.rules.paper import decision_hm
+    return dt.time(*decision_hm())
+
+
 RULES = ["IRON_CONDOR_V1_BALANCED", "IRON_CONDOR_V1_STRICT", "IRON_CONDOR_V1_BALANCED_NOFORECAST_NOADX15"]
 
 
@@ -178,13 +206,15 @@ class TestRunnerCoverage:
 
     def test_default_rules_are_all_primaries_and_ablations(self):
         # 2026-11-12: the default is the LATEST version only (one template per
-        # run); version 1 stays runnable by name ('RULE_ID@1')
-        assert len(X.default_rules()) == 12 and len(registry.RULE_VERSIONS) == 24
-        assert {r.version for r in X.default_rules()} == {2}
+        # run); earlier versions stay runnable by name ('RULE_ID@1')
+        versions = sorted({r.version for r in registry.RULE_VERSIONS})
+        assert versions == list(range(1, LATEST + 1))                 # 12 variants in every version
+        assert len(X.default_rules()) == 12 and len(registry.RULE_VERSIONS) == 12 * len(versions)
+        assert {r.version for r in X.default_rules()} == {LATEST}
         assert len({r.template_hash for r in X.default_rules()}) == 1
         assert {r.kind for r in X.default_rules()} == {"primary", "ablation"}
         assert X.resolve_rules(["IRON_CONDOR_V1_BALANCED@1"])[0].version == 1
-        assert X.resolve_rules(["IRON_CONDOR_V1_BALANCED"])[0].version == 2
+        assert X.resolve_rules(["IRON_CONDOR_V1_BALANCED"])[0].version == LATEST
         assert [r.version for r in X.resolve_rules(None)] == [r.version for r in X.default_rules()]
 
     def test_mixed_versions_are_refused_with_a_clear_error(self, daily_eng):
@@ -294,8 +324,8 @@ class TestExecutionAndLedgers:
                               "'IRON_CONDOR_V1_BALANCED' AND status = 'REJECTED_ALREADY_OPEN'", e=eid)[0][0]
         assert other == 0
         pf = R.performance(daily_eng, eid, bootstrap_B=200)
-        # RULES name no version → the latest (version 2 since 2026-11-12)
-        strict = next(v for v in pf["variants"] if v["variant"] == "IRON_CONDOR_V1_STRICT@v2")
+        # RULES name no version → the latest registered version
+        strict = next(v for v in pf["variants"] if v["variant"] == f"IRON_CONDOR_V1_STRICT@v{LATEST}")
         assert strict["ending_equity_inr"] == EQUITY and strict["completed_trades"] == 0
 
     def test_two_runs_never_overwrite(self, daily_eng):
@@ -314,10 +344,17 @@ class TestExecutionAndLedgers:
             with daily_eng.begin() as c:
                 c.execute(text("DELETE FROM experiment_run WHERE experiment_id = :e"), {"e": e1})
 
-    def test_equity_is_never_taken_silently_from_config(self, daily_eng):
+    def test_equity_is_never_taken_silently_from_config(self, daily_eng, monkeypatch):
+        # a rules toml WITHOUT [experiment].starting_equity_inr: no fallback to
+        # config.toml [risk].capital — the run is refused before any row
+        set_experiment_cfg(monkeypatch, starting_equity_inr=None)
         with pytest.raises(X.ExperimentError, match="never used silently"):
             X.run_experiment(daily_eng, tier="daily", date_from=FROM, date_to=TO, rules=RULES)
         assert _q(daily_eng, "SELECT COUNT(*) FROM experiment_run")[0][0] == 0
+        # with the key set, the value is used AND named as its source (never silent)
+        set_experiment_cfg(monkeypatch, starting_equity_inr=123_456)
+        assert X.resolve_equity(None) == (123_456.0, "rules toml [experiment].starting_equity_inr")
+        assert X.resolve_equity(7.0, "cli") == (7.0, "cli")
 
     def test_execution_refused_when_a_leg_has_no_traded_close(self, daily_eng):
         """No substitution: if the next session lacks a traded close, no entry."""
@@ -571,11 +608,13 @@ class TestPaperJob:
     def test_paper_evaluation_is_idempotent(self, tmp_path):
         from backend.rules.paper import run_paper_evaluation
         eng = _engine(tmp_path, "paper.db")
+        from backend.rules.paper import paper_rule_version
+        pv, at = paper_rule_version(), paper_decision_time()   # the configured paper version
         day = dt.date(2026, 11, 11)
-        self._live_day(eng, day, at=dt.time(15, 0))            # the paper version (2) decides at 15:00
-        now = IST.localize(dt.datetime(2026, 11, 11, 15, 2))
+        self._live_day(eng, day, at=at)
+        now = IST.localize(dt.datetime.combine(day, at)) + dt.timedelta(minutes=2)
         out = run_paper_evaluation(eng, now=now, wait_s=0)
-        assert len(out["variants"]) == 12 and out["rule_version"] == 2
+        assert len(out["variants"]) == 12 and out["rule_version"] == pv
         rows = _q(eng, "SELECT COUNT(*), COUNT(DISTINCT rule_id) FROM rule_evaluation WHERE mode = 'paper' AND "
                        "experiment_id IS NULL AND session_date = '2026-11-11'")[0]
         assert rows == (12, 12)
@@ -584,8 +623,8 @@ class TestPaperJob:
         assert all(v.startswith("no-op") for v in again["variants"].values())
         assert _q(eng, "SELECT COUNT(*) FROM rule_evaluation WHERE mode = 'paper'")[0][0] == 12
         # and the UNIQUE key itself refuses a second row for the day
-        assert _q(eng, "SELECT DISTINCT version FROM rule_evaluation WHERE mode = 'paper'") == [(2,)]
-        rv = registry.get_rule("IRON_CONDOR_V1_BALANCED", 2)
+        assert _q(eng, "SELECT DISTINCT version FROM rule_evaluation WHERE mode = 'paper'") == [(pv,)]
+        rv = registry.get_rule("IRON_CONDOR_V1_BALANCED", pv)
         from backend.rules.store import record_evaluation
         res = evaluate_session(rv, X._missing_inputs(day, X._decision_ts(rv, day), "TIER_B_SNAPSHOT", "x"))
         with Session(eng) as db, pytest.raises(IntegrityError):
@@ -603,10 +642,14 @@ class TestPaperJob:
                                     wait_s=0)["skipped"] == "before the decision time"
         assert _q(eng, "SELECT COUNT(*) FROM rule_evaluation")[0][0] == 0
 
-    def test_paper_ledger_at_config_capital_refuses_one_lot(self, tmp_path):
-        """config.toml [risk].capital (₹5,00,000) is the recorded paper default;
-        0.5 % of it cannot carry one lot of a 1 %-of-spot-wing condor."""
+    def test_paper_ledger_at_config_capital_refuses_one_lot(self, tmp_path, monkeypatch):
+        """With NO [experiment].starting_equity_inr in the rules toml,
+        config.toml [risk].capital (₹5,00,000) is the recorded paper default;
+        version 1's 0.5 % of it cannot carry one lot of a 1 %-of-spot-wing
+        condor.  (The shipped toml sets ₹2,00,000 since 2026-11-12; this test
+        sets up its own no-key toml to keep covering the fallback.)"""
         from backend.rules.paper import run_paper_evaluation
+        set_experiment_cfg(monkeypatch, starting_equity_inr=None)
         eng = _engine(tmp_path, "paper4.db")
         self._live_day(eng, dt.date(2026, 11, 2))
         out = run_paper_evaluation(eng, now=IST.localize(dt.datetime(2026, 11, 2, 10, 3)), wait_s=0,
@@ -714,9 +757,10 @@ class TestAPI:
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
         assert c.get("/api/experiments/nope").status_code == 404
 
-    def test_post_validates_and_locks(self, client):
+    def test_post_validates_and_locks(self, client, monkeypatch):
         import time
         c, eng, E = client
+        set_experiment_cfg(monkeypatch, starting_equity_inr=None)     # no toml equity → body.equity required
         assert c.post("/api/experiments", json={"tier": "daily", "from": "2026-10-26", "to": "2026-10-30"}
                       ).status_code == 400                                   # no equity
         assert E.RUN_LOCK.acquire(blocking=False)

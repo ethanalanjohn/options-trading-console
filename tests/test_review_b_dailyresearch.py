@@ -261,9 +261,11 @@ class TestPrimariesUnaffected:
         got = {r.rule_id: r.content_hash for r in registry.RULE_VERSIONS if r.version == 1}
         assert {k: got[k] for k in PINNED_HASHES} == PINNED_HASHES
         assert len(got) == 12 and not set(R_IDS) & {r.rule_id for r in registry.RULE_VERSIONS}
-        assert len(registry.RULE_VERSIONS) == 24                          # versions 1 and 2
-        assert [r.rule_id for r in registry.research_rules(1)] == list(R_IDS)
-        assert [r.rule_id for r in registry.research_rules(2)] == list(R_IDS)
+        versions = sorted({r.version for r in registry.RULE_VERSIONS})
+        assert versions[:3] == [1, 2, 3]
+        assert len(registry.RULE_VERSIONS) == 12 * len(versions)          # 12 variants per version
+        for v in versions:                                                # the family exists for each
+            assert [r.rule_id for r in registry.research_rules(v)] == list(R_IDS)
         for rid in PINNED_HASHES:
             rv = _rule(rid)
             assert rv.research is None and "research" not in rv.payload()

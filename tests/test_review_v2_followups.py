@@ -260,10 +260,12 @@ class TestVersionVisibility:
         from backend.rules import reports as R
         from tests.test_s5_experiment import _run
         eng, eid1 = forced_v1
-        eid2 = _run(eng, rules=["IRON_CONDOR_V1_BALANCED"])          # latest = version 2
+        from tests.test_s5_experiment import LATEST
+        eid2 = _run(eng, rules=["IRON_CONDOR_V1_BALANCED"])          # no version → the latest
         rows = {r["experiment_id"]: r for r in R.list_experiments(eng)}
+        assert LATEST >= 2
         assert rows[eid1]["versions"] == [1] and rows[eid1]["decision_time"] == "10:00"
-        assert rows[eid2]["versions"] == [2] and rows[eid2]["decision_time"] == "15:00"
+        assert rows[eid2]["versions"] == [LATEST] and rows[eid2]["decision_time"] == "15:00"
         assert rows[eid1]["n_rule_versions"] == rows[eid2]["n_rule_versions"] == 1
         assert "config_json" not in rows[eid1] and "rule_versions_json" not in rows[eid1]
 

@@ -16,11 +16,13 @@ Pins:
      (duplicate id, orphan version, required version), [experiment] not hashed;
   5. registration into a DB that already holds version 1 is additive (INSERT
      only; superseded_by links v1 → v2 through the one writable column);
-  6. paper: only the paper rule version (2) is evaluated, at 15:00, into fresh
-     ledgers; a version-1 open paper position keeps being marked with its own
-     version; a late run (laptop opens at 15:20) is rejected honestly;
-  7. API: /rules/compare defaults to the latest version and reports the
-     template diff; ?version=1 still works.
+  6. paper: with paper_rule_version = 2 (pinned in the tests that need it:
+     the shipped paper version is 3 since 2026-11-12, see test_rules_v3.py)
+     only version 2 is evaluated, at 15:00, into fresh ledgers; a version-1
+     open paper position keeps being marked with its own version; a late run
+     (laptop opens at 15:20) is rejected honestly;
+  7. API: /rules/compare defaults to the latest version; ?version=2 reports
+     the decision-time template diff vs version 1; ?version=1 still works.
 """
 from __future__ import annotations
 
@@ -42,7 +44,7 @@ from backend.rules.registry import load_definitions
 from backend.rules.schema import RuleDefinitionError, to_plain
 from backend.rules.store import register_all, register_research
 from tests.test_rules_v1 import PINNED_HASHES, PINNED_TEMPLATE_HASH, PRIMARY_IDS
-from tests.test_s5_experiment import EQUITY, IST, ForceApprove, TestPaperJob, _engine, _q
+from tests.test_s5_experiment import EQUITY, IST, LATEST, ForceApprove, TestPaperJob, _engine, _q, set_experiment_cfg
 
 PINNED_V2_TEMPLATE_HASH = "85e3b20078e06945ae9019dcf271e21ae61c1ed50d5931924e4d350387b10ca4"
 PINNED_V2_HASHES = {
@@ -120,7 +122,10 @@ class TestHashes:
 
     def test_experiment_block_is_not_hashed(self):
         raw = _raw()
-        assert raw["experiment"]["paper_rule_version"] == 2
+        # the shipped paper version is a registered version (3 since 2026-11-12, pinned in test_rules_v3)
+        assert raw["experiment"]["paper_rule_version"] in {r.version for r in registry.RULE_VERSIONS}
+        from backend.rules.paper import paper_rule_version
+        assert raw["experiment"]["paper_rule_version"] == paper_rule_version()   # == 3: test_rules_v3
         alt = copy.deepcopy(raw)
         alt["experiment"]["paper_rule_version"] = 1
         alt["experiment"]["starting_equity_inr"] = 123.0
@@ -267,13 +272,14 @@ class TestRegistration:
 
     def test_v2_into_a_db_holding_v1_is_additive(self, S):
         v1 = [r for r in registry.RULE_VERSIONS if r.version == 1]
+        v1_v2 = [r for r in registry.RULE_VERSIONS if r.version <= 2]   # the registry as of version 2
         with S() as s:
             assert register_all(s, v1)["inserted"] == 12
             s.commit()
             before = {(r.rule_id, r.version): (r.content_hash, r.canonical_json, r.registered_at)
                       for r in s.query(RuleVersionRow)}
         with S() as s:
-            res = register_all(s)                                  # what the app does at startup
+            res = register_all(s, v1_v2)                           # startup registration when v2 shipped
             s.commit()
             assert res == {"definitions": 24, "inserted": 12, "superseded_linked": 12}
             rows = {(r.rule_id, r.version): r for r in s.query(RuleVersionRow)}
@@ -285,7 +291,7 @@ class TestRegistration:
                 assert rows[(rid, 2)].content_hash == h and rows[(rid, 2)].superseded_by is None
                 assert rows[(rid, 2)].created_at == "2026-11-12"
         with S() as s:
-            assert register_all(s) == {"definitions": 24, "inserted": 0, "superseded_linked": 0}
+            assert register_all(s, v1_v2) == {"definitions": 24, "inserted": 0, "superseded_linked": 0}
             with pytest.raises((IntegrityError, OperationalError)):
                 s.execute(text("UPDATE rule_version SET canonical_json = '{}' WHERE version = 1"))
 
@@ -294,7 +300,7 @@ class TestRegistration:
             register_all(s)
             assert register_research(s, registry.research_rules(1))["inserted"] == 3
             s.commit()
-            res = register_research(s)
+            res = register_research(s, registry.research_rules(1) + registry.research_rules(2))
             s.commit()
             assert res["inserted"] == 3 and res["superseded_linked"] == 3
             rows = {(r.rule_id, r.version): r for r in s.query(RuleVersionRow)
@@ -309,8 +315,9 @@ class TestRegistration:
 
 class TestPaperOnVersion2:
 
-    def test_paper_rules_are_version_2_only(self):
+    def test_paper_rules_are_version_2_only(self, monkeypatch):
         from backend.rules import paper as P
+        set_experiment_cfg(monkeypatch, paper_rule_version=2)
         assert P.paper_rule_version() == 2
         rvs = P.paper_rules()
         assert len(rvs) == 12 and {r.version for r in rvs} == {2}
@@ -328,12 +335,12 @@ class TestPaperOnVersion2:
     def test_bad_paper_rule_version_falls_back_to_latest(self, monkeypatch, caplog, bad, why):
         from backend.rules import paper as P
         monkeypatch.setattr(registry, "load_model_config", lambda *a, **k: {"experiment": {"paper_rule_version": bad}})
-        assert P.paper_rule_version() == 2 and why in caplog.text
+        assert P.paper_rule_version() == LATEST and why in caplog.text
 
     def test_unset_paper_rule_version_is_the_latest(self, monkeypatch):
         from backend.rules import paper as P
         monkeypatch.setattr(registry, "load_model_config", lambda *a, **k: {"experiment": {}})
-        assert P.paper_rule_version() == 2
+        assert P.paper_rule_version() == LATEST
 
     def test_explicit_version_1_still_selectable(self, monkeypatch):
         from backend.rules import paper as P
@@ -355,6 +362,7 @@ class TestPaperOnVersion2:
         leaves the version-1 ledgers and evaluations untouched."""
         from backend.rules import paper as P
         monkeypatch.setattr(P, "paper_equity", lambda: (EQUITY, "test fixture"))
+        set_experiment_cfg(monkeypatch, paper_rule_version=2)        # version 2 on paper
         eng = _engine(tmp_path, "both.db")
         day = dt.date(2026, 11, 2)
         job = TestPaperJob()
@@ -455,7 +463,10 @@ class TestAPI:
         eng = create_engine("sqlite://")
         app.dependency_overrides[get_db] = lambda: iter([sessionmaker(bind=eng)()])
         c = TestClient(app)
-        body = c.get("/api/rules/compare").json()
+        latest = c.get("/api/rules/compare").json()                   # default: the latest version
+        assert latest["version"] == LATEST and latest["previous_version"] == LATEST - 1
+        assert latest["template_hash"] == registry.primary_rules(LATEST)[0].template_hash
+        body = c.get("/api/rules/compare", params={"version": 2}).json()
         assert body["version"] == 2 and body["decision_time"] == "15:00:00" and body["template_id"] == "IC_V1_T2"
         assert body["template_hash"] == PINNED_V2_TEMPLATE_HASH and body["previous_version"] == 1
         assert {d["field"] for d in body["template_diff_vs_previous"]} == {"entry.decision_time", "template_id"}
@@ -463,5 +474,7 @@ class TestAPI:
         assert v1["version"] == 1 and v1["template_hash"] == PINNED_TEMPLATE_HASH
         assert v1["template_diff_vs_previous"] is None
         lst = c.get("/api/rules").json()
-        assert lst["paper_rule_version"] == 2 and {a["id"] for a in lst["assumptions"]} >= {"A14", "I6"}
+        from backend.rules.paper import paper_rule_version
+        assert lst["paper_rule_version"] == paper_rule_version()
+        assert {a["id"] for a in lst["assumptions_by_version"]["2"]} >= {"A14", "I6"}
         assert "A14" not in {a["id"] for a in lst["assumptions_by_version"]["1"]}

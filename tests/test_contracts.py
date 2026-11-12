@@ -472,9 +472,21 @@ def client(tmp_path):
         with S() as s:
             yield s
     app.dependency_overrides[get_db] = override
-    with TestClient(app) as c:
+    # NOT `with TestClient(app)`: that runs the production lifespan — it starts
+    # the APScheduler, queues `_startup_refresh` (network OHLC refresh, then
+    # refresh_all_chains) and stops with shutdown(wait=False), so the job kept
+    # running in a pool thread after the test, against whatever feed / clock /
+    # session later tests installed (it caused the order-dependent fetch-count
+    # flake in tests/test_decision_capture.py::TestPolling).  These tests only
+    # need the routes, with get_db overridden.
+    import backend.main as main_mod
+    sched_before = main_mod._scheduler
+    c = TestClient(app)
+    try:
         yield c
-    app.dependency_overrides.pop(get_db, None)
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+    assert main_mod._scheduler is sched_before, "the API client must not start the app's scheduler"
 
 
 class TestApi:
