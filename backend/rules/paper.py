@@ -1,19 +1,25 @@
 """
 rules/paper.py — the daily IRON_CONDOR_V1 PAPER job and its 15-min mark job (step S5).
 
-    run_paper_evaluation(engine)   at the template decision time (10:00 IST),
-                                   trading days only: evaluates every registered
-                                   primary + ablation rule version on today's
-                                   10:00 live snapshot (rules.experiment.LiveProvider,
-                                   the same 10:00 snapshot rule as the live-tier
-                                   experiment) in mode 'paper', one ledger per
-                                   variant (experiment_id NULL).  An APPROVED
+    run_paper_evaluation(engine)   at the PAPER rule version's template decision
+                                   time (rules toml [experiment].paper_rule_version;
+                                   version 2 = 15:00:00 IST since 2026-11-12,
+                                   version 1 was 10:00:00), trading days only:
+                                   evaluates that version's primaries + ablations
+                                   on today's decision-time live snapshot
+                                   (rules.experiment.LiveProvider, the same
+                                   snapshot rule as the live-tier experiment) in
+                                   mode 'paper', one ledger per (rule_id, version)
+                                   (experiment_id NULL).  An APPROVED
                                    variant opens a SHADOW position at that
                                    snapshot's quotes (sell bid / buy ask).
     run_paper_marks(engine)        on the 15-min capture grid: applies the S3
                                    exits to every open paper shadow position from
                                    the snapshots of its expiry captured since its
-                                   last mark.
+                                   last mark.  It marks EVERY open paper position,
+                                   whatever its version (a version-1 position keeps
+                                   its own version's exits: the rule version is
+                                   looked up by the position's content_hash).
 
 Never places an order: nothing here touches a feed, a broker or the legacy
 `position` table.  Logs one line per variant.
@@ -57,15 +63,38 @@ WAIT_FOR_CAPTURE_S = 600          # how long a job waits for its tick's snapshot
 POLL_S = 15
 
 
-def decision_hm() -> tuple[int, int]:
-    """(hour, minute) of the template decision time (10:00 for version 1)."""
-    t = registry.RULE_VERSIONS[0].template.entry.decision_time
-    h, m, _ = (int(x) for x in t.split(":"))
-    return h, m
+def paper_rule_version() -> int:
+    """The rule version the paper job evaluates: the rules toml
+    [experiment].paper_rule_version (not hashed: choosing which registered
+    version runs on paper changes no rule), else the latest version.  A value
+    naming no registered primary falls back to the latest, with an error log."""
+    latest = max(r.version for r in registry.RULE_VERSIONS)
+    v = registry.load_model_config().get("experiment", {}).get("paper_rule_version")
+    if v is None:
+        return latest
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        log.error("[experiment].paper_rule_version %r is not an integer: using version %d", v, latest)
+        return latest
+    if not registry.primary_rules(v):
+        log.error("[experiment].paper_rule_version %d has no primary rule: using version %d", v, latest)
+        return latest
+    return v
 
 
 def paper_rules():
-    return list(registry.RULE_VERSIONS)          # every primary + ablation
+    """The primaries + ablations of the paper rule version (one template)."""
+    v = paper_rule_version()
+    return [r for r in registry.RULE_VERSIONS if r.version == v]
+
+
+def decision_hm() -> tuple[int, int]:
+    """(hour, minute) of the paper rule version's template decision time
+    (15:00 for version 2; version 1 was 10:00)."""
+    t = paper_rules()[0].template.entry.decision_time
+    h, m, _ = (int(x) for x in t.split(":"))
+    return h, m
 
 
 def paper_equity() -> tuple[float, str]:
@@ -143,13 +172,17 @@ def run_paper_evaluation(engine, *, now: Optional[dt.datetime] = None, symbol: s
         return {"date": day.isoformat(), "skipped": "not a trading day"}
     rvs = list(rules or paper_rules())
     T = rvs[0].template
+    if any(r.template_hash != rvs[0].template_hash for r in rvs):
+        log.error("V1 paper evaluation %s: rule versions on different templates — refused", day)
+        return {"date": day.isoformat(), "skipped": "rule versions on different templates"}
     dts = _decision_ts(T, day)
     if now < dts:
         log.info("V1 paper evaluation %s: before the decision time %s — skipped", day, T.entry.decision_time)
         return {"date": day.isoformat(), "skipped": "before the decision time"}
     ensure_experiment_tables(engine)
     db = Session(engine)
-    out = {"date": day.isoformat(), "variants": {}}
+    out = {"date": day.isoformat(), "rule_version": rvs[0].version,
+           "decision_time": T.entry.decision_time, "variants": {}}
     try:
         register_all(db)
         db.commit()
@@ -288,5 +321,6 @@ def run_paper_marks(engine, *, now: Optional[dt.datetime] = None, symbol: str = 
         db.close()
 
 
-__all__ = ["run_paper_evaluation", "run_paper_marks", "decision_hm", "paper_rules", "paper_equity",
+__all__ = ["run_paper_evaluation", "run_paper_marks", "decision_hm", "paper_rules", "paper_rule_version",
+           "paper_equity",
            "PAPER_MODE", "WAIT_FOR_CAPTURE_S"]

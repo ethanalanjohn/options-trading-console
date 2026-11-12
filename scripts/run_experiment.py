@@ -11,7 +11,8 @@ experiment_session, rule_evaluation (mode 'backtest'), shadow_ledger /
 shadow_position / shadow_mark.  Nothing is overwritten and no order is placed.
 Starting equity must come from --equity or the rules toml
 [experiment].starting_equity_inr; config.toml [risk].capital is never used
-silently.  --rules defaults to every registered primary and ablation.
+silently.  --rules defaults to every primary and ablation of the LATEST rule
+version (one template per run); name RULE_ID@1 to run version 1 (10:00).
 """
 from __future__ import annotations
 

@@ -177,8 +177,19 @@ class TestRunnerCoverage:
         assert exp["forecaster_versions"]["iv_premium_primary"].startswith("RV_HAR_V1@v1#")
 
     def test_default_rules_are_all_primaries_and_ablations(self):
-        assert len(X.default_rules()) == len(registry.RULE_VERSIONS) == 12
+        # 2026-11-12: the default is the LATEST version only (one template per
+        # run); version 1 stays runnable by name ('RULE_ID@1')
+        assert len(X.default_rules()) == 12 and len(registry.RULE_VERSIONS) == 24
+        assert {r.version for r in X.default_rules()} == {2}
+        assert len({r.template_hash for r in X.default_rules()}) == 1
         assert {r.kind for r in X.default_rules()} == {"primary", "ablation"}
+        assert X.resolve_rules(["IRON_CONDOR_V1_BALANCED@1"])[0].version == 1
+        assert X.resolve_rules(["IRON_CONDOR_V1_BALANCED"])[0].version == 2
+        assert [r.version for r in X.resolve_rules(None)] == [r.version for r in X.default_rules()]
+
+    def test_mixed_versions_are_refused_with_a_clear_error(self, daily_eng):
+        with pytest.raises(X.ExperimentError, match="run each version separately"):
+            _run(daily_eng, rules=["IRON_CONDOR_V1_BALANCED@1", "IRON_CONDOR_V1_BALANCED@2"])
 
 
 class TestNoLookAhead:
@@ -283,7 +294,8 @@ class TestExecutionAndLedgers:
                               "'IRON_CONDOR_V1_BALANCED' AND status = 'REJECTED_ALREADY_OPEN'", e=eid)[0][0]
         assert other == 0
         pf = R.performance(daily_eng, eid, bootstrap_B=200)
-        strict = next(v for v in pf["variants"] if v["variant"] == "IRON_CONDOR_V1_STRICT@v1")
+        # RULES name no version → the latest (version 2 since 2026-11-12)
+        strict = next(v for v in pf["variants"] if v["variant"] == "IRON_CONDOR_V1_STRICT@v2")
         assert strict["ending_equity_inr"] == EQUITY and strict["completed_trades"] == 0
 
     def test_two_runs_never_overwrite(self, daily_eng):
@@ -525,18 +537,21 @@ class TestPaperJob:
         assert isinstance(j.trigger, CronTrigger) and j.func.__name__ == "v1_paper_eval_job"
         assert j.misfire_grace_time is None and j.coalesce is True and j.max_instances == 1
         nxt = j.trigger.get_next_fire_time(None, IST.localize(dt.datetime(2026, 11, 14, 0, 0)))   # Saturday
-        assert nxt == IST.localize(dt.datetime(2026, 11, 16, 10, 0))
+        # the paper rule version's decision time: version 2, 15:00 (user instruction 2026-11-12)
+        assert nxt == IST.localize(dt.datetime(2026, 11, 16, 15, 0))
         marks = sorted(k for k in jobs if k.startswith("v1paper_mark_"))
         assert marks == sorted(f"v1paper_mark_{t.replace(':', '')}" for t in get_settings().schedule.mark_times())
         assert all(jobs[k].func.__name__ == "v1_paper_mark_job" for k in marks)
 
-    def _live_day(self, eng, day, *, sid0=1, data_ts=True):
-        """One 10:00 snapshot per listed expiry with bid/ask and Black-76 deltas."""
+    def _live_day(self, eng, day, *, sid0=1, data_ts=True, at=dt.time(10, 0)):
+        """One snapshot per listed expiry, stamped 5 s after `at` (the decision
+        time: 10:00 for version 1, 15:00 for version 2), with bid/ask and
+        Black-76 deltas."""
         r, q = pricing.default_rate(), pricing.default_dividend_yield()
         with eng.begin() as c:
             for i, e in enumerate(e for e in EXPIRIES if e > day):
-                ts = IST.localize(dt.datetime.combine(day, dt.time(10, 0, 5)))
-                Tm = pricing.time_to_expiry(dt.datetime.combine(day, dt.time(10, 0)), e)
+                ts = IST.localize(dt.datetime.combine(day, at.replace(second=5)))
+                Tm = pricing.time_to_expiry(dt.datetime.combine(day, at), e)
                 F = pricing.carry_forward(SPOT, Tm, r, q)
                 sid = sid0 + i
                 c.execute(text("INSERT INTO chain_snapshot (id, ts_utc, ts_ist, symbol, expiry, spot, forward, status, "
@@ -557,10 +572,10 @@ class TestPaperJob:
         from backend.rules.paper import run_paper_evaluation
         eng = _engine(tmp_path, "paper.db")
         day = dt.date(2026, 11, 11)
-        self._live_day(eng, day)
-        now = IST.localize(dt.datetime(2026, 11, 11, 10, 2))
+        self._live_day(eng, day, at=dt.time(15, 0))            # the paper version (2) decides at 15:00
+        now = IST.localize(dt.datetime(2026, 11, 11, 15, 2))
         out = run_paper_evaluation(eng, now=now, wait_s=0)
-        assert len(out["variants"]) == 12
+        assert len(out["variants"]) == 12 and out["rule_version"] == 2
         rows = _q(eng, "SELECT COUNT(*), COUNT(DISTINCT rule_id) FROM rule_evaluation WHERE mode = 'paper' AND "
                        "experiment_id IS NULL AND session_date = '2026-11-11'")[0]
         assert rows == (12, 12)
@@ -569,7 +584,8 @@ class TestPaperJob:
         assert all(v.startswith("no-op") for v in again["variants"].values())
         assert _q(eng, "SELECT COUNT(*) FROM rule_evaluation WHERE mode = 'paper'")[0][0] == 12
         # and the UNIQUE key itself refuses a second row for the day
-        rv = registry.get_rule("IRON_CONDOR_V1_BALANCED", 1)
+        assert _q(eng, "SELECT DISTINCT version FROM rule_evaluation WHERE mode = 'paper'") == [(2,)]
+        rv = registry.get_rule("IRON_CONDOR_V1_BALANCED", 2)
         from backend.rules.store import record_evaluation
         res = evaluate_session(rv, X._missing_inputs(day, X._decision_ts(rv, day), "TIER_B_SNAPSHOT", "x"))
         with Session(eng) as db, pytest.raises(IntegrityError):
@@ -581,6 +597,9 @@ class TestPaperJob:
         assert run_paper_evaluation(eng, now=IST.localize(dt.datetime(2026, 11, 14, 10, 5)),
                                     wait_s=0)["skipped"] == "not a trading day"
         assert run_paper_evaluation(eng, now=IST.localize(dt.datetime(2026, 11, 11, 9, 50)),
+                                    wait_s=0)["skipped"] == "before the decision time"
+        # version 2 decides at 15:00: 14:59 is still before the decision
+        assert run_paper_evaluation(eng, now=IST.localize(dt.datetime(2026, 11, 11, 14, 59)),
                                     wait_s=0)["skipped"] == "before the decision time"
         assert _q(eng, "SELECT COUNT(*) FROM rule_evaluation")[0][0] == 0
 
@@ -637,13 +656,17 @@ class TestPaperJob:
 
 class TestLiveTier:
 
-    def test_live_tier_rejects_primaries_without_forecasts(self, tmp_path):
+    @pytest.mark.parametrize("version, at", [(1, dt.time(10, 0)), (2, dt.time(15, 0))])
+    def test_live_tier_rejects_primaries_without_forecasts(self, tmp_path, version, at):
         eng = _engine(tmp_path, "live.db")
         tp = TestPaperJob()
-        tp._live_day(eng, dt.date(2026, 11, 2), sid0=1)
-        tp._live_day(eng, dt.date(2026, 11, 3), sid0=100)
+        tp._live_day(eng, dt.date(2026, 11, 2), sid0=1, at=at)
+        tp._live_day(eng, dt.date(2026, 11, 3), sid0=100, at=at)
         eid = X.run_experiment(eng, tier="live", date_from=dt.date(2026, 11, 2), date_to=dt.date(2026, 11, 3),
-                               rules=["IRON_CONDOR_V1_BALANCED"], equity=EQUITY, equity_source="test")
+                               rules=[f"IRON_CONDOR_V1_BALANCED@{version}"], equity=EQUITY, equity_source="test")
+        cfg = R.experiment(eng, eid)["config"]
+        assert cfg["decision_time"] == at.strftime("%H:%M:%S")
+        assert f"the {at.strftime('%H:%M')} snapshot's quotes" in cfg["execution"]
         ev = _q(eng, "SELECT session_date, status, first_failed_gate FROM rule_evaluation WHERE experiment_id = :e "
                      "ORDER BY session_date", e=eid)
         assert [e[0] for e in ev] == ["2026-11-02", "2026-11-03"]

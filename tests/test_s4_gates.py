@@ -532,11 +532,12 @@ class TestUnbuiltAndAblations:
         Base.metadata.create_all(eng, tables=list(RULE_TABLES))
         ensure_rule_triggers(eng)
         S = sessionmaker(bind=eng)
-        old = [r for r in registry.RULE_VERSIONS if r.rule_id in PINNED_HASHES]
+        v1 = [r for r in registry.RULE_VERSIONS if r.version == 1]      # version 2 (2026-11-12): test_rules_v2
+        old = [r for r in v1 if r.rule_id in PINNED_HASHES]
         with S() as s:
             assert register_all(s, old)["inserted"] == 9
             s.commit()
-            res = register_all(s)
+            res = register_all(s, v1)
             s.commit()
             assert res["inserted"] == 3 and res["superseded_linked"] == 0
             rows = {r.rule_id: r for r in s.query(RuleVersionRow)}

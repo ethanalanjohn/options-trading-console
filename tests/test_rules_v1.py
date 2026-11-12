@@ -254,7 +254,9 @@ class TestHashing:
 
     def test_pinned_hashes(self):
         # the nine S1 versions are frozen; S4 only ADDED the NOFORECAST_NOADX15 rule_ids
-        got = {r.rule_id: r.content_hash for r in registry.RULE_VERSIONS}
+        # (2026-11-12: version 2 exists; these pins are about version 1 only —
+        # version 2 has its own pins in tests/test_rules_v2.py)
+        got = {r.rule_id: r.content_hash for r in registry.RULE_VERSIONS if r.version == 1}
         assert {k: got[k] for k in PINNED_HASHES} == PINNED_HASHES
         assert set(got) - set(PINNED_HASHES) == {f"{p}_NOFORECAST_NOADX15" for p in PRIMARY_IDS}
         assert _rule("IRON_CONDOR_V1_RELAXED").template_hash == PINNED_TEMPLATE_HASH
@@ -308,13 +310,15 @@ class TestStore:
 
     def test_register_all_then_rerun_is_noop(self, db):
         res = register_all(db)
-        assert res["inserted"] == len(registry.RULE_VERSIONS) == 12      # 9 (S1) + 3 NOFORECAST_NOADX15 (S4)
+        # per version: 9 (S1) + 3 NOFORECAST_NOADX15 (S4); versions 1 and 2 (2026-11-12)
+        assert res["inserted"] == len(registry.RULE_VERSIONS) == 24
+        assert len([r for r in registry.RULE_VERSIONS if r.version == 1]) == 12
         db.commit()
         again = register_all(db)
         assert again["inserted"] == 0 and again["superseded_linked"] == 0
         rows = db.query(RuleVersionRow).all()
         assert {r.content_hash for r in rows} == {rv.content_hash for rv in registry.RULE_VERSIONS}
-        row = next(r for r in rows if r.rule_id == "IRON_CONDOR_V1_STRICT")
+        row = next(r for r in rows if r.rule_id == "IRON_CONDOR_V1_STRICT" and r.version == 1)
         assert json.loads(row.canonical_json) == _rule("IRON_CONDOR_V1_STRICT").payload()
 
     def test_changed_definition_same_version_raises(self, db):
@@ -860,7 +864,7 @@ class TestAdditiveCreation:
 
         S = sessionmaker(bind=eng)
         with S() as s:
-            assert register_all(s)["inserted"] == 12
+            assert register_all(s)["inserted"] == 24          # 12 per version, versions 1 and 2
             s.commit()
         with S() as s:
             assert register_all(s)["inserted"] == 0
@@ -918,10 +922,17 @@ class TestRulesAPI:
         assert body["primary"] == list(PRIMARY_IDS) and len(body["ablation"]) == 9
         assert body["source"] == "backend/rules/definitions/iron_condor_v1.toml"
         assert body["registry_table_present"] is True
+        assert body["rule_versions_available"] == [1, 2] and body["latest_version"] == 2
+        assert body["decision_time_by_version"] == {"1": "10:00:00", "2": "15:00:00"}
+        assert len(body["versions"]) == 24
         for v in body["versions"]:
             rv = registry.get_rule(v["rule_id"], v["version"])
             assert v["content_hash"] == rv.content_hash and v["registered"] is True
-            assert v["superseded_by"] is None and "A6" in v["assumption_ids"]
+            assert "A6" in v["assumption_ids"]
+            # version 1 is superseded by version 2 of the same rule_id; version 2 is current
+            nxt = registry.get_rule(v["rule_id"], v["version"] + 1)
+            assert v["superseded_by"] == (nxt.content_hash if nxt else None)
+            assert ("A14" in v["assumption_ids"]) == (v["version"] == 2)
         assert "REJECTED_FEATURE_UNAVAILABLE" in body["extension_statuses"]
         assert {a["id"] for a in body["assumptions"]} >= {"A1", "A13"}
 
@@ -930,13 +941,16 @@ class TestRulesAPI:
         assert body["kind"] == "ablation" and body["ablation_of"] == "IRON_CONDOR_V1_STRICT"
         assert body["profile"]["adx15_max"] == 20.0 and body["disabled_gates"] == ["expected_value"]
         assert body["template"]["dte"]["target_calendar_days"] == 14
-        assert body["versions"] == [1]
+        assert body["versions"] == [1, 2] and body["version"] == 2           # default: latest
         assert json.loads(body["canonical_json"])["rule_id"] == "IRON_CONDOR_V1_STRICT_NOEV"
+        v1 = rules_api.get("/api/rules/IRON_CONDOR_V1_STRICT_NOEV", params={"version": 1}).json()
+        assert v1["version"] == 1 and v1["content_hash"] == PINNED_HASHES["IRON_CONDOR_V1_STRICT_NOEV"]
         assert rules_api.get("/api/rules/NOPE").status_code == 404
         assert rules_api.get("/api/rules/IRON_CONDOR_V1_STRICT", params={"version": 9}).status_code == 404
 
     def test_compare(self, rules_api):
-        body = rules_api.get("/api/rules/compare").json()
+        body = rules_api.get("/api/rules/compare", params={"version": 1}).json()
+        assert body["version"] == 1 and body["previous_version"] is None
         assert body["template_identical"] is True
         assert body["template_hash"] == _rule("IRON_CONDOR_V1_RELAXED").template_hash
         assert body["rule_ids"] == list(PRIMARY_IDS)
@@ -944,7 +958,7 @@ class TestRulesAPI:
         assert rows["adx15_max"]["values"] == {"IRON_CONDOR_V1_RELAXED": 30.0, "IRON_CONDOR_V1_BALANCED": 25.0,
                                                "IRON_CONDOR_V1_STRICT": 20.0}
         assert rows["adx15_max"]["differs"] is True and rows["require_positive_ev"]["differs"] is False
-        full = rules_api.get("/api/rules/compare", params={"include_ablations": True}).json()
+        full = rules_api.get("/api/rules/compare", params={"include_ablations": True, "version": 1}).json()
         assert len(full["rule_ids"]) == 12 and full["template_identical"] is True
         assert {r["field"]: r for r in full["thresholds"]}["enabled_gates"]["differs"] is True
 
@@ -953,11 +967,12 @@ class TestRulesAPI:
         rv = _rule("IRON_CONDOR_V1_BALANCED")
         changed = dataclasses.replace(rv, profile=dataclasses.replace(rv.profile, adx15_max=24.0))
         monkeypatch.setattr(registry, "RULE_VERSIONS", tuple(
-            changed if r.rule_id == rv.rule_id else r for r in registry.RULE_VERSIONS))
+            changed if (r.rule_id, r.version) == (rv.rule_id, rv.version) else r for r in registry.RULE_VERSIONS))
         res = rules_routes.register_at_startup(rules_api.factory)
         assert res["ok"] is False and "RuleVersionConflict" in res["error"]
         with rules_api.factory() as s:
-            assert s.query(RuleVersionRow).filter_by(rule_id=rv.rule_id).one().content_hash == rv.content_hash
+            assert s.query(RuleVersionRow).filter_by(rule_id=rv.rule_id, version=1).one().content_hash \
+                == rv.content_hash
 
     def test_main_app_mounts_rules_router(self):
         from backend.main import app

@@ -62,9 +62,22 @@ class ScheduleSettings(BaseModel):
     fetch_spacing_s: float = 1.0
 
     # ── H2: V1-grade forward capture ────────────────────────────────────────
-    # IRON_CONDOR_V1 evaluates at this time; it is always a full-pass tick
-    # (added to regular_times by full_tick_times() even if missing there).
-    v1_decision_time: str = "10:00"
+    # IRON_CONDOR_V1 paper evaluation time.  It must equal the paper rule
+    # version's template decision time (version 2: 15:00, since 2026-11-12;
+    # version 1 was 10:00) — main._build_scheduler warns and uses the rule's
+    # time when it does not.  The decision time always gets a full pass: by
+    # the eval job right after the decision capture when v1_decision_capture
+    # is on, by a regular full tick (full_tick_times) when it is off.
+    v1_decision_time: str = "15:00"
+    # V1 decision capture (main.capture_decision_quotes): from the decision
+    # instant, poll the expiries in the V1 DTE window every
+    # v1_decision_poll_s until each has a chain stamped at/after the
+    # decision, for at most v1_decision_capture_window_s.  NSE stamps its
+    # chain ~20–40 s before we fetch it, so a single fetch at 10:00:00 is
+    # always pre-decision and the gate's 60 s next-quote bound (I6) is missed.
+    v1_decision_capture: bool = True
+    v1_decision_poll_s: float = 5.0
+    v1_decision_capture_window_s: float = 90.0
     # 15-minute marking grid, mark_start → mark_end inclusive.  A grid time
     # that is already a full tick is not registered twice.
     mark_start: str = "09:30"
@@ -92,8 +105,22 @@ class ScheduleSettings(BaseModel):
     history_archive_dir: Optional[str] = "data/bhavcopy_raw"   # raw zips kept for provenance; "" = none
 
     def full_tick_times(self) -> list[str]:
-        """regular_times ∪ {v1_decision_time}, as sorted unique "HH:MM"."""
+        """The times of the regular full-pass cron jobs (snap_HHMM), sorted
+        unique "HH:MM".
+
+        Decision capture OFF: regular_times ∪ {v1_decision_time} (the decision
+        time is always a full tick).  Decision capture ON: regular_times minus
+        v1_decision_time — the decision time's full pass is run by the paper
+        eval job right AFTER the capture (main.v1_paper_eval_job), so no
+        separate job competes with the capture for the feed in that second."""
+        if self.v1_decision_capture:
+            return _sorted_hhmm([t for t in self.regular_times
+                                 if _hhmm_minutes(t) != _hhmm_minutes(self.v1_decision_time)])
         return _sorted_hhmm([*self.regular_times, self.v1_decision_time])
+
+    def decision_full_pass_by_eval_job(self) -> bool:
+        """True when the decision time's full pass runs inside the eval job."""
+        return bool(self.v1_decision_capture)
 
     def mark_times(self) -> list[str]:
         """The 15-minute grid mark_start..mark_end (inclusive), "HH:MM"."""
@@ -104,8 +131,11 @@ class ScheduleSettings(BaseModel):
         return [f"{m // 60:02d}:{m % 60:02d}" for m in range(start, end + 1, step)]
 
     def mark_only_times(self) -> list[str]:
-        """Grid times that are not already full ticks."""
+        """Grid times that are not already full ticks (nor the decision time,
+        when the eval job runs its full pass)."""
         full = set(self.full_tick_times())
+        if self.decision_full_pass_by_eval_job():
+            full |= set(_sorted_hhmm([self.v1_decision_time]))
         return [t for t in self.mark_times() if t not in full]
 
     def regular_minutes(self) -> list[int]:

@@ -18,10 +18,19 @@ Invariants checked at load (RuleDefinitionError otherwise):
   * every [[rules]] entry names an existing template and profile;
   * (rule_id, version) is unique;
   * all primary rules of one version share ONE template (identical hash);
-  * the primary profiles of one version differ only in threshold fields.
+  * the primary profiles of one version differ only in threshold fields;
+  * `extends` resolves (no unknown base, no cycle); a version assumption names
+    an existing version and a fresh id.
+
+Versions (2026-11-12): version 1 decides at 10:00:00 (template IC_V1_T1);
+version 2 at 15:00:00 (IC_V1_T2 = IC_V1_T1 + that one override, assumption
+A14), on the user's operational instruction.  RULE_VERSIONS holds both; the
+paper job runs only rules toml [experiment].paper_rule_version (paper.py) and
+an experiment's default set is the latest version (experiment.default_rules).
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 import tomllib
 from functools import lru_cache
@@ -36,6 +45,47 @@ from .schema import (
 DEFINITIONS_DIR = Path(__file__).resolve().parent / "definitions"
 IRON_CONDOR_V1_FILE = DEFINITIONS_DIR / "iron_condor_v1.toml"
 FAMILY = "IRON_CONDOR_V1"
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    """`base` with `override` merged in: nested tables merge key by key, any
+    other value (scalar, array) in `override` replaces the base value."""
+    out = copy.deepcopy(base)
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def _resolve_extends(tables: dict, what: str) -> dict:
+    """Materialise `extends = "<OTHER_ID>"` tables (templates, research regimes).
+
+    A table that extends another is the other table, deep-merged with its own
+    keys (`extends` itself is stripped before schema.build, so the built
+    object — and therefore its hash — is the fully materialised definition:
+    the hash covers every field, inherited or not).  Chains resolve in order;
+    a cycle or an unknown base is a RuleDefinitionError."""
+    done: dict[str, dict] = {}
+
+    def resolve(tid: str, seen: tuple[str, ...]) -> dict:
+        if tid in done:
+            return done[tid]
+        if tid in seen:
+            raise RuleDefinitionError(f"{what}.{tid}: circular extends {list(seen) + [tid]}")
+        if tid not in tables:
+            raise RuleDefinitionError(f"{what}: extends unknown {tid!r}")
+        raw = dict(tables[tid])
+        base_id = raw.pop("extends", None)
+        if base_id is not None:
+            if not isinstance(base_id, str):
+                raise RuleDefinitionError(f"{what}.{tid}: extends must be a string")
+            raw = _deep_merge(resolve(base_id, seen + (tid,)), raw)
+        done[tid] = raw
+        return raw
+
+    return {tid: resolve(tid, ()) for tid in tables}
 
 
 def _derive_ablation(primary: RuleVersion, suffix: str, disabled: tuple[str, ...],
@@ -104,9 +154,14 @@ def load_definitions(data: dict) -> list[RuleVersion]:
     # "research_regimes" / "research_assumptions" / "research_families" define
     # the separate DAILYRESEARCH family (new rule_ids; the primaries and every
     # earlier ablation are untouched — their hashes do not include these keys).
+    # "version_assumptions" (2026-11-12) are assumptions that belong to ONE
+    # rule version (key `version`): they are appended to that version's
+    # primaries (and so to its derived ablations / research rules) only, so an
+    # earlier version's assumption tuple — and hash — is unchanged.
     allowed = {"family", "created_at", "assumptions", "templates", "profiles", "rules", "ablations",
                "forecasters", "features", "experiment",
-               "research_regimes", "research_assumptions", "research_families"}
+               "research_regimes", "research_assumptions", "research_families",
+               "version_assumptions"}
     unknown = sorted(set(data) - allowed)
     if unknown:
         raise RuleDefinitionError(f"definitions: unknown top-level key(s) {unknown}")
@@ -117,8 +172,20 @@ def load_definitions(data: dict) -> list[RuleVersion]:
 
     assumptions = tuple(build(Assumption, a, f"assumptions[{i}]")
                         for i, a in enumerate(data.get("assumptions", [])))
+    v_assumptions: dict[int, tuple[Assumption, ...]] = {}
+    global_ids = {a.id for a in assumptions}
+    for i, a in enumerate(data.get("version_assumptions") or []):
+        a = dict(a)
+        try:
+            ver = int(a.pop("version"))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RuleDefinitionError(f"version_assumptions[{i}]: an integer `version` is required") from exc
+        asm = build(Assumption, a, f"version_assumptions[{i}]")
+        if asm.id in global_ids or asm.id in {x.id for x in v_assumptions.get(ver, ())}:
+            raise RuleDefinitionError(f"version_assumptions[{i}]: duplicate id {asm.id}")
+        v_assumptions[ver] = v_assumptions.get(ver, ()) + (asm,)
     templates: dict[str, StrategyTemplate] = {}
-    for tid, t in (data.get("templates") or {}).items():
+    for tid, t in _resolve_extends(dict(data.get("templates") or {}), "templates").items():
         tpl = build(StrategyTemplate, t, f"templates.{tid}")
         if tpl.template_id != tid or tpl.family != family:
             raise RuleDefinitionError(f"templates.{tid}: template_id/family mismatch")
@@ -133,7 +200,9 @@ def load_definitions(data: dict) -> list[RuleVersion]:
     out: list[RuleVersion] = []
     primaries: list[RuleVersion] = []
     for i, r in enumerate(data.get("rules") or []):
-        extra = sorted(set(r) - {"rule_id", "version", "template", "profile", "description"})
+        # created_at (optional, metadata, not hashed): the definition date of
+        # this rule version; defaults to the file's top-level created_at.
+        extra = sorted(set(r) - {"rule_id", "version", "template", "profile", "description", "created_at"})
         if extra:
             raise RuleDefinitionError(f"rules[{i}]: unknown key(s) {extra}")
         try:
@@ -141,11 +210,16 @@ def load_definitions(data: dict) -> list[RuleVersion]:
             prof = profiles[r["profile"]]
         except KeyError as exc:
             raise RuleDefinitionError(f"rules[{i}]: unknown template/profile {exc}") from exc
-        rv = RuleVersion(rule_id=r["rule_id"], version=int(r["version"]), kind="primary",
+        ver = int(r["version"])
+        rv = RuleVersion(rule_id=r["rule_id"], version=ver, kind="primary",
                          ablation_of=None, description=r["description"], template=tpl,
-                         profile=prof, assumptions=assumptions, created_at=created_at)
+                         profile=prof, assumptions=assumptions + v_assumptions.get(ver, ()),
+                         created_at=str(r.get("created_at") or created_at))
         primaries.append(rv)
         out.append(rv)
+    orphan = sorted(set(v_assumptions) - {p.version for p in primaries})
+    if orphan:
+        raise RuleDefinitionError(f"version_assumptions: no primary rule has version(s) {orphan}")
     for j, a in enumerate(data.get("ablations") or []):
         extra = sorted(set(a) - {"suffix", "disabled_gates", "description"})
         if extra:
@@ -154,7 +228,7 @@ def load_definitions(data: dict) -> list[RuleVersion]:
             out.append(_derive_ablation(p, a["suffix"], tuple(a["disabled_gates"]), a["description"]))
 
     regimes: dict[str, DailyResearchRegime] = {}
-    for rid, r in (data.get("research_regimes") or {}).items():
+    for rid, r in _resolve_extends(dict(data.get("research_regimes") or {}), "research_regimes").items():
         reg = build(DailyResearchRegime, r, f"research_regimes.{rid}")
         if reg.regime_id != rid:
             raise RuleDefinitionError(f"research_regimes.{rid}: regime_id mismatch")
@@ -165,12 +239,18 @@ def load_definitions(data: dict) -> list[RuleVersion]:
         if asm.status != "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER":
             raise RuleDefinitionError(f"research_assumptions[{i}] ({asm.id}): status must be "
                                       f"PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER")
-        if asm.id in {x.id for x in assumptions} or asm.id in r_assumptions:
+        if (asm.id in global_ids or asm.id in r_assumptions
+                or any(asm.id in {x.id for x in t} for t in v_assumptions.values())):
             raise RuleDefinitionError(f"research_assumptions[{i}]: duplicate id {asm.id}")
         r_assumptions[asm.id] = asm
     for fam in data.get("research_families") or []:
+        # `versions` (optional; not hashed — it only selects which primaries a
+        # family entry derives from): default every version.
+        fam = dict(fam)
+        vers = fam.pop("versions", None)
         for p in primaries:
-            out.append(_derive_research(p, fam, regimes, r_assumptions, created_at))
+            if vers is None or p.version in {int(v) for v in vers}:
+                out.append(_derive_research(p, fam, regimes, r_assumptions, p.created_at))
 
     keys = [(rv.rule_id, rv.version) for rv in out]
     dupes = sorted({k for k in keys if keys.count(k) > 1})

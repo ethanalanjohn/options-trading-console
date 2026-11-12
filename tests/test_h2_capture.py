@@ -2,9 +2,14 @@
 H2 — capture changes so V1-grade history accumulates from today.
 
 Pins:
-  * a full-pass tick at [schedule].v1_decision_time (10:00), always present;
+  * the decision time ([schedule].v1_decision_time = the paper rule version's
+    decision time, 15:00 for version 2) is always captured: by the paper eval
+    job (decision capture → full pass → evaluation) when the decision capture
+    is on — then NO snap_/mark_ job shares that second — and by a regular
+    full tick (snap_HHMM) when it is off;
   * a 15-min mark grid 09:30–15:15 (mark_HHMM → _mark_tick), not doubled on
-    times that are already full ticks, so every capture gap is <= 15 min;
+    times that are already full ticks (or the eval job's decision-time full
+    pass), so every capture gap is <= 15 min;
   * every chain job keeps misfire_grace_time=None / coalesce / max_instances=1;
   * capture_horizon_days covers V1 (>= 21);
   * band selection (7–21 DTE) and the pass-time estimate behind mark_scope="auto";
@@ -58,21 +63,64 @@ def _with_schedule(**kw):
 # ── 1. job registration ──────────────────────────────────────────────────────
 
 class TestJobRegistration:
-    def test_config_has_the_v1_decision_tick(self):
+    def test_config_has_the_v1_decision_time(self):
         cfg = get_settings().schedule
-        assert cfg.v1_decision_time == "10:00"
-        assert "10:00" in cfg.regular_times
+        from backend.rules.paper import decision_hm
+        assert cfg.v1_decision_time == "15:00" == "%02d:%02d" % decision_hm()   # rule version 2
+        assert cfg.v1_decision_capture is True
         jobs = _jobs()
+        # 15:00 is captured by the eval job (capture → full pass → evaluation) …
+        assert jobs["v1paper_eval"].func.__name__ == "v1_paper_eval_job"
+        # … and by NO competing capture job in the same second
+        assert "snap_1500" not in jobs and "mark_1500" not in jobs
+        # 10:00 stays a regular tick (it is in regular_times); the old ticks are all still there
         assert jobs["snap_1000"].func.__name__ == "_tick_snapshot"
-        # the old ticks are all still there
         for t in ("09:20", "09:35", "10:05", "10:35", "15:05", "15:15", "15:25"):
             assert f"snap_{t.replace(':', '')}" in jobs
 
-    def test_decision_time_is_a_full_tick_even_if_missing_from_regular_times(self):
-        s = _with_schedule(regular_times=["09:20", "10:05"], v1_decision_time="10:00")
+    def test_decision_time_is_a_full_tick_when_the_capture_is_off(self):
+        s = _with_schedule(regular_times=["09:20", "10:05"], v1_decision_capture=False)
         jobs = _jobs(s)
-        assert {"snap_0920", "snap_1000", "snap_1005"} <= set(jobs)
-        assert "mark_1000" not in jobs
+        assert {"snap_0920", "snap_1500", "snap_1005"} <= set(jobs)
+        assert "mark_1500" not in jobs
+
+    def test_decision_time_is_not_a_cron_tick_when_the_capture_is_on(self):
+        # even when the decision time is listed in regular_times
+        s = _with_schedule(regular_times=["09:20", "10:05", "15:00"], v1_decision_capture=True)
+        jobs = _jobs(s)
+        assert {"snap_0920", "snap_1005"} <= set(jobs)
+        assert "snap_1500" not in jobs and "mark_1500" not in jobs
+        assert "v1paper_eval" in jobs
+
+    @pytest.mark.parametrize("capture", [True, False])
+    def test_the_decision_time_is_always_captured(self, capture):
+        jobs = _jobs(_with_schedule(v1_decision_capture=capture))
+        nxt = ist(2026, 11, 11, 14, 59)
+        at_1500 = [jid for jid, j in jobs.items() if j.trigger.get_next_fire_time(None, nxt) == ist(2026, 11, 11, 15, 0)]
+        capturing = {jid for jid in at_1500 if jid.startswith(("snap_", "mark_")) or jid == "v1paper_eval"}
+        if capture:
+            assert capturing == {"v1paper_eval"}             # the eval job runs the full pass itself
+        else:
+            assert capturing == {"snap_1500", "v1paper_eval"}
+
+    def test_disagreeing_v1_decision_time_is_overridden_with_a_warning(self, caplog):
+        import backend.main as main_mod
+        with caplog.at_level(logging.WARNING):
+            sch = main_mod._build_scheduler(_with_schedule(v1_decision_time="10:00"))
+        jobs = {j.id: j for j in sch.get_jobs()}
+        assert "disagrees with the paper rule version's decision time 15:00" in caplog.text
+        assert "snap_1500" not in jobs and "mark_1500" not in jobs and "snap_1000" in jobs
+        nxt = jobs["v1paper_eval"].trigger.get_next_fire_time(None, ist(2026, 11, 11, 12, 0))
+        assert nxt == ist(2026, 11, 11, 15, 0)
+
+    def test_capture_window_ends_before_the_next_capture_job(self):
+        cfg = get_settings().schedule
+        jobs = _jobs()
+        dec = ist(2026, 11, 11, 15, 0)
+        nxt = min(j.trigger.get_next_fire_time(None, dec) for jid, j in jobs.items()
+                  if jid.startswith(("snap_", "mark_")))
+        assert nxt == ist(2026, 11, 11, 15, 5)
+        assert dec + dt.timedelta(seconds=float(cfg.v1_decision_capture_window_s)) < nxt
 
     def test_mark_grid_jobs(self):
         cfg = get_settings().schedule
@@ -81,9 +129,10 @@ class TestJobRegistration:
         assert grid[0] == "09:30" and grid[-1] == "15:15" and len(grid) == 24
         assert all(_minutes(b) - _minutes(a) == 15 for a, b in zip(grid, grid[1:]))
         mark_ids = sorted(j for j in jobs if j.startswith("mark_"))
+        # 10:00 / 15:15 are regular ticks; 15:00 is the eval job's decision-time full pass
         assert mark_ids == sorted(f"mark_{t.replace(':', '')}" for t in grid
-                                  if t not in ("10:00", "15:15"))
-        assert len(mark_ids) == 22
+                                  if t not in ("10:00", "15:00", "15:15"))
+        assert len(mark_ids) == 21
         for jid in mark_ids:
             j = jobs[jid]
             assert isinstance(j.trigger, CronTrigger)
@@ -100,10 +149,13 @@ class TestJobRegistration:
         times = [jid.split("_", 1)[1] for jid in jobs if jid.startswith(("snap_", "mark_"))]
         assert len(times) == len(set(times))
 
-    def test_every_capture_gap_in_the_grid_window_is_at_most_15_min(self):
-        jobs = _jobs()
-        mins = sorted(_minutes(jid.split("_", 1)[1][:2] + ":" + jid.split("_", 1)[1][2:])
-                      for jid in jobs if jid.startswith(("snap_", "mark_")))
+    @pytest.mark.parametrize("capture", [True, False])
+    def test_every_capture_gap_in_the_grid_window_is_at_most_15_min(self, capture):
+        jobs = _jobs(_with_schedule(v1_decision_capture=capture))
+        mins = sorted({_minutes(jid.split("_", 1)[1][:2] + ":" + jid.split("_", 1)[1][2:])
+                       for jid in jobs if jid.startswith(("snap_", "mark_"))}
+                      # the eval job's decision-time capture + full pass (capture on)
+                      | ({_minutes(get_settings().schedule.v1_decision_time)} if capture else set()))
         window = [m for m in mins if _minutes("09:30") <= m <= _minutes("15:15")]
         assert window[0] == _minutes("09:30") and window[-1] == _minutes("15:15")
         assert max(b - a for a, b in zip(window, window[1:])) <= 15
@@ -127,10 +179,14 @@ class TestJobRegistration:
 
     def test_mark_times_helpers(self):
         s = ScheduleSettings(mark_start="09:30", mark_end="10:00", mark_interval_min=15,
-                             regular_times=["09:45"], v1_decision_time="10:00")
+                             regular_times=["09:45"], v1_decision_time="10:00", v1_decision_capture=False)
         assert s.mark_times() == ["09:30", "09:45", "10:00"]
         assert s.mark_only_times() == ["09:30"]
         assert s.full_tick_times() == ["09:45", "10:00"]
+        on = s.model_copy(update={"v1_decision_capture": True})
+        assert on.full_tick_times() == ["09:45"]                    # the eval job does the 10:00 full pass
+        assert on.mark_only_times() == ["09:30"]
+        assert ScheduleSettings().v1_decision_time == "15:00"
         assert ScheduleSettings(mark_interval_min=0).mark_times() == []
 
 

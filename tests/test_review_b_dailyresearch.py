@@ -45,7 +45,9 @@ EXP = dt.date(2026, 11, 17)
 
 
 def _rule(rid):
-    rv = registry.get_rule(rid)
+    # version 1: this file pins the version-1 DAILYRESEARCH family (version 2,
+    # 2026-11-12, is covered by tests/test_rules_v2.py)
+    rv = registry.get_rule(rid, 1)
     assert rv is not None, rid
     return rv
 
@@ -256,10 +258,12 @@ class TestPaperMarksSharedDeadline:
 class TestPrimariesUnaffected:
 
     def test_hashes_and_registry_sets(self):
-        got = {r.rule_id: r.content_hash for r in registry.RULE_VERSIONS}
+        got = {r.rule_id: r.content_hash for r in registry.RULE_VERSIONS if r.version == 1}
         assert {k: got[k] for k in PINNED_HASHES} == PINNED_HASHES
-        assert len(registry.RULE_VERSIONS) == 12 and not set(R_IDS) & set(got)
-        assert [r.rule_id for r in registry.research_rules()] == list(R_IDS)
+        assert len(got) == 12 and not set(R_IDS) & {r.rule_id for r in registry.RULE_VERSIONS}
+        assert len(registry.RULE_VERSIONS) == 24                          # versions 1 and 2
+        assert [r.rule_id for r in registry.research_rules(1)] == list(R_IDS)
+        assert [r.rule_id for r in registry.research_rules(2)] == list(R_IDS)
         for rid in PINNED_HASHES:
             rv = _rule(rid)
             assert rv.research is None and "research" not in rv.payload()
@@ -334,12 +338,13 @@ class TestFamilyDiffersOnlyAsDocumented:
         ensure_rule_triggers(eng)
         S = sessionmaker(bind=eng)
         with S() as s:
-            assert register_all(s)["inserted"] == 12
+            v1 = [r for r in registry.RULE_VERSIONS if r.version == 1]
+            assert register_all(s, v1)["inserted"] == 12
             s.commit()
-            res = register_research(s)
+            res = register_research(s, registry.research_rules(1))
             s.commit()
             assert res["inserted"] == 3 and res["superseded_linked"] == 0
-            assert register_research(s)["inserted"] == 0                # idempotent
+            assert register_research(s, registry.research_rules(1))["inserted"] == 0   # idempotent
             rows = {r.rule_id: r for r in s.query(RuleVersionRow)}
             assert {k: rows[k].content_hash for k in PINNED_HASHES} == PINNED_HASHES
             for rid in R_IDS:

@@ -259,6 +259,19 @@ return_sigma_lookback_sessions = 20
 combine                        = "or"
 text = "India VIX close-to-close +25% within 3 sessions OR |NIFTY 1-day return| >= 2.5 x trailing 20-day stdev within 3 sessions"
 
+# ── version 2 template (2026-11-12): IC_V1_T1 with the decision at 15:00:00 ──
+# `extends` deep-merges this table over IC_V1_T1 (registry._resolve_extends);
+# the built template is fully materialised, so its hash covers every field.
+# The ONLY difference from IC_V1_T1 is entry.decision_time (tests pin this).
+# Reason: the user's instruction of 2026-11-12 (the laptop running the paper
+# job is usually not open at 10:00 IST) — operational, NOT performance; see A14.
+[templates.IC_V1_T2]
+extends     = "IC_V1_T1"
+template_id = "IC_V1_T2"
+
+[templates.IC_V1_T2.entry]
+decision_time = "15:00:00"
+
 # ── entry profiles ──────────────────────────────────────────────────────────
 # Primary profiles enable every entry gate.  Ablation profiles copy a primary's
 # thresholds exactly and only switch gates off.
@@ -322,6 +335,43 @@ version     = 1
 template    = "IC_V1_T1"
 profile     = "STRICT_P1"
 description = "IRON_CONDOR_V1, STRICT entry profile"
+
+# ── version 2 (2026-11-12): same rule_ids, same profiles, template IC_V1_T2 ──
+# Version 1 above is untouched (registered rows are immutable; its hashes are
+# pinned).  Ablations and the DAILYRESEARCH family are derived per primary, so
+# every version-2 variant exists automatically.
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_RELAXED"
+version     = 2
+template    = "IC_V1_T2"
+profile     = "RELAXED_P1"
+description = "IRON_CONDOR_V1, RELAXED entry profile, decision at 15:00:00 IST"
+created_at  = "2026-11-12"
+
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_BALANCED"
+version     = 2
+template    = "IC_V1_T2"
+profile     = "BALANCED_P1"
+description = "IRON_CONDOR_V1, BALANCED entry profile, decision at 15:00:00 IST"
+created_at  = "2026-11-12"
+
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_STRICT"
+version     = 2
+template    = "IC_V1_T2"
+profile     = "STRICT_P1"
+description = "IRON_CONDOR_V1, STRICT entry profile, decision at 15:00:00 IST"
+created_at  = "2026-11-12"
+
+# Assumptions of version 2 only (appended to the version-2 rules; version 1's
+# assumption list, and so its hash, is unchanged).
+[[version_assumptions]]
+version  = 2
+id       = "A14"
+title    = "Decision time 15:00:00 IST (version 2)"
+decision = "Version 2 decides at 15:00:00 IST (template IC_V1_T2: entry.decision_time = 15:00:00); everything else is version 1 unchanged. Source: the user's instruction of 2026-11-12 ('move it from 10 to 3pm'), for an operational reason (the laptop that runs the paper job is usually not open at 10:00 IST). It is NOT a performance-driven change: no backtest or paper result was consulted. For version 2 this supersedes every '10:00' / '10:00:00' in the shared assumption texts (I6 reads: quotes stamped at or after the 15:00:00 IST decision instant, within 60 s). The time exit (15:00:00 on the last trading session before expiry) is unchanged; with the 11-17 calendar-day DTE window an entry is never on that session."
+status   = "ACCEPTED_DEFAULT"
 
 [[ablations]]
 suffix         = "NOEV"
@@ -400,8 +450,34 @@ assumption_ids = ["R1", "R2", "R3"]
 [[research_families]]
 suffix      = "DAILYRESEARCH"
 regime      = "DAILY_RESEARCH_V1"
+versions    = [1]          # selects primaries only; not hashed
 created_at  = "2026-11-12"
 description = "DAILYRESEARCH research family (daily tier only, DERIVED-EOD, not execution-grade): R1 traded-leg data quality with traded closes and a per-leg spread haircut against us, R2 adx15/stress/touch/EV gates off, R3 year-complete event coverage for UNION_BUDGET and IN_ELECTION_RESULT; thresholds and template as the primary"
+
+# Version 2 DAILYRESEARCH: the same regime with its result note naming the
+# version-2 intraday decision time (the note is hashed into the research rule,
+# so version 1's note — and hash — stay as they are).  Same R1-R3.
+[research_regimes.DAILY_RESEARCH_V1_1500]
+extends     = "DAILY_RESEARCH_V1"
+regime_id   = "DAILY_RESEARCH_V1_1500"
+result_note = "DERIVED-EOD research family: not execution-grade (EOD traded closes with a spread haircut, no bid/ask, not a test of the 15:00 intraday rule)"
+
+[[research_families]]
+suffix      = "DAILYRESEARCH"
+regime      = "DAILY_RESEARCH_V1_1500"
+versions    = [2]
+created_at  = "2026-11-12"
+description = "DAILYRESEARCH research family (daily tier only, DERIVED-EOD, not execution-grade): R1 traded-leg data quality with traded closes and a per-leg spread haircut against us, R2 adx15/stress/touch/EV gates off, R3 year-complete event coverage for UNION_BUDGET and IN_ELECTION_RESULT; thresholds and template as the primary"
+
+# ── paper / experiment settings (NOT part of any rule hash) ──────────────────
+# paper_rule_version: the ONE rule version the daily paper job evaluates (its
+# template's decision_time is when the job is scheduled).  2026-11-12: version 2
+# (15:00:00), the user's instruction.  Version 1's paper ledgers and
+# evaluations stay in the database untouched; open paper positions of any
+# version keep being marked with their own version's exits.
+# starting_equity_inr is still unset (no value was chosen).
+[experiment]
+paper_rule_version = 2
 
 # ── S4: gate-input models (NOT part of any rule version's hash) ──────────────
 # These configure the models that PRODUCE gate inputs.  They are versioned by

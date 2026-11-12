@@ -7,6 +7,21 @@
 - **Frozen:** version 1 is pinned by content hash in `tests/test_rules_v1.py` (`PINNED_HASHES`, `PINNED_TEMPLATE_HASH`). Template `IC_V1_T1` hashes to `9fcb0d1e4d0f407b40f3a3bc304754932ea000f8df1dcd6c3d95dd4411ccae7b`.
 - **Read-only API:** `GET /api/rules`, `GET /api/rules/compare`, `GET /api/rules/{rule_id}?version=N`.
 
+## 0. Version 2 — decision at 15:00:00 IST (2026-11-12)
+
+**What changed.** Version 2 of every IRON_CONDOR_V1 rule_id (the 3 primaries, the 9 + 3 ablations and the 3 DAILYRESEARCH rules) uses template `IC_V1_T2`, which is `IC_V1_T1` with **one** change: `entry.decision_time = "15:00:00"` (was `"10:00:00"`). It is written as `extends = "IC_V1_T1"` plus that one override; the loader (`registry._resolve_extends`) materialises the full template before hashing, so the hash covers every field. `IC_V1_T2` hashes to `85e3b20078e06945ae9019dcf271e21ae61c1ed50d5931924e4d350387b10ca4`. Version 2 also carries assumption **A14** (attached to version 2 only via `[[version_assumptions]]`), which supersedes the "10:00:00" wording of I6 for version 2. The version-2 DAILYRESEARCH rules use regime `DAILY_RESEARCH_V1_1500`, identical to `DAILY_RESEARCH_V1` except its `result_note` names the 15:00 rule.
+
+**Why.** The user's instruction of 2026-11-12: *"can we move it from 10 to 3pm since my laptop wont be open usual at 10"*. This is an operational reason (the laptop that runs the paper job is usually closed at 10:00 IST). **It is not a performance change**: no backtest or paper result was consulted, and no threshold moved.
+
+**What is unchanged.** Version 1 stays byte-for-byte as it was: its 15 content hashes and the `IC_V1_T1` hash are still pinned (`tests/test_rules_v1.py`), its `rule_version` rows are only *linked* to version 2 through `superseded_by` (the one column the triggers allow to be set, once), and its paper evaluations and ledgers stay in the database untouched. In version 2 every profile threshold, the DTE window (11–17 calendar days, target 14), strikes, wings, sizing, every exit (incl. the 15:00 time exit on the last session before expiry), the 60 s next-quote bound (I6), data-quality, forecast-quality and the gate order are the same. Version-2 pins: `tests/test_rules_v2.py`.
+
+**Which version runs where.**
+- **Paper:** only the version named by the rules toml `[experiment].paper_rule_version` (= 2; not hashed). The `v1paper_eval` job is scheduled at that version's decision time (15:00); `config.toml [schedule].v1_decision_time` is `"15:00"` and the scheduler warns and uses the rule's time if they ever disagree. Version 2 gets fresh ledgers (ledgers are keyed by rule_id + version). Any still-open paper position of version 1 keeps being marked with version 1's exits.
+- **Experiments:** the default rule set is the latest version only (one template per session loop); `RULE_ID@1` still runs version 1. Mixing versions in one run is refused with a clear error.
+- **API / UI:** `/api/rules` lists both versions; `/api/rules/compare` defaults to the latest version (`?version=1` for version 1) and reports the template diff to the previous version.
+
+**15:00-specific notes.** The time exit is also at 15:00 but on the last session before expiry; with DTE ≥ 11 the entry session is never that session. ADX(14) at 15:00 uses 15-min bars up to [14:45, 15:00). Event offsets are unchanged (offset 0 = the decision session; an event earlier the same day still counts at offset 0). The RV forecaster is unchanged: its horizon still counts sessions D..E with the full close-to-close D move, although at 15:00 only 30 minutes of D remain (see `backend/forecast/rv.py`; a version-of-the-forecaster question, not a rule change). The daily tier (DERIVED-EOD) is unaffected in substance: it decides on day d's closes either way; only the recorded decision instant (15:00) and the event-knowledge cut-off move.
+
 ## 1. Rule versions
 
 | rule_id (version 1) | kind | profile |

@@ -5,7 +5,8 @@ Everything here is computed from rows the runner stored (experiment_run,
 experiment_session, rule_evaluation, shadow_ledger, shadow_position); nothing
 is written.  Every report carries the experiment's data tier and result label
 (DERIVED-EOD for the daily tier, which is never presented as a test of the
-intraday 10:00 rule).
+intraday decision-time rule: 10:00 for version 1, 15:00 for version 2 —
+the time is read from the experiment's stored config, never assumed).
 
   funnel(bind, eid)        sessions → with data → each gate in evaluator order
                            (survivors = every gate so far passed or disabled)
@@ -114,11 +115,32 @@ def experiment(bind, eid: str) -> dict:
 
 def list_experiments(bind, limit: int = 100) -> list[dict]:
     rows = _rows(bind, "SELECT experiment_id, created_at, finished_at, tier, data_tier, result_label, date_from, "
-                       "date_to, status, starting_equity_inr, equity_source, code_git_sha, rule_versions_json "
+                       "date_to, status, starting_equity_inr, equity_source, code_git_sha, rule_versions_json, config_json "
                        "FROM experiment_run ORDER BY id DESC LIMIT :n", {"n": int(limit)})
     for r in rows:
-        r["n_rule_versions"] = len(json.loads(r.pop("rule_versions_json") or "[]"))
+        try:
+            rvs = json.loads(r.pop("rule_versions_json") or "[]") or []
+        except (TypeError, ValueError):
+            rvs = []
+        try:
+            cfg = json.loads(r.pop("config_json") or "{}") or {}
+        except (TypeError, ValueError):
+            cfg = {}
+        r["n_rule_versions"] = len(rvs)
+        # which rule version(s) and decision time the run used, so v1 (10:00)
+        # and v2 (15:00) runs can be told apart in the runs list
+        r["versions"] = sorted({int(v["version"]) for v in rvs
+                                if isinstance(v, dict) and isinstance(v.get("version"), int)})
+        dtm = cfg.get("decision_time") if isinstance(cfg, dict) else None
+        r["decision_time"] = str(dtm)[:5] if dtm else None
     return rows
+
+
+def _decision_hhmm(exp: dict) -> str:
+    """The intraday decision time the experiment's rule versions use ("HH:MM"),
+    from its stored config; "decision-time" for a run that did not store it."""
+    t = ((exp.get("config") or {}).get("decision_time") or "") if isinstance(exp, dict) else ""
+    return str(t)[:5] if t else "decision-time"
 
 
 def _labels(exp: dict) -> dict:
@@ -126,7 +148,7 @@ def _labels(exp: dict) -> dict:
            "date_from": exp["date_from"], "date_to": exp["date_to"], "status": exp["status"]}
     if exp["result_label"] == "DERIVED-EOD":
         lab["tier_note"] = ("TIER_B_DAILY bhavcopy closes, DERIVED-EOD: decision on the session's close data, "
-                            "execution on the next session's close. Not a test of the intraday 10:00 rule.")
+                            f"execution on the next session's close. Not a test of the intraday {_decision_hhmm(exp)} rule.")
     else:
         lab["tier_note"] = "TIER_B_SNAPSHOT: level-1 top of book sampled ~15–30 min apart."
     return lab
@@ -557,7 +579,8 @@ def selection(bind, eid: str, perf: Optional[dict] = None) -> dict:
     reasons = []
     overall = "NO VALIDATED STRATEGY YET"
     if exp["result_label"] == "DERIVED-EOD":
-        reasons.append("daily tier (DERIVED-EOD): EOD closes cannot validate the intraday 10:00 rule")
+        reasons.append(f"daily tier (DERIVED-EOD): EOD closes cannot validate the intraday "
+                       f"{_decision_hhmm(exp)} rule")
     if not eligible:
         reasons.append(f"no variant has ≥ {MIN_TRADES} completed trades")
     passing = [v for v in eligible
@@ -659,7 +682,7 @@ def _decision_view(metrics_json: Optional[str]) -> dict:
 
 
 def exit_log(bind, eid: Optional[str], *, mode: Optional[str] = None, page: int = 1, page_size: int = 100,
-             rule_id: Optional[str] = None) -> dict:
+             rule_id: Optional[str] = None, version: Optional[int] = None) -> dict:
     """Every stored shadow_mark (each one is an exit decision on one mark) of the
     experiment's positions — or, with eid None, of the `mode` ledgers (paper) —
     newest last, with the position's final exit.  Read-only."""
@@ -670,9 +693,12 @@ def exit_log(bind, eid: Optional[str], *, mode: Optional[str] = None, page: int 
     else:
         where, p = "sp.experiment_id IS NULL AND sp.mode = :m", {"m": mode or "paper"}
         lab = {"experiment_id": None, "mode": mode or "paper",
-               "tier_note": "paper ledgers (mode paper): 10:00 live snapshot rule, shadow positions only"}
+               "tier_note": (f"paper ledgers (mode paper): decision-time live snapshot rule (each position's "
+                             f"own rule version; paper version {_paper_version_desc()}), shadow positions only")}
     if rule_id:
         where += " AND sp.rule_id = :r"; p["r"] = rule_id
+    if version is not None:
+        where += " AND sp.version = :v"; p["v"] = int(version)
     base = f"FROM shadow_mark sm JOIN shadow_position sp ON sp.id = sm.position_id WHERE {where}"
     try:
         total = _rows(bind, f"SELECT COUNT(*) AS n {base}", p)[0]["n"]
@@ -715,14 +741,35 @@ def paper_latest(bind, mode: str = "paper") -> dict:
     except Exception as exc:                        # tables absent on an old DB
         return {"mode": mode, "latest_session": None, "variants": [], "error": str(exc)}
     op = {(o["rule_id"], o["version"]): o for o in opens}
+    pv = _paper_version()
     for r in rows:
+        r["paper_active"] = (r["version"] == pv[0]) if pv else None
         r["reasons"] = json.loads(r.pop("reasons_json") or "[]")
         r["reason"] = _first_reason(r["reasons"], r["first_failed_gate"])
         r.update(_decision_view(r.pop("metrics_json")))
         r["open_position"] = op.get((r["rule_id"], r["version"]))
     return {"mode": mode, "latest_session": max((r["session_date"] for r in rows), default=None),
-            "decision_rule": "10:00 IST live snapshot (paper job v1paper_eval); shadow positions only, no orders",
+            "paper_rule_version": pv[0] if pv else None,
+            "decision_time": pv[1] if pv else None,
+            "decision_rule": (f"{pv[1][:5] if pv else 'decision-time'} IST live snapshot (paper job v1paper_eval, "
+                              f"rule version {pv[0] if pv else '?'}); earlier versions' rows are kept as stored; "
+                              f"shadow positions only, no orders"),
             "variants": rows}
+
+
+def _paper_version() -> Optional[tuple[int, str]]:
+    """(paper rule version, its decision_time) or None if it cannot be read."""
+    try:
+        from .paper import paper_rules
+        rv = paper_rules()[0]
+        return rv.version, rv.template.entry.decision_time
+    except Exception:                               # pragma: no cover - defensive
+        return None
+
+
+def _paper_version_desc() -> str:
+    pv = _paper_version()
+    return f"{pv[0]} at {pv[1]} IST" if pv else "unknown"
 
 
 def _flat_tables(bind, eid: str) -> dict[str, tuple[list[str], list[list]]]:

@@ -15,7 +15,8 @@ backend/rules — versioned, immutable trading-rule definitions (IRON_CONDOR_V1)
   ledger.py     S3 independent per-variant shadow ledgers
   experiment.py S5 experiment runner (experiment_run / experiment_session; daily + live tiers)
   reports.py    S5 read-only funnel / frequency / monthly / performance / selection / export
-  paper.py      S5 daily 10:00 paper evaluation + 15-min paper marks (scheduler jobs)
+  paper.py      S5 daily paper evaluation at the paper rule version's decision time
+                (15:00 for version 2) + 15-min paper marks (scheduler jobs)
 
 Rules are not runtime settings: they live in definitions/, not config.toml,
 and every change is a new version.  Paper / shadow only — nothing here places

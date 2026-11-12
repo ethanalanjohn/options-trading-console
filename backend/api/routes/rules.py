@@ -5,8 +5,11 @@ api/routes/rules.py — read-only view of the registered trading-rule versions.
                                  content/template hashes, assumptions and its
                                  registration state in the rule_version table
   GET /api/rules/compare         side-by-side entry thresholds of the primary
-                                 profiles (and, with include_ablations, the
-                                 ablations), asserting template identity
+                                 profiles of ONE version (?version=N, default
+                                 the latest; and, with include_ablations, the
+                                 ablations), asserting template identity, plus
+                                 how that version's template differs from the
+                                 previous version's
   GET /api/rules/{rule_id}       the full definition (?version=N, default latest)
 
 GET only.  Nothing here evaluates, sizes or trades; the definitions come from
@@ -78,7 +81,24 @@ def list_rules(db: Session = Depends(get_db)):
         s = _with_registration(rv.summary(), reg)
         s["assumption_ids"] = [a.id for a in rv.assumptions]
         versions.append(s)
-    first = registry.RULE_VERSIONS[0] if registry.RULE_VERSIONS else None
+    all_versions = sorted({rv.version for rv in registry.RULE_VERSIONS})
+    latest = all_versions[-1] if all_versions else None
+    by_version = {v: registry.primary_rules(v)[0] for v in all_versions if registry.primary_rules(v)}
+    try:
+        from backend.rules.paper import paper_rule_version
+        paper_v = paper_rule_version()
+    except Exception as exc:                                  # pragma: no cover - defensive
+        log.warning("rules: cannot resolve the paper rule version: %s", exc)
+        paper_v = None
+    latest_rv = by_version.get(latest)
+
+    def _uniq(kind):
+        out = []
+        for v in versions:
+            if v["kind"] == kind and v["rule_id"] not in out:
+                out.append(v["rule_id"])
+        return out
+
     return {
         "family": registry.FAMILY,
         "source": str(registry.IRON_CONDOR_V1_FILE.relative_to(registry.DEFINITIONS_DIR.parents[2])),
@@ -87,18 +107,27 @@ def list_rules(db: Session = Depends(get_db)):
         "statuses": list(ALL_STATUSES),
         "extension_statuses": sorted(s.value for s in EXTENSION_STATUSES),
         "toggleable_gates": list(TOGGLEABLE_GATES),
-        "primary": [v["rule_id"] for v in versions if v["kind"] == "primary"],
-        "ablation": [v["rule_id"] for v in versions if v["kind"] == "ablation"],
+        "primary": _uniq("primary"),                          # rule_ids (each may have several versions)
+        "ablation": _uniq("ablation"),
+        "rule_versions_available": all_versions,
+        "latest_version": latest,
+        "paper_rule_version": paper_v,
+        "decision_time_by_version": {str(v): rv.template.entry.decision_time for v, rv in by_version.items()},
+        "template_id_by_version": {str(v): rv.template.template_id for v, rv in by_version.items()},
         "versions": versions,
-        "assumptions": to_plain(first.assumptions) if first else [],
+        # the LATEST version's assumptions (shared ones + its own, e.g. A14 for v2)
+        "assumptions": to_plain(latest_rv.assumptions) if latest_rv else [],
+        "assumptions_by_version": {str(v): to_plain(rv.assumptions) for v, rv in by_version.items()},
         "registry_table_present": reg is not None,
         "startup_registration": dict(STARTUP),
     }
 
 
 @router.get("/rules/compare")
-def compare_rules(version: int = Query(1, ge=1), include_ablations: bool = Query(False),
+def compare_rules(version: Optional[int] = Query(None, ge=1), include_ablations: bool = Query(False),
                   db: Session = Depends(get_db)):
+    if version is None:                                       # default: the latest version
+        version = max((r.version for r in registry.RULE_VERSIONS), default=1)
     rows = registry.primary_rules(version) + (registry.ablation_rules(version) if include_ablations else [])
     if not rows:
         raise HTTPException(status_code=404, detail=f"no rule versions with version={version}")
@@ -115,6 +144,8 @@ def compare_rules(version: int = Query(1, ge=1), include_ablations: bool = Query
                       "differs": len({repr(v) for v in vals.values()}) > 1})
     reg = _registered(db)
     t = primaries[0].template if primaries else rows[0].template
+    prev = registry.primary_rules(version - 1) if version > 1 else []
+    template_diff = _template_diff(prev[0].template, t) if prev else None
     return {
         "version": version,
         "rule_ids": [r.rule_id for r in rows],
@@ -122,12 +153,30 @@ def compare_rules(version: int = Query(1, ge=1), include_ablations: bool = Query
         "template_hash": template_hashes[0] if identical else None,
         "template_hashes": template_hashes,
         "template_id": t.template_id,
+        "decision_time": t.entry.decision_time,
+        "previous_version": version - 1 if prev else None,
+        "template_diff_vs_previous": template_diff,
         "comparators": to_plain(t.comparators),
         "thresholds": table,
         "rules": [_with_registration(r.summary(), reg) for r in rows],
         "note": "Profiles differ only in entry thresholds; exits, sizing, execution, DTE, strikes and "
                 "wings are the shared template (identical hash). Ablations only switch entry gates off.",
     }
+
+
+def _template_diff(a, b) -> list[dict]:
+    """Leaf fields that differ between two templates (dotted paths)."""
+    out: list[dict] = []
+
+    def walk(x, y, path):
+        if isinstance(x, dict) and isinstance(y, dict):
+            for k in sorted(set(x) | set(y)):
+                walk(x.get(k), y.get(k), f"{path}.{k}" if path else k)
+        elif x != y:
+            out.append({"field": path, "previous": x, "this": y})
+
+    walk(to_plain(a), to_plain(b), "")
+    return out
 
 
 @router.get("/rules/{rule_id}")

@@ -85,7 +85,7 @@ def _aware(ts: dt.datetime, what: str) -> dt.datetime:
     return ts.astimezone(IST)
 
 
-ENTRY_TIER_SAME_SESSION = "TIER_B_SNAPSHOT"     # live: fill on the decision session (10:00 snapshot rule)
+ENTRY_TIER_SAME_SESSION = "TIER_B_SNAPSHOT"     # live: fill on the decision session (decision-time snapshot rule)
 ENTRY_TIER_NEXT_SESSION = "TIER_B_DAILY"        # daily DERIVED-EOD: fill on the NEXT exchange session
 
 

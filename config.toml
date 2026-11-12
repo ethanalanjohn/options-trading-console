@@ -11,18 +11,38 @@ symbol = "NIFTY"
 [schedule]
 timezone = "Asia/Kolkata"
 # Regular snapshots (HH:MM, IST) — each is one full pass over every tracked
-# expiry.  10:00 is the IRON_CONDOR_V1 decision time (H2).
+# expiry.  (10:00 was the IRON_CONDOR_V1 version-1 decision time; it stays a
+# regular tick.  Version 2 decides at 15:00 — see v1_decision_time.)
 regular_times = [
     "09:20","09:35","10:00","10:05","10:35","11:05","11:35",
     "12:05","12:35","13:05","13:35","14:05","14:35",
     "15:05","15:15","15:25"
 ]
-# V1 evaluation time; always a full-pass tick even if dropped from regular_times.
-v1_decision_time = "10:00"
+# V1 paper evaluation time.  Must equal the paper rule version's template
+# decision time (rules toml [experiment].paper_rule_version = 2 → 15:00:00,
+# the user's instruction of 2026-11-12: the laptop is usually not open at
+# 10:00).  If it disagrees the scheduler logs a warning and uses the rule's.
+# The decision time always gets a full pass: inside the paper eval job right
+# after the decision capture (capture on), or as a regular tick (capture off).
+v1_decision_time = "15:00"
+# Decision capture: NSE stamps its chain ~20-40 s before we fetch it, so a
+# single fetch at the decision instant holds pre-decision quotes.  From
+# 15:00:00 the expiries in the V1 DTE window are re-polled every
+# v1_decision_poll_s (only chains stamped >= 15:00:00 are stored) until each
+# has one, for at most v1_decision_capture_window_s, holding the feed lock for
+# that whole window.  It must end before the next capture (15:05).  Capture
+# timing only; the rules are unchanged.
+v1_decision_capture = true
+v1_decision_poll_s = 5
+v1_decision_capture_window_s = 90
 # 15-min marking grid (H2): a chain capture every mark_interval_min from
 # mark_start to mark_end, so every horizon expiry is sampled at <= 15-min
-# spacing.  Grid times that are already regular ticks (10:00, 15:15) are not
-# registered twice.  mark_scope: "full" = same expiries as a regular tick;
+# spacing PER CRON TICK.  Actual fetch times trail the tick by the pass time;
+# at the decision minute (capture on) the expiries outside the DTE window and
+# open-position expiries are fetched only after the capture returns, i.e. up
+# to v1_decision_capture_window_s (90 s) plus the pass time after 15:00:00.
+# The 15:00 paper mark waits for them (WAIT_FOR_CAPTURE_S), nothing is lost.  Grid times that are already regular ticks (10:00, 15:15), or the
+# decision time (15:00, captured by the paper eval job), are not registered twice.  mark_scope: "full" = same expiries as a regular tick;
 # "band" = only calendar DTE in [mark_band_dte_min, mark_band_dte_max] (plus
 # open positions); "auto" = full unless the estimated pass time
 # (contracts × (fetch_spacing_s + measured fetch time)) exceeds

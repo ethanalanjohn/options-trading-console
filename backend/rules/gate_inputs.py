@@ -10,7 +10,7 @@ Every input says honestly whether it is available, and why not:
                  OTM put below and OTM call above the forward.
                * IV, daily (TIER_B_DAILY, DERIVED-EOD): pricing.implied_vol on
                  the TRADED closes of the PREVIOUS session (the last closes
-                 known before 10:00), same bracketing rule; the decision day's
+                 known before the decision: 10:00 v1, 15:00 v2 — D closes at 15:30), same bracketing rule; the decision day's
                  own closes would be look-ahead.  Labelled.
                * Both bracketing strikes must lie within ATM_MAX_DIST_FRAC of the
                  forward ("near ATM"), else unavailable.

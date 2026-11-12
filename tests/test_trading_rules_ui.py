@@ -85,7 +85,9 @@ class TestSectionsReadTheApi:
     def test_a_strategy_configuration(self):
         load, render = _fn("trLoadConfig"), _fn("trRenderConfig")
         assert "api('/api/rules')" in load
-        assert "api('/api/rules/compare?version=1&include_ablations=true')" in load
+        # compare defaults to the latest version (2026-11-12: two versions exist)
+        assert "api('/api/rules/compare?include_ablations=true')" in load
+        assert "version=1" not in load
         assert "/api/rules/${encodeURIComponent(firstPrimary)}" in load and ".template" in load
         for f in ("content_hash", "template_hash", "profile_hash", "registered_at", "validation_status",
                   "assumptions", "thresholds", "template_identical"):
@@ -111,7 +113,9 @@ class TestSectionsReadTheApi:
         assert "x.result_label === 'DERIVED-EOD'" in body
         assert "DERIVED-EOD — decision on day d end-of-day data, execution at the next session" in body
         assert "Not execution-grade" in body
-        assert "10:00 snapshot rule" in body
+        # the decision time comes from the run's stored config (10:00 v1 / 15:00 v2)
+        assert "${dt} snapshot rule" in body and "x.config" in body and "decision_time" in body
+        assert "10:00" not in body.replace("10:00 (v1)", "")
         assert "x.equity_source" in body and "x.data_tier" in body
 
     def test_c_entry_log_paginated_per_variant(self):
@@ -308,11 +312,15 @@ class TestPaperLatest:
         from backend.rules.paper import run_paper_evaluation
         eng = _engine(tmp_path, "paper_s6.db")
         job = TestPaperJob()
-        job._live_day(eng, dt.date(2026, 11, 2))
-        run_paper_evaluation(eng, now=IST.localize(dt.datetime(2026, 11, 2, 10, 3)), wait_s=0)
-        job._live_day(eng, dt.date(2026, 11, 3), sid0=500)
-        run_paper_evaluation(eng, now=IST.localize(dt.datetime(2026, 11, 3, 10, 3)), wait_s=0)
+        # the paper rule version is 2 (15:00) since 2026-11-12
+        job._live_day(eng, dt.date(2026, 11, 2), at=dt.time(15, 0))
+        run_paper_evaluation(eng, now=IST.localize(dt.datetime(2026, 11, 2, 15, 3)), wait_s=0)
+        job._live_day(eng, dt.date(2026, 11, 3), sid0=500, at=dt.time(15, 0))
+        run_paper_evaluation(eng, now=IST.localize(dt.datetime(2026, 11, 3, 15, 3)), wait_s=0)
         out = R.paper_latest(eng)
+        assert out["paper_rule_version"] == 2 and out["decision_time"] == "15:00:00"
+        assert out["decision_rule"].startswith("15:00 IST")
+        assert {v["version"] for v in out["variants"]} == {2} and all(v["paper_active"] for v in out["variants"])
         assert out["latest_session"] == "2026-11-03"
         assert len(out["variants"]) == 12 and {v["session_date"] for v in out["variants"]} == {"2026-11-03"}
         stored = {r["rule_id"]: r for r in _q(eng, "SELECT rule_id, status, first_failed_gate, decision_ts_ist "
@@ -322,7 +330,7 @@ class TestPaperLatest:
             s = stored[v["rule_id"]]
             assert (v["status"], v["first_failed_gate"], v["decision_ts_ist"]) == \
                    (s["status"], s["first_failed_gate"], s["decision_ts_ist"])
-            assert v["decision_ts_ist"].endswith("T10:00:00+05:30")
+            assert v["decision_ts_ist"].endswith("T15:00:00+05:30")
             assert v["open_position"] is None
             assert v["reason"] is None or v["reason"].startswith(f"{v['first_failed_gate']}: ")
 

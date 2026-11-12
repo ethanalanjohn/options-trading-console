@@ -22,8 +22,9 @@ Staleness guard: the /recommend endpoint (M5) will refuse to emit a
 recommendation if the most recent snapshot is older than
 killswitch.data_staleness_min minutes.  /health surfaces this flag.
 
-H2 (V1-grade forward capture): a full-pass tick at [schedule].v1_decision_time
-(10:00), a 15-min mark grid (`mark_HHMM` → _mark_tick, 09:30–15:15), the
+H2 (V1-grade forward capture): a full pass at [schedule].v1_decision_time
+(15:00 for rule version 2; run by the paper eval job right after the decision
+capture, or as a regular tick when the capture is off), a 15-min mark grid (`mark_HHMM` → _mark_tick, 09:30–15:15), the
 exchange "as of" stamp and our fetch time on every chain_snapshot, and an
 evening `history_eod` job (H1 bhavcopy ingest + India VIX refresh).
 
@@ -205,6 +206,8 @@ def write_snapshot(
     target_dte: int = 5,
     *,
     force: bool = False,
+    min_interval_s: float | None = None,
+    not_before: dt.datetime | None = None,
 ) -> str:
     """Fetch the current chain and persist it.  Never raises.
 
@@ -213,6 +216,11 @@ def write_snapshot(
     `force` only bypasses the non-trading-day shortcut (used at startup and
     for manual refreshes so a missed closing snapshot can still be picked
     up).  It never bypasses the freshness checks in _stamp_and_persist.
+
+    `min_interval_s` overrides the per-contract throttle
+    (_FETCH_MIN_INTERVAL_S) for one call; `not_before` (the V1 decision
+    capture) refuses to store a chain whose exchange stamp is earlier than
+    that instant ("skipped:before_not_before") — see capture_decision_quotes.
     """
     try:
         settings = get_settings()
@@ -238,20 +246,27 @@ def write_snapshot(
         key = (sym, expiry.isoformat())
         mono = time.monotonic()
         last = _last_fetch.get(key)
-        if last is not None and mono - last < _FETCH_MIN_INTERVAL_S:
+        min_gap = _FETCH_MIN_INTERVAL_S if min_interval_s is None else max(0.0, float(min_interval_s))
+        if last is not None and mono - last < min_gap:
             return "skipped:throttled"
         _last_fetch[key] = mono
 
         log.info("write_snapshot: %s %s via %s", sym, expiry, feed.name)
         snap: ChainSnapshot = feed.chain(sym, expiry)
-        return _stamp_and_persist(snap, now_ist, settings)
+        return _stamp_and_persist(snap, now_ist, settings, not_before=not_before)
     except Exception as exc:                       # scheduler jobs must not die
         log.exception("write_snapshot failed: %s", exc)
         return "failed"
 
 
-def _stamp_and_persist(snap: ChainSnapshot, now_ist: dt.datetime, settings) -> str:
-    """Validate, time-stamp and store one fetched snapshot."""
+def _stamp_and_persist(snap: ChainSnapshot, now_ist: dt.datetime, settings,
+                       *, not_before: dt.datetime | None = None) -> str:
+    """Validate, time-stamp and store one fetched snapshot.
+
+    `not_before`: an ok chain whose as-of time (exchange stamp, else the
+    fetch time) is earlier than this instant is not stored
+    ("skipped:before_not_before").  Used only by the V1 decision capture,
+    whose polls would otherwise store a run of pre-decision chains."""
     # When we asked; kept even when ts_ist is re-stamped to the exchange time.
     snap.fetched_ts_ist = now_ist.isoformat(timespec="seconds")
     in_session = is_nse_open_now(now_ist) or (
@@ -275,6 +290,11 @@ def _stamp_and_persist(snap: ChainSnapshot, now_ist: dt.datetime, settings) -> s
             snap.status, snap.legs = "failed", []
             snap.error = f"unusable exchange timestamp {snap.data_ts_ist!r}"
             as_of = now_ist
+        elif not_before is not None and as_of < not_before:
+            log.info("Snapshot skipped: %s %s — exchange data as of %s is before %s",
+                     snap.symbol, snap.expiry, as_of.isoformat(timespec="seconds"),
+                     not_before.isoformat(timespec="seconds"))
+            return "skipped:before_not_before"
         else:
             # Stamp by when the data is from, not when we downloaded it.
             snap.ts_ist = as_of.isoformat(timespec="seconds")
@@ -288,6 +308,9 @@ def _stamp_and_persist(snap: ChainSnapshot, now_ist: dt.datetime, settings) -> s
                     snap.symbol, snap.expiry, snap.ts_ist,
                 )
                 return "skipped:no_new_data"
+    elif snap.status == "ok" and not_before is not None and now_ist < not_before:
+        # No exchange stamp: the fetch time is the as-of time.
+        return "skipped:before_not_before"
     elif snap.status == "ok" and not in_session:
         # Feed has no "as of" time, so outside the session we cannot tell a
         # live quote from a replay of the close.  Do not store it.
@@ -963,7 +986,22 @@ def _build_scheduler(settings) -> BackgroundScheduler:
     # One job per tick (not three firing in the same second) so the feed's
     # single requests.Session is never used from two threads at once and the
     # inter-request pacing holds.
-    # full_tick_times() = regular_times ∪ {v1_decision_time} (10:00).
+    # The decision time comes from the PAPER rule version's template (rules
+    # are authoritative); [schedule].v1_decision_time must agree, and is
+    # overridden with a warning when it does not.
+    from backend.rules import paper as _paper
+    ph, pm = _paper.decision_hm()
+    rule_hm = f"{ph:02d}:{pm:02d}"
+    if settings.schedule.v1_decision_time != rule_hm:
+        log.warning("[schedule].v1_decision_time %s disagrees with the paper rule version's decision time %s "
+                    "(rules toml [experiment].paper_rule_version): scheduling at %s",
+                    settings.schedule.v1_decision_time, rule_hm, rule_hm)
+        settings = settings.model_copy(update={
+            "schedule": settings.schedule.model_copy(update={"v1_decision_time": rule_hm})})
+    # full_tick_times(): regular_times, plus the decision time when the
+    # decision capture is OFF; with the capture ON the decision time's full
+    # pass runs inside v1_paper_eval_job, right after the capture (never as a
+    # competing job in the same second).
     for time_str in settings.schedule.full_tick_times():
         h, m = (int(x) for x in time_str.split(":"))
         scheduler.add_job(
@@ -975,7 +1013,8 @@ def _build_scheduler(settings) -> BackgroundScheduler:
         )
 
     # H2: 15-minute marking grid (09:30 → 15:15).  Times already covered by a
-    # full tick above are not registered again; the rest run _mark_tick.
+    # full tick above (or by the eval job's full pass at the decision time)
+    # are not registered again; the rest run _mark_tick.
     for time_str in settings.schedule.mark_only_times():
         h, m = (int(x) for x in time_str.split(":"))
         scheduler.add_job(
@@ -1042,13 +1081,15 @@ def _build_scheduler(settings) -> BackgroundScheduler:
         **_CHAIN_JOB_OPTS,
     )
 
-    # S5: IRON_CONDOR_V1 PAPER evaluation at the template decision time (10:00
-    # IST, Mon–Fri; the job itself skips exchange holidays and waits for the
-    # 10:00 capture), and a paper MARK job on every 15-min grid time.  Paper
-    # only: shadow tables, never an order.  Ids avoid the snap_/mark_ prefixes
-    # of the capture jobs.
-    from backend.rules import paper as _paper
-    ph, pm = _paper.decision_hm()
+    # S5: IRON_CONDOR_V1 PAPER evaluation at the paper rule version's decision
+    # time (15:00 IST for version 2, Mon–Fri; the job captures the decision
+    # quotes, runs the decision-time full pass, skips exchange holidays and
+    # waits for the capture), and a paper MARK job on every 15-min grid time
+    # (v1paper_mark_1500 reads the DB only — it never takes the feed lock, so
+    # it cannot delay the capture; it waits for the capture / full pass to
+    # store its position's expiry).  Paper only: shadow tables, never an
+    # order.  Ids avoid the snap_/mark_ prefixes of the capture jobs.
+    log.info("V1 paper evaluation scheduled at %s IST (rule version %d)", rule_hm, _paper.paper_rule_version())
     scheduler.add_job(
         v1_paper_eval_job,
         CronTrigger(hour=ph, minute=pm, timezone=tz, day_of_week="mon-fri"),
@@ -1196,16 +1237,207 @@ def history_eod_job() -> dict:
     return out
 
 
+# ---------------------------------------------------------------------------
+# V1 decision capture — the first quotes stamped at/after the decision instant
+# (the paper rule version's entry.decision_time: 15:00:00 for version 2;
+# the history below is from version 1's 10:00:00)
+# ---------------------------------------------------------------------------
+#
+# The V1 data-quality gate (I6) takes the FIRST snapshot of the selected
+# expiry whose exchange stamp is at/after the decision instant (10:00:00) and
+# rejects it unless that stamp is within 60 s of the decision.  NSE's option
+# chain is stamped ~20–40 s before we fetch it (median ~30 s on the
+# 2026-11-05..12 captures), so the 10:00:00 regular tick always stores data
+# as of ~09:59:30 (pre-decision, refused) and the next tick's 10:04:39 quotes
+# are 279 s late: every V1 evaluation was REJECTED_DATA_QUALITY by
+# construction (2026-11-12).  This capture polls the expiries in the
+# template's DTE window from the decision instant onward, every
+# [schedule].v1_decision_poll_s, bypassing the 30 s throttle and storing
+# only chains stamped at/after the decision, until each has one or
+# [schedule].v1_decision_capture_window_s has passed.  The first stored chain
+# is then stamped within ~one poll of the decision.  The rules (I6, its 60 s
+# bound, the snapshot-selection rule) are unchanged: only WHEN data is
+# captured changes.
+
+def decision_capture_entries(symbol: str, today: dt.date) -> tuple[list[tuple[str, dt.date | None]], tuple[int, int]]:
+    """Tracked expiries whose calendar DTE lies in the PAPER rule version's
+    template DTE window (the only expiries the decision can select), plus
+    that window."""
+    from backend.rules.paper import paper_rules
+    w = paper_rules()[0].template.dte
+    lo, hi = int(w.window_min_days), int(w.window_max_days)
+    return band_entries(tracked_expiries(symbol, today), today, lo, hi), (lo, hi)
+
+
+def _first_snapshot_at_or_after(symbol: str, expiry_iso: str, ts_iso: str):
+    with get_session() as db:
+        row = (
+            db.query(SnapModel.id, SnapModel.ts_ist, SnapModel.fetched_ts_ist)
+            .filter(SnapModel.symbol == symbol, SnapModel.expiry == expiry_iso,
+                    SnapModel.status == "ok", SnapModel.ts_ist >= ts_iso,
+                    SnapModel.ts_ist < ts_iso[:10] + "T99")
+            .order_by(SnapModel.ts_ist.asc(), SnapModel.id.asc())
+            .first()
+        )
+    return None if row is None else {"id": row[0], "ts_ist": row[1], "fetched_ts_ist": row[2]}
+
+
+# A decision-capture run that starts more than this before the decision
+# instant is a stale misfire catch-up (see capture_decision_quotes) and is
+# skipped.  Within it, the run waits for the instant while holding the feed
+# lock, so the lock is held at most this + the capture window.
+DECISION_CAPTURE_MAX_EARLY_S = 60.0
+
+# A paper mark job whose grid instant is more than this in the future is a
+# misfire catch-up of a missed earlier tick (v1_paper_mark_job).
+MARK_GRID_FUTURE_TOLERANCE_S = 60.0
+
+
+def capture_decision_quotes(symbol: str | None = None, *, decision_ts: dt.datetime | None = None) -> dict:
+    """Poll the V1 DTE-window expiries until each has an ok chain stamped
+    at/after the decision instant (see the block comment above).  Never
+    raises; never places an order.  Returns a report dict."""
+    out: dict = {"expiries": {}, "polls": 0}
+    try:
+        settings = get_settings()
+        cfg = settings.schedule
+        sym = symbol or settings.symbols.symbol
+        now = _now_ist()
+        today = now.date()
+        out["date"] = today.isoformat()
+        if not getattr(cfg, "v1_decision_capture", True):
+            out["skipped"] = "disabled ([schedule].v1_decision_capture = false)"
+            return out
+        if not is_trading_day(today):
+            out["skipped"] = "not a trading day"
+            return out
+        if decision_ts is None:
+            from backend.rules.paper import decision_hm
+            h, m = decision_hm()
+            decision_ts = now.replace(hour=h, minute=m, second=0, microsecond=0)
+        poll_s = max(0.5, float(cfg.v1_decision_poll_s))
+        deadline = decision_ts + dt.timedelta(seconds=float(cfg.v1_decision_capture_window_s))
+        out["decision_ts_ist"] = decision_ts.isoformat(timespec="seconds")
+        out["deadline_ist"] = deadline.isoformat(timespec="seconds")
+        if now > deadline:
+            out["skipped"] = "started after the capture window (late catch-up run)"
+            log.info("V1 decision capture %s: %s", today, out["skipped"])
+            return out
+        if now < decision_ts - dt.timedelta(seconds=DECISION_CAPTURE_MAX_EARLY_S):
+            # A run this early is not today's decision run: it is the misfire
+            # catch-up of a MISSED earlier decision run (laptop asleep at the
+            # decision time; misfire_grace_time=None, coalesce=True) firing on
+            # wake.  Waiting here would hold the feed lock for hours and starve
+            # every other pass (review finding 2026-11-12), so do not wait, do
+            # not take the lock, do not fetch.  Today's own run fires normally.
+            out["skipped"] = ("fired more than %.0f s before the decision instant "
+                              "(stale catch-up of a missed decision run)" % DECISION_CAPTURE_MAX_EARLY_S)
+            out["stale_early"] = True
+            log.info("V1 decision capture %s: %s", today, out["skipped"])
+            return out
+        entries, window = decision_capture_entries(sym, today)
+        out["dte_window"] = list(window)
+        dec_iso = decision_ts.isoformat(timespec="seconds")
+        pending = [e for _, e in entries]
+        if not pending:
+            out["skipped"] = f"no tracked expiry with calendar DTE in {window}"
+            log.warning("V1 decision capture %s: %s", today, out["skipped"])
+            return out
+        attempts = {e: [] for e in pending}
+        pending = [e for e in pending if not _have_snapshot_at_or_after(sym, e.isoformat(), dec_iso)]
+        spacing = _request_spacing_s(settings, get_active_feed())
+        # The feed lock is held for the WHOLE polling window (sleeps included,
+        # bounded by the deadline), so no other pass — a regular tick, a mark
+        # tick, catch-up — can take the feed between two polls and push the
+        # first post-decision stamp past I6's 60 s bound.  Review finding
+        # 2026-11-12: releasing it during the poll sleep let a competing
+        # full pass (15 s typical, 80–90 s with NSE retries) run first.
+        if pending:
+            remaining = max(0.0, (deadline - _now_ist()).total_seconds())
+            if not _PASS_LOCK.acquire(timeout=remaining):
+                log.warning("V1 decision capture %s: feed busy until the window closed", today)
+                pending = []
+            else:
+                try:
+                    while pending:
+                        now = _now_ist()
+                        if now > deadline:
+                            break
+                        if now < decision_ts:               # fired early: never store pre-decision quotes
+                            _sleep(min(poll_s, (decision_ts - now).total_seconds()))
+                            continue
+                        out["polls"] += 1
+                        for i, e in enumerate(list(pending)):
+                            if i and spacing > 0:
+                                _sleep(spacing)       # every poll hits the feed (a refused early chain too)
+                            st = write_snapshot(symbol=sym, expiry=e, min_interval_s=0.0, not_before=decision_ts)
+                            attempts[e].append(st)
+                            if _have_snapshot_at_or_after(sym, e.isoformat(), dec_iso):
+                                pending.remove(e)
+                        if pending:
+                            _sleep(min(poll_s, max(0.0, (deadline - _now_ist()).total_seconds()) + 1e-3))
+                finally:
+                    _PASS_LOCK.release()
+        for e, sts in attempts.items():
+            first = _first_snapshot_at_or_after(sym, e.isoformat(), dec_iso)
+            rec = {"fetch_statuses": sts, "first_at_or_after_decision": first}
+            if first:
+                t = dt.datetime.fromisoformat(first["ts_ist"])
+                rec["lag_after_decision_s"] = round((t - decision_ts).total_seconds(), 1)
+            out["expiries"][e.isoformat()] = rec
+            if first:
+                log.info("V1 decision capture %s: %s first quotes at/after %s stamped %s (+%.0f s, %d fetch(es))",
+                         today, e, decision_ts.time(), first["ts_ist"], rec["lag_after_decision_s"], len(sts))
+            else:
+                log.warning("V1 decision capture %s: %s has NO quotes stamped at/after %s by %s "
+                            "(%d fetch(es): %s) — the data-quality gate will reject",
+                            today, e, decision_ts.time(), deadline.time(), len(sts), sts[-3:])
+        return out
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("V1 decision capture failed: %s", exc)
+        out["error"] = f"{type(exc).__name__}: {exc}"
+        return out
+
+
 def v1_paper_eval_job() -> dict:
-    """S5: evaluate every V1 rule version on today's 10:00 snapshot (paper mode,
-    one shadow ledger per variant).  Never places an order; never raises."""
+    """S5: at the paper rule version's decision time (15:00 IST for version 2):
+
+      1. capture the decision quotes (capture_decision_quotes; holds the feed
+         lock for its whole polling window);
+      2. when the capture is enabled, the decision time's FULL refresh pass
+         (every other tracked expiry) — run here, after the capture, instead
+         of as a separate snap_/mark_ cron job firing in the same second and
+         competing for the feed (see ScheduleSettings.full_tick_times);
+      3. evaluate the paper rule version on today's decision snapshot (paper
+         mode, one shadow ledger per variant).
+
+    Never places an order; never raises."""
+    cap = capture_decision_quotes()
+    full = None
+    stale = isinstance(cap, dict) and bool(cap.get("stale_early"))
+    try:
+        # A stale catch-up run (fired hours before today's decision instant)
+        # does no decision-time full pass: the catch-up / regular ticks own
+        # the feed then, and the evaluation below reports "before the
+        # decision time" without opening anything.
+        if not stale and getattr(get_settings().schedule, "v1_decision_capture", True):
+            full = refresh_all_chains()
+            if isinstance(cap, dict):
+                cap["full_pass_contracts"] = len(full)
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("V1 decision-time full pass failed: %s", exc)
+        if isinstance(cap, dict):
+            cap["full_pass_error"] = f"{type(exc).__name__}: {exc}"
     try:
         from backend.db.session import _engine
         from backend.rules.paper import run_paper_evaluation
-        return run_paper_evaluation(_engine)
+        res = run_paper_evaluation(_engine)
+        if isinstance(res, dict):
+            res["decision_capture"] = cap
+        return res
     except Exception as exc:                       # scheduler jobs must not die
         log.exception("V1 paper evaluation failed: %s", exc)
-        return {"error": f"{type(exc).__name__}: {exc}"}
+        return {"error": f"{type(exc).__name__}: {exc}", "decision_capture": cap}
 
 
 def v1_paper_mark_job(grid_time: str | None = None) -> dict:
@@ -1217,7 +1449,21 @@ def v1_paper_mark_job(grid_time: str | None = None) -> dict:
         g = None
         if grid_time:
             h, m = (int(x) for x in grid_time.split(":"))
-            g = _now_ist().replace(hour=h, minute=m, second=0, microsecond=0)
+            now = _now_ist()
+            g = now.replace(hour=h, minute=m, second=0, microsecond=0)
+            if g > now + dt.timedelta(seconds=MARK_GRID_FUTURE_TOLERANCE_S):
+                # Misfire catch-up of a tick missed on an earlier day (laptop
+                # asleep; misfire_grace_time=None): today's grid instant is
+                # still hours away, so no snapshot can satisfy a wait for it.
+                # Mark what is already stored, up to now, without waiting —
+                # never block a worker thread for the full wait budget.
+                res = run_paper_marks(_engine, grid_ts=None, wait_s=0.0)
+                if isinstance(res, dict):
+                    res["catch_up_note"] = (f"grid {grid_time} is in the future at {now.strftime('%H:%M')} "
+                                            "(missed earlier tick): marked stored snapshots up to now, no wait")
+                log.info("V1 paper mark %s fired at %s (misfire catch-up): no wait", grid_time,
+                         now.strftime("%H:%M"))
+                return res
         return run_paper_marks(_engine, grid_ts=g)          # live clock: marks up to when the wait ends
     except Exception as exc:                       # scheduler jobs must not die
         log.exception("V1 paper mark failed: %s", exc)

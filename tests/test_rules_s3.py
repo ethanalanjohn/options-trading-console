@@ -629,7 +629,7 @@ class TestModels:
     def test_v1_hashes_unchanged(self):
         """S3 changes no rule definition (I2 is applied as ledger behaviour)."""
         import tests.test_rules_v1 as v1
-        got = {rv.rule_id: rv.content_hash for rv in registry.RULE_VERSIONS}
+        got = {rv.rule_id: rv.content_hash for rv in registry.RULE_VERSIONS if rv.version == 1}
         assert {k: got[k] for k in v1.PINNED_HASHES} == v1.PINNED_HASHES   # S4 only added rule_ids
         assert registry.get_rule("IRON_CONDOR_V1_BALANCED", 1).template.sizing.aggregate_scope == \
             "all_v1_variants_same_mode_and_experiment"

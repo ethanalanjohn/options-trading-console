@@ -17,7 +17,7 @@ other) plus, under that id:
 Tiers
   daily  TIER_B_DAILY, every result labelled DERIVED-EOD.  The decision for
          session d is made on d's bhavcopy closes (rules.select.BhavcopyAdapter;
-         the evaluator's decision instant is still recorded as 10:00 because
+         the evaluator's decision instant is still recorded at the template time because
          the evaluator requires the template time).  An APPROVED entry executes
          at the NEXT exchange session's traded closes of the same four
          contracts — the daily analogue of "next executable quote", so a
@@ -35,9 +35,12 @@ Tiers
          touch/EV off, R3 year-complete event coverage for UNION_BUDGET and
          IN_ELECTION_RESULT (its own event input; every other variant gets the
          strict one).  Results: DERIVED-EOD, not execution-grade.
-  live   TIER_B_SNAPSHOT.  The 10:00 snapshot rule of rules.select.LiveSnapshot-
-         Adapter; an APPROVED entry fills at that snapshot's quotes (sell bid,
-         buy ask; I6 requires them stamped at/after 10:00 and within 60 s).
+  live   TIER_B_SNAPSHOT.  The decision-time snapshot rule of rules.select.
+         LiveSnapshotAdapter (the template's entry.decision_time: 10:00 for
+         version 1, 15:00 for version 2; "10:00" below reads as that time);
+         an APPROVED entry fills at that snapshot's quotes (sell bid, buy ask;
+         I6 requires them stamped at/after the decision and within 60 s).
+         One run = one template: default_rules() is the LATEST version only.
          Marks: every later ok snapshot of the position's expiry.
 
 Order inside one session (per variant)
@@ -180,8 +183,13 @@ def resolve_equity(explicit: Optional[float], explicit_source: Optional[str] = N
 
 
 def default_rules() -> list[RuleVersion]:
-    """All registered primaries and all ablations (every version)."""
-    return list(registry.RULE_VERSIONS)
+    """The primaries and ablations of the LATEST rule version (version 2 since
+    2026-11-12).  One experiment's session loop runs one template, and
+    versions differ in their template (v2 decides at 15:00:00, v1 at
+    10:00:00), so the default is one version, never a mix.  Earlier versions
+    stay runnable by name: 'RULE_ID@1' (resolve_rules)."""
+    latest = max(r.version for r in registry.RULE_VERSIONS)
+    return [r for r in registry.RULE_VERSIONS if r.version == latest]
 
 
 def resolve_rules(spec: Optional[Iterable[str]]) -> list[RuleVersion]:
@@ -197,6 +205,18 @@ def resolve_rules(spec: Optional[Iterable[str]]) -> list[RuleVersion]:
         if rv not in out:
             out.append(rv)
     return out
+
+
+def check_single_template(rvs: Iterable[RuleVersion]) -> None:
+    """Refuse a rule set whose versions sit on different templates (e.g. v1
+    at 10:00 and v2 at 15:00): one run is one session loop on one template.
+    Called by run_experiment and, before a run is started, by the API."""
+    rvs = list(rvs)
+    if rvs and any(r.template_hash != rvs[0].template_hash for r in rvs):
+        got = sorted({(r.template.template_id, r.version) for r in rvs})
+        raise ExperimentError("rule versions on different templates cannot share one session loop "
+                              f"(got template/version {got}); run each version separately, e.g. "
+                              "--rules IRON_CONDOR_V1_RELAXED@1 and IRON_CONDOR_V1_RELAXED@2")
 
 
 def ensure_experiment_tables(engine) -> list[str]:
@@ -572,7 +592,7 @@ class DailyProvider(_GateInputsMixin):
 
 
 class LiveProvider(_GateInputsMixin):
-    """Live snapshot (TIER_B_SNAPSHOT) inputs: the 10:00 snapshot rule."""
+    """Live snapshot (TIER_B_SNAPSHOT) inputs: the decision-time snapshot rule (10:00 v1, 15:00 v2)."""
     tier = TIER_LIVE
     data_tier = DATA_TIER[TIER_LIVE]
     result_label = RESULT_LABEL[TIER_LIVE]
@@ -657,7 +677,7 @@ class LiveProvider(_GateInputsMixin):
     def execute(self, candidate, decision_date, exec_plan=None, chain=None) -> Execution:
         """Live: the fill IS the decision snapshot's quotes (sell bid / buy ask),
         stamped with that snapshot's exchange data time (I6 already bounds it to
-        [10:00, 10:01])."""
+        [decision, decision + 60 s])."""
         ec = chain.chains.get(candidate.expiry) if chain is not None else None
         ts = (ec.data_ts_ist or ec.captured_ts_ist) if ec is not None else (candidate.data_ts_ist or candidate.as_of)
         if ts is None:
@@ -834,8 +854,7 @@ def run_experiment(engine, *, tier: str, date_from: dt.date, date_to: dt.date,
             if db.query(ExperimentRunRow).filter(ExperimentRunRow.experiment_id == eid).count():
                 raise ExperimentError(f"experiment {eid} already exists: runs never overwrite (use a new id)")
             T = rvs[0].template
-            if any(r.template_hash != rvs[0].template_hash for r in rvs):
-                raise ExperimentError("rule versions on different templates cannot share one session loop")
+            check_single_template(rvs)
             sched = C.load_schedule()
             max_n = max(r.profile.event_window_sessions for r in rvs)
             prov = provider or PROVIDERS[tier](engine, db, T, symbol=symbol, schedule=sched, max_event_window=max_n)
@@ -846,7 +865,9 @@ def run_experiment(engine, *, tier: str, date_from: dt.date, date_to: dt.date,
             cfg = {"tier": tier, "symbol": symbol, "decision_time": T.entry.decision_time,
                    "execution": ("next session's traded closes of the four contracts (DERIVED-EOD daily analogue of "
                                  "'next executable quote'; no same-bar fill)" if tier == TIER_DAILY else
-                                 "the 10:00 snapshot's quotes: sell at bid, buy at ask (I6: stamped >= 10:00, <= 60 s)"),
+                                 f"the {T.entry.decision_time[:5]} snapshot's quotes: sell at bid, buy at ask "
+                                 f"(I6: stamped >= {T.entry.decision_time}, <= "
+                                 f"{T.data_quality.max_quote_age_s} s)"),
                    "marks": ("each later session's closes (DERIVED-EOD)" if tier == TIER_DAILY else
                              "every later ok snapshot of the position's expiry"),
                    "aggregate_scope": "per_variant_ledger (I2 decision, S3)",

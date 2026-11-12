@@ -45,7 +45,7 @@ def coverage_report(bind, symbol: str = "NIFTY", dte_min: int = V1_DTE_MIN,
         "totals": {},
         "vix": {"rows": 0, "first": None, "last": None, "sources": {}},
         "notes": [
-            "Daily end-of-day bars only: no 10:00 entry, no 15-minute checks, no bid/ask.",
+            "Daily end-of-day bars only: no intraday (10:00 v1 / 15:00 v2) entry, no 15-minute checks, no bid/ask.",
             "Rows with traded=false carry NSE's carried-forward close / theoretical settle; "
             "these are not trade prices.",
         ],

@@ -14,7 +14,8 @@ One selector, two data sources behind one adapter interface (`ChainAdapter`):
                         a `traded` flag.  NO bid / ask and NO stored delta.
                         Tier TIER_B_DAILY; every result is labelled DERIVED-EOD:
                         it is an end-of-day reconstruction, never a test of the
-                        10:00 intraday rule.
+                        intraday decision-time rule (10:00 in version 1, 15:00
+                        in version 2).
 
 The selector never prices a leg from a model (no Black-76 price is ever a
 fill), never invents a bid or ask, never moves a leg to a different strike
@@ -79,7 +80,7 @@ LABEL_DERIVED_EOD = "DERIVED-EOD"
 LIVE_TIER_NOTE = ("TIER_B_SNAPSHOT: level-1 top of book from the NSE website scrape, sampled every "
                   "~5–30 min; no per-quote timestamp, no depth")
 DAILY_TIER_NOTE = ("TIER_B_DAILY / DERIVED-EOD: NSE bhavcopy end-of-day closes; no bid/ask, no intraday "
-                   "path; NOT a test of the 10:00 intraday rule")
+                   "path; NOT a test of the intraday decision-time rule")
 DAILY_PRICE_LABEL = "close (EOD, not executable)"
 
 _EPS = 1e-9
@@ -747,7 +748,8 @@ class LiveSnapshotAdapter:
 def select_for_session(adapter, session_date: dt.date, template: StrategyTemplate, spec: Any,
                        decision_ts: Optional[dt.datetime] = None) -> CondorCandidate:
     """Load the session's chain through `adapter` and run select_condor at the
-    template decision time (10:00:00 IST)."""
+    template decision time (entry.decision_time: 10:00:00 IST in version 1,
+    15:00:00 IST in version 2)."""
     if decision_ts is None:
         h, m, s = (int(x) for x in template.entry.decision_time.split(":"))
         decision_ts = IST.localize(dt.datetime.combine(session_date, dt.time(h, m, s)))

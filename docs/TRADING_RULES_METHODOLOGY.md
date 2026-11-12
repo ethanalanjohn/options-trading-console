@@ -74,6 +74,14 @@ The V1 entry gates (IV premium, ADX, stress, touch, event, EV) do not use the R1
 - the stress-event definition;
 - **any assumption's text or status.** Approving A6 or confirming an I-choice changes every version's hash, and therefore needs version 2 of every rule.
 
+**Version 2 (2026-11-12) — the first version bump.** The decision time moved from 10:00:00 to 15:00:00 IST on the user's operational instruction (the laptop running the paper job is usually closed at 10:00) — explicitly **not** a performance-driven change. Mechanics used, all hash-neutral for version 1:
+
+- `[templates.IC_V1_T2] extends = "IC_V1_T1"` with only `entry.decision_time` overridden; the loader deep-merges and strips `extends` before building, so the version-2 template hash covers the fully materialised template.
+- `[[version_assumptions]]` (with a `version` key) attaches A14 to version 2 only; the shared `[[assumptions]]` list — and so every version-1 hash — is unchanged. (The `Assumption` dataclass did not change.)
+- Optional per-rule `created_at` (metadata, not hashed) and `research_families.versions` (selects which primaries a research family derives from; not hashed).
+- `[experiment].paper_rule_version = 2` chooses which registered version runs on paper; `[experiment]` is not part of any hash.
+- `register_all` inserted the version-2 rows and linked each version-1 row's `superseded_by` to its version-2 hash; no other column of a stored row was written.
+
 **How to make one.** Add a new `[templates.*]` and/or `[profiles.*]` block, plus new `[[rules]]` entries with `version + 1`. Leave the version-1 blocks byte-for-byte untouched. `register_all` inserts the new rows and links `superseded_by` on the old ones. Historical rows and their evaluations keep pointing at the old hash.
 
 **Known gaps** (inputs that affect behaviour but are referenced only by id or name, so they are not covered by the hash):
