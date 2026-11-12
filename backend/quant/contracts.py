@@ -51,6 +51,13 @@ WEEKDAY_NAMES: dict[int, str] = {v: k for k, v in WEEKDAYS.items()}
 
 # Fields a dated history record may override (everything the exchange revises).
 DATED_FIELDS = ("lot_size", "strike_step", "tick_size", "expiry_weekday", "multiplier")
+# Lot-size transition fields (merged like DATED_FIELDS; see contract_lot_size()).
+LOT_TRANSITION_FIELDS = ("lot_size_mixed", "lot_size_new", "lot_size_old", "old_lot_last_expiry")
+# A transition rule (old lot for expiries <= old_lot_last_expiry) is applied only
+# to an expiry at most this many calendar days after the session: the circulars
+# state it for weekly and near / mid-month contracts; long-dated options were
+# re-lotted on separate dates.
+TRANSITION_RULE_MAX_DTE = 60
 STATIC_FIELDS = ("currency", "settlement_style", "exercise_style", "settlement_time")
 
 AsOf = Union[dt.date, dt.datetime, str, None]
@@ -81,6 +88,12 @@ class ContractSpec:
     currency: Optional[str]
     history: tuple[dict, ...] = ()           # every dated record, oldest first
     source: str = "config.toml [contracts]"
+    # lot-size revision phasing in on this date (then lot_size is None; resolve
+    # per expiry with contract_lot_size())
+    lot_size_mixed: bool = False
+    lot_size_new: Optional[int] = None
+    lot_size_old: Optional[int] = None
+    old_lot_last_expiry: Optional[dt.date] = None
 
     # ── accessors that refuse clearly ────────────────────────────────────────
     def require(self, field: str) -> Any:
@@ -91,6 +104,10 @@ class ContractSpec:
         return val
 
     def _missing_msg(self, field: str) -> str:
+        if field == "lot_size" and self.covered and self.lot_size_mixed:
+            return (f"{self.symbol} lot_size on {self.as_of.isoformat()} depends on the contract: a lot-size "
+                    f"revision is phasing in (record effective {self.effective_from}); resolve it per expiry "
+                    f"with contracts.contract_lot_size()")
         if field in DATED_FIELDS and not self.covered:
             first = self.history[0]["effective_from"] if self.history else None
             return (
@@ -121,6 +138,7 @@ class ContractSpec:
         d["effective_from"] = self.effective_from.isoformat() if self.effective_from else None
         d["settlement_time"] = self.settlement_time.strftime("%H:%M") if self.settlement_time else None
         d["expiry_weekday_name"] = self.expiry_weekday_name
+        d["old_lot_last_expiry"] = self.old_lot_last_expiry.isoformat() if self.old_lot_last_expiry else None
         d["history"] = [dict(h) for h in self.history]
         return d
 
@@ -197,8 +215,10 @@ def _parse_time(v: Any) -> Optional[dt.time]:
 
 def _record_dict(rec: Any) -> dict:
     d = {"effective_from": _to_date(_field(rec, "effective_from"))}
-    for f in DATED_FIELDS + ("note",):
+    for f in DATED_FIELDS + LOT_TRANSITION_FIELDS + ("note", "sources"):
         d[f] = _field(rec, f)
+    if d["old_lot_last_expiry"] is not None:
+        d["old_lot_last_expiry"] = _to_date(d["old_lot_last_expiry"])
     return d
 
 
@@ -223,6 +243,7 @@ def spec_for(symbol: Optional[str] = None, as_of: AsOf = None, cfg: Any = None) 
     history = sorted((_record_dict(r) for r in (_field(section, "history") or [])),
                      key=lambda r: r["effective_from"])
     merged: dict[str, Any] = {f: _field(section, f) for f in DATED_FIELDS}
+    merged.update({f: None for f in LOT_TRANSITION_FIELDS})
     effective: Optional[dt.date] = None
     covered = False
     for rec in history:
@@ -233,6 +254,19 @@ def spec_for(symbol: Optional[str] = None, as_of: AsOf = None, cfg: Any = None) 
         for f in DATED_FIELDS:
             if rec.get(f) is not None:
                 merged[f] = rec[f]
+        if rec.get("lot_size_mixed") is not None:
+            # a record that opens or closes a transition replaces the whole rule:
+            # an earlier transition's old/new lots and cut-off are never inherited
+            for f in LOT_TRANSITION_FIELDS:
+                merged[f] = rec.get(f)
+        else:
+            for f in LOT_TRANSITION_FIELDS:
+                if rec.get(f) is not None:
+                    merged[f] = rec[f]
+    mixed = bool(merged.get("lot_size_mixed"))
+    if mixed:
+        # the date alone does not determine the lot (contract_lot_size() resolves it per expiry)
+        merged["lot_size"] = None
     # Symbol-level values are asserted for every date; a history record only
     # overrides from its effective_from on.  So with lot_size written only in
     # a record, an earlier as_of sees lot_size=None and the accessor refuses.
@@ -242,7 +276,9 @@ def spec_for(symbol: Optional[str] = None, as_of: AsOf = None, cfg: Any = None) 
     tick = merged.get("tick_size")
     mult = merged.get("multiplier")
     hist_out = tuple(
-        {**r, "effective_from": r["effective_from"].isoformat()} for r in history
+        {**r, "effective_from": r["effective_from"].isoformat(),
+         "old_lot_last_expiry": r["old_lot_last_expiry"].isoformat() if r.get("old_lot_last_expiry") else None}
+        for r in history
     )
     return ContractSpec(
         symbol=symbol,
@@ -259,7 +295,78 @@ def spec_for(symbol: Optional[str] = None, as_of: AsOf = None, cfg: Any = None) 
         multiplier=float(mult) if mult is not None else None,
         currency=_field(section, "currency"),
         history=hist_out,
+        lot_size_mixed=mixed,
+        lot_size_new=int(merged["lot_size_new"]) if mixed and merged.get("lot_size_new") is not None else None,
+        lot_size_old=int(merged["lot_size_old"]) if mixed and merged.get("lot_size_old") is not None else None,
+        old_lot_last_expiry=merged.get("old_lot_last_expiry") if mixed else None,
     )
+
+
+@dataclass(frozen=True)
+class ContractLot:
+    """The lot size of ONE contract series (symbol + expiry) on one session."""
+    lot_size: Optional[int]          # None = unknown → the caller refuses
+    source: str                      # where the value came from / why it is unknown
+    mismatch: Optional[str] = None   # set when the exchange-printed lot contradicts the dated spec
+
+
+def contract_lot_size(spec: Any, expiry: Optional[Union[dt.date, str]],
+                      printed: Iterable[Optional[int]] = (),
+                      session: Optional[dt.date] = None) -> ContractLot:
+    """Lot size of the contract expiring on `expiry`, as of `spec.as_of` (or `session`).
+
+    `printed`  the lot sizes the exchange printed for that series' rows that
+               session (UDiFF bhavcopy NewBrdLotQty); empty for legacy / live data.
+
+    Outside a lot-size transition the dated spec decides and a printed lot is a
+    cross-check (a disagreement is returned as `mismatch`).  During a
+    transition (`spec.lot_size_mixed`) the printed lot decides; without one the
+    record's rule "expiries on/before old_lot_last_expiry keep lot_size_old,
+    later ones lot_size_new" is used for an expiry at most
+    TRANSITION_RULE_MAX_DTE days out; otherwise the lot is unknown (None).
+    Works with any object carrying the ContractSpec attribute names (a
+    SimpleNamespace in diagnostics) — missing attributes read as None / False.
+    """
+    pl = sorted({int(x) for x in printed if x is not None})
+    if len(pl) > 1:
+        return ContractLot(None, "exchange-printed lot", f"exchange printed more than one lot size {pl} for "
+                                                          f"expiry {expiry}")
+    printed_lot = pl[0] if pl else None
+    mixed = bool(getattr(spec, "lot_size_mixed", False))
+    if not mixed:
+        sl = getattr(spec, "lot_size", None)
+        if sl is None:
+            return ContractLot(None, "lot size not on file in the dated contract spec")
+        if printed_lot is not None and printed_lot != int(sl):
+            return ContractLot(None, "dated contract spec vs exchange-printed lot",
+                               f"dated contract spec lot {sl} vs exchange-printed lot {printed_lot} for "
+                               f"expiry {expiry}")
+        return ContractLot(int(sl), "dated contract spec" + (" (matches exchange-printed NewBrdLotQty)"
+                                                            if printed_lot is not None else ""))
+    exp = _to_date(expiry) if expiry is not None else None
+    day = session or getattr(spec, "as_of", None)
+    rule_lot, rule_why = None, "no transition rule on file"
+    old_last = getattr(spec, "old_lot_last_expiry", None)
+    lo, ln = getattr(spec, "lot_size_old", None), getattr(spec, "lot_size_new", None)
+    if exp is not None and old_last is not None and lo is not None and ln is not None:
+        if day is not None and (exp - _to_date(day)).days > TRANSITION_RULE_MAX_DTE:
+            rule_why = (f"transition rule not applied to an expiry more than {TRANSITION_RULE_MAX_DTE} days "
+                        f"out (long-dated options were re-lotted separately)")
+        else:
+            rule_lot = int(lo) if exp <= _to_date(old_last) else int(ln)
+            rule_why = (f"dated spec transition rule: expiries on/before {_to_date(old_last).isoformat()} keep "
+                        f"{lo}, later expiries {ln}")
+    if printed_lot is not None:
+        if rule_lot is not None and rule_lot != printed_lot:
+            return ContractLot(None, "transition rule vs exchange-printed lot",
+                               f"{rule_why} gives {rule_lot} but the exchange printed {printed_lot} for "
+                               f"expiry {expiry}")
+        return ContractLot(printed_lot, "exchange-printed lot (UDiFF NewBrdLotQty) of the contract; a lot-size "
+                                        "revision is phasing in on this date")
+    if rule_lot is not None:
+        return ContractLot(rule_lot, rule_why)
+    return ContractLot(None, f"lot-size revision phasing in contract by contract on this date and no "
+                             f"exchange-printed lot for expiry {expiry} ({rule_why})")
 
 
 def all_specs(as_of: AsOf = None, cfg: Any = None) -> dict[str, ContractSpec]:
@@ -391,7 +498,8 @@ def round_to_tick(price: float, tick: Optional[float]) -> float:
 
 __all__ = [
     "ContractSpec", "ContractSpecError", "WEEKDAYS", "WEEKDAY_NAMES", "DATED_FIELDS",
-    "spec_for", "all_specs", "symbols", "primary_symbol",
+    "spec_for", "all_specs", "symbols", "primary_symbol", "ContractLot", "contract_lot_size",
+    "LOT_TRANSITION_FIELDS", "TRANSITION_RULE_MAX_DTE",
     "lot_size_for", "strike_step_for", "tick_size_for", "multiplier_for",
     "expiry_weekday_for", "settlement_time_for", "settlement_datetime", "settlement_iso",
     "round_to_strike", "floor_to_strike", "ceil_to_strike", "is_on_strike_grid",

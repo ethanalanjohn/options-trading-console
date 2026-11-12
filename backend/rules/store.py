@@ -110,6 +110,11 @@ def record_evaluation(db: Session, rv: RuleVersion, result, *, mode: str,
         raise ValueError(f"unknown status {status!r}")
     if get_row(db, rv.rule_id, rv.version) is None:
         raise RuleVersionConflict(f"{rv.rule_id} v{rv.version} is not registered")
+    got = (getattr(result, "rule_id", None), getattr(result, "version", None),
+           getattr(result, "content_hash", None))
+    if got != (rv.rule_id, rv.version, rv.content_hash):
+        raise ValueError(f"evaluation result belongs to {got[0]} v{got[1]} ({str(got[2])[:12]}…), "
+                         f"not {rv.rule_id} v{rv.version} ({rv.content_hash[:12]}…): refusing to log it")
     d = result.to_record()
     row = RuleEvaluationRow(
         rule_id=rv.rule_id, version=rv.version, content_hash=rv.content_hash,

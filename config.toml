@@ -196,8 +196,8 @@ currency         = "INR"
 settlement_style = "cash"          # index options are cash-settled
 exercise_style   = "european"
 settlement_time  = "15:30"         # IST close of the expiry-day session; T = 0 after it
-expiry_weekday   = "tuesday"       # weekly, and last-of-month for the monthly (Thursday before
-                                   # 1 Sep 2025 — no dated record for that era is on file)
+expiry_weekday   = "tuesday"       # weekly, and last-of-month for the monthly; the Thursday era
+                                   # (expiries before 1 Sep 2025) is the dated 2021-01-01 record below
 multiplier       = 1.0             # rupees per index point per unit; 1 lot = lot_size units
 # tick_size      =                 # not confirmed in this project yet; round_to_tick() refuses while unset
 
@@ -210,6 +210,112 @@ strike_step    = 50                # the de-facto step the code applied (positio
 # [[contracts.NIFTY.history]]
 # effective_from = 2027-01-01
 # lot_size       = 75
+
+# ── D1: dated history 2021-01-01 → 2025-12-31 (appended; the 2026-01-01 record above is unchanged) ──
+# Every value below is cited to an NSE circular opened on 2026-11-11 and
+# cross-checked against the stored NSE F&O bhavcopy (dev DB copy):
+#   * lot size: UDiFF NewBrdLotQty per contract (2024-01-02 onward) — the set of
+#     printed NIFTY option lots per session is {50} 2024-01-02..04-25, {25}
+#     2024-04-26..11-21, {25,75} 2024-11-22..2025-01-30, {75} 2025-01-31..10-28,
+#     {65,75} 2025-10-29..12-30, {65} 2025-12-31 onward.  The legacy bhavcopy
+#     (2021-01-01..2024-01-01) has no lot column: circulars only.
+#   * strike step: on every session 2021..2026 the expiry nearest 14 DTE lists
+#     strikes on a 50-point grid (smallest gap 50, 0 strikes off the grid; gaps
+#     between strikes within 5 % of the underlying are all 50).  Query:
+#     scratchpad d1/grid_check.py.
+#   * NSE revises lot sizes contract by contract (new contracts first, existing
+#     ones keep the old lot until expiry), so during a transition the DATE does
+#     not determine the lot: those records set lot_size_mixed = true and
+#     contracts.contract_lot_size() resolves the lot per expiry (exchange-printed
+#     lot, else the record's old/new rule, else unknown → refusal).
+#   * effective_from of the first record is the start of the data coverage, not
+#     the day the values first applied (conservative; earlier dates refuse).
+
+[[contracts.NIFTY.history]]
+effective_from = 2021-01-01
+lot_size       = 75
+strike_step    = 50
+expiry_weekday = "thursday"
+lot_size_mixed = false
+note = "Lot 75 for every NIFTY contract expiring Nov 2015 onward (NSE/FAOP/30449, eff. 2015-08-28; long-term options re-lotted 50->75 w.e.f. 2015-09-28, NSE/FAOP/30450); reviews kept it at 75 (NSE/FAOP/34531 2017-03-31 'no change'; NSE/FAOP/39012 2018-09-28 75->75) and NSE/FAOP/47854 (2021-03-31) gives 75 as the 'present market lot'. No NIFTY lot revision dated between 2018-09-28 and 2021-03-31 was found (search not exhaustive). Strike interval 50 for NIFTY near/mid/far-month expiries (30-1-30), F&O consolidated circular NSE/FAOP/44482 (2020-05-27) item 1.13. Expiry: weekly every Thursday, monthly the last Thursday, previous trading day if a holiday (NSE/FAOP/44482 contract specifications). Data: 2021 expiries 48 Thursday + 4 Wednesday (holiday shifts)."
+sources = [
+  { title = "NSE/FAOP/30449 (Circular 071/2015), 7 Aug 2015: NIFTY lot 25 -> 75 from Nov 2015 expiry", url = "https://nsearchives.nseindia.com/content/circulars/FAOP30449.pdf" },
+  { title = "NSE/FAOP/30450 (Circular 072/2015), 7 Aug 2015: NIFTY long-term options 50 -> 75 w.e.f. 28 Sep 2015", url = "https://nsearchives.nseindia.com/content/circulars/FAOP30450.pdf" },
+  { title = "NSE/FAOP/34531 (Circular 27/2017), 31 Mar 2017: index market lots - no change (NIFTY 75)", url = "https://nsearchives.nseindia.com/content/circulars/FAOP34531.pdf" },
+  { title = "NSE/FAOP/39012 (Circular 91/2018), 28 Sep 2018: NIFTY present 75, revised 75", url = "https://nsearchives.nseindia.com/content/circulars/FAOP39012.pdf" },
+  { title = "NSE/FAOP/47854 (Circular 28/2021), 31 Mar 2021: NIFTY present market lot 75", url = "https://nsearchives.nseindia.com/content/circulars/FAOP47854.pdf" },
+  { title = "NSE/FAOP/44482 (Circular 50/2020), 27 May 2020, F&O consolidated circular (zip): item 1.13 strike interval; contract specifications expiry day", url = "https://nsearchives.nseindia.com/content/circulars/FAOP44482.zip" },
+]
+
+[[contracts.NIFTY.history]]
+effective_from      = 2021-04-30
+lot_size_mixed      = true
+lot_size_new        = 50
+lot_size_old        = 75
+old_lot_last_expiry = 2021-07-22
+note = "NSE/FAOP/47854 (eff. 2021-04-30): NIFTY 75 -> 50 for the July 2021 monthly and August 2021 weekly expiries onward; May/June 2021 monthlies and earlier weeklies keep 75; long-term options re-lotted after the June 2021 expiry. Stored data: the 2021-07-29 monthly is first listed 2021-04-30; the last earlier expiry is the 2021-07-22 weekly. Legacy bhavcopy has no lot column, so the old/new rule decides (weekly / near-month expiries only)."
+sources = [ { title = "NSE/FAOP/47854 (Circular 28/2021), 31 Mar 2021: Revision in Market Lot of Derivative Contracts on Indices", url = "https://nsearchives.nseindia.com/content/circulars/FAOP47854.pdf" } ]
+
+[[contracts.NIFTY.history]]
+effective_from = 2021-07-23
+lot_size       = 50
+lot_size_mixed = false
+note = "Every 75-lot NIFTY contract had expired (last weekly 2021-07-22) or been re-lotted (long-term, after the June 2021 expiry) per NSE/FAOP/47854. Lot 50 confirmed by NSE/FAOP/56233 (2023-03-31, NIFTY present 50 / revised 50) and NSE/FAOP/61415 (2024-04-02, present 50); UDiFF bhavcopy prints 50 on every session 2024-01-02..2024-04-25."
+sources = [
+  { title = "NSE/FAOP/47854, 31 Mar 2021", url = "https://nsearchives.nseindia.com/content/circulars/FAOP47854.pdf" },
+  { title = "NSE/FAOP/56233 (Circular 62/2023), 31 Mar 2023: NIFTY present 50, revised 50", url = "https://nsearchives.nseindia.com/content/circulars/FAOP56233.pdf" },
+  { title = "NSE/FAOP/61415 (Circular 37/2024), 2 Apr 2024: NIFTY present 50", url = "https://nsearchives.nseindia.com/content/circulars/FAOP61415.pdf" },
+]
+
+[[contracts.NIFTY.history]]
+effective_from = 2024-04-26
+lot_size       = 25
+note = "NSE/FAOP/61415 (eff. 2024-04-26): NIFTY 50 -> 25 for ALL contracts available for trading from trade date 26 Apr 2024 (existing ones re-lotted). UDiFF prints 25 on every session 2024-04-26..2024-11-21."
+sources = [ { title = "NSE/FAOP/61415 (Circular 37/2024), 2 Apr 2024: Revision in Market Lot of Derivative Contracts on Indices", url = "https://nsearchives.nseindia.com/content/circulars/FAOP61415.pdf" } ]
+
+[[contracts.NIFTY.history]]
+effective_from = 2024-11-20
+lot_size_mixed = true
+lot_size_new   = 75
+lot_size_old   = 25
+note = "NSE/FAOP/64625 (SEBI/HO/MRD/TPD-1/P/CIR/2024/132): NIFTY 25 -> 75 for new contracts introduced from 2024-11-20; existing weekly/monthly keep 25 until expiry (last weekly 19-Dec-2024, last monthly 30-Jan-2025); quarterly/half-yearly re-lotted 2024-12-26 EOD. Not monotone in expiry (the 25-lot 2025-01-30 monthly expires after 75-lot weeklies), so no old/new rule: the exchange-printed lot (UDiFF, printed {25,75} on 2024-11-22..2025-01-30) decides."
+sources = [ { title = "NSE/FAOP/64625 (Circular 128/2024), 18 Oct 2024: Contract size revision for index derivatives", url = "https://nsearchives.nseindia.com/content/circulars/FAOP64625.pdf" } ]
+
+[[contracts.NIFTY.history]]
+effective_from = 2025-01-31
+lot_size       = 75
+lot_size_mixed = false
+note = "Last 25-lot NIFTY contract (monthly 30-Jan-2025) expired (NSE/FAOP/64625 annexure). UDiFF prints 75 on every session 2025-01-31..2025-10-28."
+sources = [ { title = "NSE/FAOP/64625 (Circular 128/2024), 18 Oct 2024, annexure", url = "https://nsearchives.nseindia.com/content/circulars/FAOP64625.pdf" } ]
+
+[[contracts.NIFTY.history]]
+effective_from = 2025-09-01
+expiry_weekday = "tuesday"
+note = "NSE/FAOP/68589 (2025-06-17, SEBI/HO/MRD/TPD-1/P/CIR/2025/76) and NSE/FAOP/68747 (2025-06-25): contracts expiring on or after 1 Sep 2025 expire on Tuesday (weekly: Tuesday of the week; monthly: last Tuesday); contracts expiring on/before 31 Aug 2025 keep Thursday; long-dated NIFTY options realigned 2025-07-31 EOD; new Tuesday contracts generated from 2025-06-26 EOD. The weekday is a property of the expiry: evaluate with as_of = the expiry date. Data: first Tuesday expiry 2025-09-02, first traded 2025-06-27."
+sources = [
+  { title = "NSE/FAOP/68589 (Circular 103/2025), 17 Jun 2025: Revision in Expiry Day of Index and Stock derivatives contracts", url = "https://nsearchives.nseindia.com/content/circulars/FAOP68589.pdf" },
+  { title = "NSE/FAOP/68747 (Circular 111/2025), 25 Jun 2025: Revision in Expiry Day ... - Update (annexure)", url = "https://nsearchives.nseindia.com/content/circulars/FAOP68747.pdf" },
+]
+
+[[contracts.NIFTY.history]]
+effective_from      = 2025-10-29
+lot_size_mixed      = true
+lot_size_new        = 65
+lot_size_old        = 75
+old_lot_last_expiry = 2025-12-30
+note = "NSE/FAOP/70616 (eff. 2025-10-28 EOD): NIFTY 75 -> 65; weekly and monthly contracts keep 75 through the 30-Dec-2025 expiry (last weekly 23-Dec-2025, last monthly 30-Dec-2025; first new weekly 06-Jan-2026, monthly 27-Jan-2026); quarterly/half-yearly re-lotted 2025-12-30 EOD. UDiFF prints {65,75} on 2025-10-29..2025-12-30; the printed lot decides and the old/new rule cross-checks it."
+sources = [ { title = "NSE/FAOP/70616 (Circular 176/2025), 3 Oct 2025: Revision in Market Lot of Derivative Contracts on Indices", url = "https://nsearchives.nseindia.com/content/circulars/FAOP70616.pdf" } ]
+
+[[contracts.NIFTY.history]]
+effective_from = 2025-12-31
+lot_size       = 65
+strike_step    = 50
+lot_size_mixed = false
+note = "Every 75-lot NIFTY contract expired (30-Dec-2025) or was re-lotted (quarterly/half-yearly, 2025-12-30 EOD) per NSE/FAOP/70616; UDiFF prints 65 on every session from 2025-12-31. Strike interval 50 (35-1-35) for all NIFTY weekly and monthly expiries per F&O consolidated circular NSE/FAOP/67775 (2025-04-30) item 1.10."
+sources = [
+  { title = "NSE/FAOP/70616 (Circular 176/2025), 3 Oct 2025", url = "https://nsearchives.nseindia.com/content/circulars/FAOP70616.pdf" },
+  { title = "NSE/FAOP/67775 (Circular 64/2025), 30 Apr 2025, F&O consolidated circular (zip): item 1.10 strike price", url = "https://nsearchives.nseindia.com/content/circulars/FAOP67775.zip" },
+]
 
 [ui]
 paper_mode     = true

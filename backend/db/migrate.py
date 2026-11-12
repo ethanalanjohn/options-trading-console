@@ -29,6 +29,11 @@ log = logging.getLogger(__name__)
 ADDITIVE_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("chain_snapshot", "data_ts_ist", "VARCHAR(30)"),
     ("chain_snapshot", "fetched_ts_ist", "VARCHAR(30)"),
+    # S3 shadow ledgers (backend/rules/models.py ShadowPositionRow)
+    ("shadow_position", "gross_pnl_inr", "FLOAT"),
+    ("shadow_position", "data_tier", "VARCHAR(20)"),
+    ("shadow_position", "result_label", "VARCHAR(20)"),
+    ("shadow_position", "costs_json", "TEXT"),
 )
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

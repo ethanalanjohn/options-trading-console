@@ -89,7 +89,8 @@ class TestSpecLoading:
         assert spec.multiplier == float(data["multiplier"])
         # not written in config → unknown, not guessed
         assert spec.tick_size is None
-        assert spec.history[0]["effective_from"] == newest["effective_from"].isoformat()
+        # history is oldest first; the newest record is the last one
+        assert spec.history[-1]["effective_from"] == newest["effective_from"].isoformat()
 
     def test_symbol_is_case_insensitive_and_unknown_symbol_refuses(self):
         assert spec_for("nifty").symbol == "NIFTY"
@@ -493,7 +494,8 @@ class TestApi:
 
     def test_get_contract_dated_and_unknown(self, client):
         assert client.get("/api/contracts/BANKNIFTY").status_code == 404
-        r = client.get("/api/contracts/NIFTY?as_of=2025-06-01")
+        # a date before the earliest dated record (2021-01-01 since D1) is not covered
+        r = client.get("/api/contracts/NIFTY?as_of=2020-06-01")
         assert r.status_code == 200 and r.json()["spec"]["lot_size"] is None
         assert r.json()["spec"]["covered"] is False
         assert client.get("/api/contracts?as_of=nope").status_code == 422

@@ -105,10 +105,11 @@ def db(tmp_path):
 
 class TestDefinitions:
 
-    def test_three_primaries_and_six_ablations(self):
+    def test_three_primaries_and_nine_ablations(self):
         assert [r.rule_id for r in registry.primary_rules(1)] == list(PRIMARY_IDS)
         abl = {r.rule_id for r in registry.ablation_rules(1)}
-        assert abl == {f"{p}_{s}" for p in PRIMARY_IDS for s in ("NOEV", "NOFORECAST")}
+        # S4 added the NOFORECAST_NOADX15 research family (new rule_ids; the original six unchanged)
+        assert abl == {f"{p}_{s}" for p in PRIMARY_IDS for s in ("NOEV", "NOFORECAST", "NOFORECAST_NOADX15")}
 
     def test_primaries_share_identical_template_hash(self):
         prims = [_rule(r) for r in PRIMARY_IDS]
@@ -161,7 +162,9 @@ class TestDefinitions:
 
     @pytest.mark.parametrize("suffix,off", [("NOEV", {"expected_value"}),
                                             ("NOFORECAST", {"stress_probability", "touch_probability",
-                                                            "expected_value"})])
+                                                            "expected_value"}),
+                                            ("NOFORECAST_NOADX15", {"stress_probability", "touch_probability",
+                                                                    "expected_value", "adx15"})])
     @pytest.mark.parametrize("rid", PRIMARY_IDS)
     def test_ablation_only_switches_gates_off(self, rid, suffix, off):
         prim, abl = _rule(rid), _rule(f"{rid}_{suffix}")
@@ -250,7 +253,10 @@ class TestStrictLoading:
 class TestHashing:
 
     def test_pinned_hashes(self):
-        assert {r.rule_id: r.content_hash for r in registry.RULE_VERSIONS} == PINNED_HASHES
+        # the nine S1 versions are frozen; S4 only ADDED the NOFORECAST_NOADX15 rule_ids
+        got = {r.rule_id: r.content_hash for r in registry.RULE_VERSIONS}
+        assert {k: got[k] for k in PINNED_HASHES} == PINNED_HASHES
+        assert set(got) - set(PINNED_HASHES) == {f"{p}_NOFORECAST_NOADX15" for p in PRIMARY_IDS}
         assert _rule("IRON_CONDOR_V1_RELAXED").template_hash == PINNED_TEMPLATE_HASH
 
     def test_hash_stable_across_processes(self):
@@ -302,7 +308,7 @@ class TestStore:
 
     def test_register_all_then_rerun_is_noop(self, db):
         res = register_all(db)
-        assert res["inserted"] == len(registry.RULE_VERSIONS) == 9
+        assert res["inserted"] == len(registry.RULE_VERSIONS) == 12      # 9 (S1) + 3 NOFORECAST_NOADX15 (S4)
         db.commit()
         again = register_all(db)
         assert again["inserted"] == 0 and again["superseded_linked"] == 0
@@ -340,11 +346,47 @@ class TestStore:
             db.rollback()
 
     def test_superseded_by_can_be_set_only_once(self, db):
-        register(db, _rule("IRON_CONDOR_V1_STRICT")); db.commit()
-        db.execute(text("UPDATE rule_version SET superseded_by = 'abc'")); db.commit()
+        rv = _rule("IRON_CONDOR_V1_STRICT")
+        v2 = dataclasses.replace(rv, version=2, profile=dataclasses.replace(rv.profile, adx15_max=19.0))
+        v3 = dataclasses.replace(rv, version=3, profile=dataclasses.replace(rv.profile, adx15_max=18.0))
+        for x in (rv, v2, v3):
+            register(db, x)
+        db.commit()
+        db.execute(text("UPDATE rule_version SET superseded_by = :h WHERE version = 1"),
+                   {"h": v2.content_hash}); db.commit()
         with pytest.raises((IntegrityError, OperationalError), match="immutable"):
-            db.execute(text("UPDATE rule_version SET superseded_by = 'def'"))
+            db.execute(text("UPDATE rule_version SET superseded_by = :h WHERE version = 1"),
+                       {"h": v3.content_hash})
         db.rollback()
+
+    @pytest.mark.parametrize("target", ["abc", "self", "older", "other_rule"])
+    def test_superseded_by_must_reference_an_existing_newer_version(self, db, target):
+        rv = _rule("IRON_CONDOR_V1_STRICT")
+        v2 = dataclasses.replace(rv, version=2, profile=dataclasses.replace(rv.profile, adx15_max=19.0))
+        other = _rule("IRON_CONDOR_V1_RELAXED")
+        for x in (rv, v2, other):
+            register(db, x)
+        db.commit()
+        h, ver = {"abc": ("abc", 1), "self": (rv.content_hash, 1), "older": (rv.content_hash, 2),
+                  "other_rule": (other.content_hash, 1)}[target]
+        with pytest.raises((IntegrityError, OperationalError), match="existing newer version"):
+            db.execute(text("UPDATE rule_version SET superseded_by = :h WHERE rule_id = :r AND version = :v"),
+                       {"h": h, "r": rv.rule_id, "v": ver})
+        db.rollback()
+
+    def test_superseded_by_trigger_added_to_existing_db(self, tmp_path):
+        """A DB whose rule_version table predates the S2 trigger gains it via
+        ensure_rule_triggers (create_all alone would not add it)."""
+        from backend.rules.models import ensure_rule_triggers
+        eng = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
+        Base.metadata.create_all(eng, tables=list(RULE_TABLES))
+        with eng.begin() as c:
+            c.execute(text("DROP TRIGGER trg_rule_version_superseded_by_ref"))
+        assert ensure_rule_triggers(eng) > 0
+        assert ensure_rule_triggers(eng) > 0           # idempotent (IF NOT EXISTS)
+        with eng.connect() as c:
+            names = {r[0] for r in c.execute(text("SELECT name FROM sqlite_master WHERE type='trigger'"))}
+        assert "trg_rule_version_superseded_by_ref" in names
 
 
 # ── 4. DTE selector ────────────────────────────────────────────────────────────
@@ -465,6 +507,18 @@ def _candidate(**over):
     return Candidate(expiry=EXPIRY, legs=tuple(legs.values()), est_round_trip_costs_inr_per_lot=400.0)
 
 
+def _fixture_chain():
+    """S2: the stored chain the strikes gate verifies the candidate against
+    (the candidate's shorts are the nearest OTM strikes to |Δ| 0.16)."""
+    from backend.rules.select import ChainQuote, ExpiryChain, SessionChain, SOURCE_LIVE, TIER_LIVE
+    rows = (ChainQuote(24_300.0, "PE", delta=-0.140), ChainQuote(24_350.0, "PE", delta=-0.160),
+            ChainQuote(24_400.0, "PE", delta=-0.185), ChainQuote(24_100.0, "PE", delta=-0.07),
+            ChainQuote(25_600.0, "CE", delta=0.180), ChainQuote(25_650.0, "CE", delta=0.155),
+            ChainQuote(25_700.0, "CE", delta=0.135), ChainQuote(25_900.0, "CE", delta=0.06))
+    return SessionChain(SOURCE_LIVE, TIER_LIVE, SESSION, (dt.date(2026, 11, 10), EXPIRY, dt.date(2026, 11, 24)),
+                        "test", {EXPIRY: ExpiryChain(EXPIRY, rows, forward=25_010.0)}, spot=SPOT)
+
+
 def _inputs(**over) -> EvaluationInputs:
     base = dict(
         session_date=SESSION, decision_ts_ist=DECISION, open_positions_this_variant=0,
@@ -476,6 +530,7 @@ def _inputs(**over) -> EvaluationInputs:
         adx15=FeatureInput(18.0, IST.localize(dt.datetime(2026, 11, 6, 9, 45)), "test_15m_bars"),
         stress_prob=_fc(0.10), touch_prob=_fc(0.25), ev_net_inr=_fc(120.0),
         events=EventWindowInput(True, (), "test_calendar"),
+        chain=_fixture_chain(),
     )
     base.update(over)
     return EvaluationInputs(**base)
@@ -519,7 +574,7 @@ class TestEvaluator:
         (dict(data_ts_ist=None), Status.REJECTED_DATA_QUALITY, "data_quality"),
         (dict(data_ts_ist=DECISION - dt.timedelta(seconds=5)), Status.REJECTED_DATA_QUALITY, "data_quality"),
         (dict(contract_strike_step=100.0), Status.REJECTED_DATA_QUALITY, "data_quality"),     # A3 mismatch
-        (dict(candidate=None), Status.REJECTED_NO_VALID_STRIKES, "strikes"),
+        (dict(candidate=None, chain=None), Status.REJECTED_NO_VALID_STRIKES, "strikes"),
         (dict(candidate=_candidate(short_put={"delta": -0.191})), Status.REJECTED_NO_VALID_STRIKES, "strikes"),
         (dict(candidate=_candidate(long_call={"strike": 25_850.0})), Status.REJECTED_NO_VALID_STRIKES, "strikes"),
         (dict(candidate=_candidate(long_put={"strike": 24_050.0})), Status.REJECTED_NO_VALID_STRIKES, "strikes"),
@@ -595,7 +650,7 @@ class TestEvaluator:
         assert r.gate("stress_probability").status == "REJECTED_FORECAST_UNAVAILABLE"
 
     def test_dependent_gates_not_evaluated(self):
-        r = _ev(candidate=None)
+        r = _ev(candidate=None, chain=None)
         for g in ("leg_quotes", "liquidity", "net_credit", "risk_budget", "touch_probability", "expected_value"):
             assert r.gate(g).state == "not_evaluated", g
         # independent gates still evaluated
@@ -765,6 +820,8 @@ class TestDecisionLog:
 # ── 8. additive table creation on an old-schema SQLite file ────────────────────
 
 RULE_TABLE_NAMES = {t.name for t in RULE_TABLES}
+# S4: the event calendar and the forecast-model registry (NEW tables, also additive)
+S4_TABLE_NAMES = {"event_calendar_v1", "event_schedule_doc_v1", "forecast_model_registry"}
 
 
 class TestAdditiveCreation:
@@ -792,7 +849,7 @@ class TestAdditiveCreation:
 
         insp = inspect(eng)
         after = set(insp.get_table_names())
-        assert after == before_tables | RULE_TABLE_NAMES
+        assert after == before_tables | RULE_TABLE_NAMES | S4_TABLE_NAMES
         assert {t: [c["name"] for c in insp.get_columns(t)] for t in before_tables} == before_cols
         with eng.connect() as c:
             assert c.execute(text("SELECT spot FROM chain_snapshot WHERE id = 1")).scalar() == 25500.0
@@ -803,7 +860,7 @@ class TestAdditiveCreation:
 
         S = sessionmaker(bind=eng)
         with S() as s:
-            assert register_all(s)["inserted"] == 9
+            assert register_all(s)["inserted"] == 12
             s.commit()
         with S() as s:
             assert register_all(s)["inserted"] == 0
@@ -858,7 +915,7 @@ class TestRulesAPI:
     def test_list(self, rules_api):
         body = rules_api.get("/api/rules").json()
         assert body["family"] == "IRON_CONDOR_V1" and body["execution"] == "PAPER_ONLY"
-        assert body["primary"] == list(PRIMARY_IDS) and len(body["ablation"]) == 6
+        assert body["primary"] == list(PRIMARY_IDS) and len(body["ablation"]) == 9
         assert body["source"] == "backend/rules/definitions/iron_condor_v1.toml"
         assert body["registry_table_present"] is True
         for v in body["versions"]:
@@ -888,7 +945,7 @@ class TestRulesAPI:
                                                "IRON_CONDOR_V1_STRICT": 20.0}
         assert rows["adx15_max"]["differs"] is True and rows["require_positive_ev"]["differs"] is False
         full = rules_api.get("/api/rules/compare", params={"include_ablations": True}).json()
-        assert len(full["rule_ids"]) == 9 and full["template_identical"] is True
+        assert len(full["rule_ids"]) == 12 and full["template_identical"] is True
         assert {r["field"]: r for r in full["thresholds"]}["enabled_gates"]["differs"] is True
 
     def test_conflict_at_startup_is_reported_not_written(self, rules_api, monkeypatch):

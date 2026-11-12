@@ -1,0 +1,72 @@
+# IRON_CONDOR_V1 — Execution Assumptions
+
+**Shadow / paper only.** No code path described here places an order or touches a broker, a feed or the legacy `position` table. Every assumption below was checked against the code named next to it. Rule thresholds are in [STRATEGY_V1_SPECIFICATION.md](STRATEGY_V1_SPECIFICATION.md) and the run procedure is in [BACKTEST_METHODOLOGY.md](BACKTEST_METHODOLOGY.md).
+
+## 1. Entry fills
+
+| | Live tier / paper (`TIER_B_SNAPSHOT`) | Daily tier (`TIER_B_DAILY`, **DERIVED-EOD**) |
+|---|---|---|
+| Decision | 10:00:00 IST (`entry.decision_time`), once per session | Day d's bhavcopy closes, recorded at the 10:00 instant |
+| Fill instant | The decision snapshot itself, stamped with its `data_ts_ist` (or its captured time if no stamp; gate 3 already refuses a missing stamp) — `LiveProvider.execute` | The next exchange session's 15:30 close — `DailyProvider.execute` |
+| Fill prices | Sell the shorts at **bid**, buy the longs at **ask** (`entry.sell_at = "bid"`, `entry.buy_at = "ask"`; the schema refuses mid fills) | Each leg's **traded close** on the next session. This is not a bid/ask and is labelled "not executable" |
+| Quote timing | I6: stamped at or after 10:00:00 and no more than `max_quote_age_s` (60 s) after it, on the session date; quote age = `fetched_ts − data_ts` ≤ 60 s (A2) — `evaluate.py` gate 3 | No quote stamp exists, so gate 3 always fails under version 1 |
+| Refused when | No timestamp for the decision snapshot's quotes | Any leg untraded on the next session, no data that session, the next session is on or after the time-exit session, the exchange-printed lot changed, or the net credit at those closes is not positive. Nothing is substituted and no later day is used |
+
+## 2. What is **not** modelled
+
+- **Slippage or market impact beyond the quoted touch.** Live fills are exactly at the stored bid/ask; there is no slippage model anywhere in `backend/rules/`.
+- **Depth.** Depth is checked only as quantity > 0 on the traded side, and only when depth is present (I3). There is no size threshold and no partial fill.
+- **Order splitting** above the exchange freeze quantity, and per-order rounding on contract notes (`STRATEGY_V1_SPECIFICATION.md` §7.1).
+- **Exercise or assignment at expiry.** The time exit closes the position on the last session before expiry. A position still open on or after its expiry date is marked `unresolved` and is never settled at an assumed price.
+- **Intraday paths on the daily tier.** Daily marks are closes only, and per-leg daily highs and lows are not simultaneous, so a daily mark carries no worst/best range.
+
+## 3. Exit fills
+
+`backend/rules/exits.py::decide_exit`, applied one mark at a time by `Ledger.process_mark`.
+
+- **Liquidation debit:**
+  - Live: buy back the shorts at **ask**, sell the longs at **bid**.
+  - Daily: every leg at its traded close (DERIVED-EOD).
+- **Exit price:** the exit fills at the liquidation debit D of the mark that triggered it. For an unresolved bar (a mark with a worst/best debit range that breaches both the stop and the target), the stop wins and fills at the worst debit.
+- **Time exit:**
+  - Live: the first mark at or after 15:00:00 IST on the last trading session before expiry.
+  - Daily: that session's close, which is labelled because the 15:00 instant cannot be observed in daily data.
+- **Emergency:** needs calibrated stress or touch readings. Until those models exist (S7), every reading is "emergency check unavailable", which never causes an exit.
+- **Incomplete mark** (any leg without an executable price): no exit decision is taken from that mark.
+
+## 4. Costs
+
+`backend/rules/costs_dated.py` with `backend/rules/definitions/costs_in_fo.toml` (schedule `NSE_FO_INDEX_OPTIONS_DATED_V1`). Every value is a dated record with a cited source; the component table and sources are in STRATEGY_V1_SPECIFICATION.md §7.1.
+
+- **Charged per leg and per side:** brokerage (a flat-fee broker assumption: ₹20 per executed order), STT on sold premium, NSE transaction charge, IPFT, SEBI fee, stamp duty on bought premium, and GST on brokerage plus the exchange and regulatory fees.
+- **Entry gate (I1/I4):** the net credit must stay positive after **estimated round-trip** costs. The closing leg is estimated by reversing the legs at their entry prices on the entry date's rates (`est_round_trip_costs_inr_per_lot`).
+- **Realised P&L:** net = gross − opening costs − closing costs. Closing costs use the actual exit prices on the exit date's rates.
+- **Unavailable costs:**
+  - A date before the first cited record refuses the entry.
+  - At exit, it leaves `exit_costs_inr` and `net_pnl_inr` NULL and records the reason. The ledger equity then becomes unknown; it is never counted as zero.
+- **First fully covered date: 2023-04-01.** From 2021-01-01 to 2023-03-31 costs are unavailable, because `nse_ipft` has no cited value before 2023-04-01.
+
+## 5. Sizing
+
+`evaluate.size_by_risk_budget`, applied by `Ledger.open` against the variant's own ledger.
+
+- **Risk measure:** contractual max loss = (wider wing − gross credit) × lot size × multiplier, per lot.
+- **Budget:** min(0.5 % × equity at entry, 2 % × equity − open risk). The lot count is the floor of budget ÷ max loss per lot. Fewer than 1 lot gives `REJECTED_RISK_BUDGET`.
+- **Scope (decision I2):** each variant is an independent portfolio (`per_variant_ledger`).
+- **Starting equity:** always explicit and recorded with its source.
+  - E1 ran every experiment twice: at research equity ₹30,00,000 (`equity_source = "research equity — config capital ₹5,00,000 cannot size one V1 lot at 0.5% risk; user decision pending"`) and at ₹5,00,000 (the config capital).
+  - At ₹5,00,000 the per-trade budget is ₹2,500. The paper-job test (`tests/test_s5_experiment.py::TestPaperJob::test_paper_ledger_at_config_capital_refuses_one_lot`) shows that this refuses one lot with `REJECTED_RISK_BUDGET` when an approval is forced.
+  - In E1, gate 8 was never reached, so the two equities gave identical results.
+
+## 6. Lot size and strike step
+
+- **Dated contract history:** `config.toml [[contracts.NIFTY.history]]`, each record citing NSE circulars (STRATEGY_V1_SPECIFICATION.md §10).
+- **Transitions:** during a lot-size transition the lot is resolved per contract, from the exchange-printed `NewBrdLotQty`.
+- **Daily execution:** a daily execution is refused if the printed lot changed between the decision and the execution session.
+- **Strike step (A3):** the dated spec step must equal the listed grid of the selected expiry. A mismatch, or either value missing, gives `REJECTED_DATA_QUALITY`.
+
+## 7. Labels the UI must keep
+
+- **DERIVED-EOD:** every daily-tier result. The Trading Rules tab shows a banner on it: "decision on day d end-of-day data, execution at the next session's close. Not execution-grade; not a test of the 10:00 rule."
+- **Live tier:** labelled as the 10:00 snapshot rule (sell bid / buy ask).
+- **Selection:** `promoted: false` always. The overall result stays "NO VALIDATED STRATEGY YET" unless the criteria in BACKTEST_METHODOLOGY.md §6 are met on a non-DERIVED-EOD run.

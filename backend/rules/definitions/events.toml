@@ -1,0 +1,79 @@
+# Event taxonomy for the IRON_CONDOR_V1 event gate (step S4).
+#
+# Loaded strictly by backend/rules/events.py.  The DATES live in
+# event_calendar_seed.toml (generated from saved official pages, every row
+# cited) and are loaded into the NEW tables event_calendar_v1 /
+# event_schedule_doc_v1.  Nothing here is a date.
+#
+# Gate rule (A5 + I5): the gate is AVAILABLE for a decision only when every
+# type listed in `gate.required_types` is COMPLETE for the decision's window,
+# point in time: every calendar day of the window is inside a schedule
+# document of that type whose known_at is at or before the decision instant.
+# Otherwise REJECTED_EVENT_RISK, reason "event calendar incomplete: …".
+#
+# Session mapping (which NSE session an event "hits"):
+#   * event with a stated time: the first NSE session whose close (15:30 IST)
+#     is at or after the event instant (so a US 08:30 ET release, 18:00/19:00
+#     IST, hits the NEXT session; a 14:00 ET FOMC statement, 23:30/00:30 IST,
+#     also the next session);
+#   * event without a stated time (RBI MPC): the session on the event's
+#     calendar date if it is a session, else the next session.
+#   Offset 0 = the decision session.  An overnight event before a 10:00
+#   decision therefore lands at offset 0 (conservative).
+#
+# Required coverage span for a decision on session D with window N (I5,
+# offsets 0..N): calendar days from the PREVIOUS session's date (an event
+# after its close maps to D) through the date of session D+N.
+
+version = 1
+
+[gate]
+required_types = ["RBI_MPC", "IN_CPI", "UNION_BUDGET", "US_FOMC", "US_CPI", "US_NFP", "IN_ELECTION_RESULT"]
+session_close  = "15:30:00"
+timezone       = "Asia/Kolkata"
+
+[types.RBI_MPC]
+name   = "RBI Monetary Policy Committee decision (final meeting day)"
+impact = "high"
+issuer = "Reserve Bank of India"
+official_schedule = "RBI press release 'Meeting Schedule of the Monetary Policy Committee for <FY>' and reschedule notices (Section 45ZI(4))"
+
+[types.IN_CPI]
+name   = "India CPI release (MoSPI / NSO)"
+impact = "high"
+issuer = "Ministry of Statistics and Programme Implementation"
+official_schedule = "MoSPI Advance Release Calendars: SDDS/PSD 12-month rolling tables (2020-11 .. 2024-07 updates) and the annual ARC for each financial year (2024-25 .. 2026-27); release time from PIB release 2070932 (5:30 PM, 4:00 PM from 12 Nov 2024)"
+
+[types.UNION_BUDGET]
+name   = "Union Budget presentation"
+impact = "high"
+issuer = "Ministry of Finance / Parliament"
+official_schedule = "PIB releases (Ministry of Finance 'Halwa ceremony'; Ministry of Parliamentary Affairs Budget Session announcements) and the 2026 All India Radio item; each covers only from its publication to the budget date or the announced session end — no document covers the rest of a year"
+
+[types.US_FOMC]
+name   = "FOMC policy statement (final day of a scheduled meeting)"
+impact = "high"
+issuer = "Federal Reserve Board"
+official_schedule = "Fed press release 'FOMC announces its tentative meeting schedule for <year>'"
+
+[types.US_CPI]
+name   = "US CPI release (BLS)"
+impact = "high"
+issuer = "Bureau of Labor Statistics"
+official_schedule = "BLS 'Schedule of Releases for the Consumer Price Index' (Wayback captures give known_at)"
+
+[types.US_NFP]
+name   = "US Employment Situation release (BLS)"
+impact = "high"
+issuer = "Bureau of Labor Statistics"
+official_schedule = "BLS 'Schedule of Releases for the Employment Situation' (Wayback captures give known_at)"
+
+# Scope (D2 decision): Lok Sabha GENERAL elections only.  State assembly counting days (incl. those held
+# with the 2024 general election, e.g. Arunachal Pradesh / Sikkim counted 02 Jun 2024) and by-elections are
+# NOT in this taxonomy: adding a type would add a required gate input for every variant (a rule-level change
+# for the user to decide), and no state-election schedule has been cited.
+[types.IN_ELECTION_RESULT]
+name   = "Indian general-election counting / results day"
+impact = "high"
+issuer = "Election Commission of India"
+official_schedule = "ECI Press Note ECI/PN/23/2024 (16 Mar 2024) as released on PIB (PRID 2015237); covers 16 Mar .. 06 Jun 2024 only — no document covers other years"

@@ -184,6 +184,37 @@ input[type=text],input[type=number],select,textarea{
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
 .form-row{margin-bottom:10px}
+
+/* ── Trading Rules tab (IRON_CONDOR_V1) ── */
+.tabs{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tab{white-space:nowrap}
+.tr-sub{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.tr-expbar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.tr-expbar label{margin:0}
+.tr-expbar select{max-width:640px}
+.tr-filters{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px}
+.tr-filters>div{min-width:160px}
+.tr-pager{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)}
+.tr-pager .btn{padding:3px 10px}
+.tr-gp{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:2px;border:1px solid var(--border);vertical-align:middle}
+.tr-gp.passed{background:var(--green);border-color:var(--green)}
+.tr-gp.failed{background:var(--red);border-color:var(--red)}
+.tr-gp.unavailable{background:var(--yellow);border-color:var(--yellow)}
+.tr-gp.disabled{background:transparent;border-style:dashed}
+.tr-gp.not_evaluated,.tr-gp.absent{background:var(--surface2)}
+.tr-st{display:inline-block;padding:1px 8px;border-radius:10px;font-size:10px;font-weight:700;border:1px solid currentColor;white-space:nowrap}
+.tr-st.ok{color:var(--green)}
+.tr-st.rej{color:var(--red)}
+.tr-st.draft{color:var(--yellow)}
+.tr-st.na{color:var(--muted)}
+.tr-reason{max-width:420px;white-space:normal;text-align:left!important;font-size:11px;color:var(--muted)}
+.tr-hash{font-size:10px;color:var(--muted)}
+.tr-rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:2px 10px;font-size:11px;max-height:180px;overflow:auto}
+.tr-rules label{display:flex;gap:6px;align-items:center;margin:0;color:var(--text)}
+.tr-rules input{width:auto}
+.tbl tr.tr-click{cursor:pointer}
+.tbl tr.tr-sel td{background:rgba(88,166,255,.10)}
+@media(max-width:700px){.page{padding:12px 16px}.tr-filters>div{min-width:0;flex:1 1 140px}.tr-reason{max-width:240px}}
 </style>
 </head>
 <body>
@@ -212,6 +243,7 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
   <div class="tab" onclick="switchTab('positions')">Positions</div>
   <div class="tab" onclick="switchTab('backtest')">Backtest</div>
   <div class="tab" onclick="switchTab('risk')">Risk</div>
+  <div class="tab" onclick="switchTab('rules')">Trading Rules</div>
 </div>
 
 <!-- ══════════════════════════════════════════════════
@@ -684,6 +716,134 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
 </div>
 
 <!-- ══════════════════════════════════════════════════
+     TAB: TRADING RULES (IRON_CONDOR_V1, read-only views + experiment runs)
+     Every number on this page comes from /api/rules, /api/experiments*,
+     /api/paper/*.  The JS below only formats; it computes no statistic.
+══════════════════════════════════════════════════ -->
+<div class="page" id="page-rules">
+  <div class="alert warn" id="tr-validation">IRON_CONDOR_V1 — paper / research only. Validation status: <b id="tr-validation-status">—</b>. Nothing on this page places an order or promotes a variant.</div>
+
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">Today — latest 10:00 paper decision per variant <span class="badge-sm" id="tr-today-ts">—</span></div>
+    <div id="tr-today"><div class="empty">Loading…</div></div>
+  </div>
+
+  <div class="tr-sub" id="tr-subtabs">
+    <button class="pill active" data-sub="A" onclick="trSub('A')">A · Strategy Configuration</button>
+    <button class="pill" data-sub="B" onclick="trSub('B')">B · Profile Comparison</button>
+    <button class="pill" data-sub="C" onclick="trSub('C')">C · Entry Decision Log</button>
+    <button class="pill" data-sub="D" onclick="trSub('D')">D · Exit Decision Log</button>
+    <button class="pill" data-sub="E" onclick="trSub('E')">E · Monthly Report</button>
+    <button class="pill" data-sub="F" onclick="trSub('F')">F · Experiment Manager</button>
+  </div>
+
+  <div class="tr-expbar" id="tr-expbar">
+    <label for="tr-exp">Experiment</label>
+    <select id="tr-exp" onchange="trSelectExperiment(this.value)"><option value="">—</option></select>
+  </div>
+  <div id="tr-tier-banner"></div>
+
+  <!-- A -->
+  <div class="tr-sec" id="tr-sec-A">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title">Rule versions <span class="badge-sm" id="tr-a-family">—</span></div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>rule_id</th><th>v</th><th>kind</th><th>content hash</th><th>template hash</th><th>profile hash</th><th>registered</th></tr></thead>
+          <tbody id="tr-a-versions"><tr><td colspan="7" class="empty">Loading…</td></tr></tbody></table></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Assumptions</div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>id</th><th>topic</th><th>status</th></tr></thead>
+          <tbody id="tr-a-assump"><tr><td colspan="3" class="empty">Loading…</td></tr></tbody></table></div>
+      </div>
+      <div class="card span2">
+        <div class="card-title">Entry thresholds (profiles differ only here) <span class="badge-sm" id="tr-a-tmpl-id">—</span></div>
+        <div id="tr-a-note" class="muted" style="font-size:11px;margin-bottom:8px"></div>
+        <div class="tbl-wrap"><table class="tbl"><thead id="tr-a-thr-head"></thead><tbody id="tr-a-thr"></tbody></table></div>
+      </div>
+      <div class="card span2">
+        <div class="card-title">Locked template <span class="badge-sm">read-only · frozen by content hash</span></div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>parameter</th><th>value</th></tr></thead>
+          <tbody id="tr-a-template"><tr><td colspan="2" class="empty">Loading…</td></tr></tbody></table></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- B -->
+  <div class="tr-sec" id="tr-sec-B" style="display:none">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+      <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="tr-b-ablations" onchange="trRenderCompare()" style="width:auto"/> show ablations</label>
+    </div>
+    <div class="tcards" id="tr-b-cards"><div class="empty">Select an experiment</div></div>
+    <div class="card mt12">
+      <div class="card-title">Selection (Part 10, advisory — never promotes)</div>
+      <div id="tr-b-selection"><div class="empty">—</div></div>
+    </div>
+  </div>
+
+  <!-- C -->
+  <div class="tr-sec" id="tr-sec-C" style="display:none">
+    <div class="tr-filters">
+      <div><label for="tr-c-variant">Variant</label><select id="tr-c-variant" onchange="trEntryLog(1)"></select></div>
+      <div><label for="tr-c-status">Status</label><select id="tr-c-status" onchange="trEntryLog(1)"><option value="">all</option></select></div>
+      <div class="tr-pager" id="tr-c-pager"></div>
+    </div>
+    <div class="card"><div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>date</th><th>decision ts</th><th>DTE</th><th>IV premium</th><th>ADX15</th><th>stress</th><th>touch</th><th>event</th><th>gates</th><th>final status</th><th>reason</th></tr></thead>
+      <tbody id="tr-c-rows"><tr><td colspan="11" class="empty">Select an experiment</td></tr></tbody></table></div></div>
+  </div>
+
+  <!-- D -->
+  <div class="tr-sec" id="tr-sec-D" style="display:none">
+    <div class="tr-filters">
+      <div><label for="tr-d-source">Source</label><select id="tr-d-source" onchange="trExitLog(1)"><option value="exp">selected experiment</option><option value="paper">paper ledgers</option></select></div>
+      <div><label for="tr-d-variant">Variant</label><select id="tr-d-variant" onchange="trExitLog(1)"><option value="">all</option></select></div>
+      <div class="tr-pager" id="tr-d-pager"></div>
+    </div>
+    <div class="card"><div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>mark ts</th><th>variant</th><th>pos</th><th>expiry</th><th>liq. debit (pts)</th><th>mark P&amp;L gross</th><th>stress</th><th>touch</th><th>emerg. n</th><th>triggers</th><th>decision</th><th>position</th><th>notes</th></tr></thead>
+      <tbody id="tr-d-rows"><tr><td colspan="13" class="empty">Select an experiment</td></tr></tbody></table></div></div>
+  </div>
+
+  <!-- E -->
+  <div class="tr-sec" id="tr-sec-E" style="display:none">
+    <div class="tr-filters"><div><label for="tr-e-variant">Variant</label><select id="tr-e-variant" onchange="trRenderMonthly()"></select></div></div>
+    <div class="card"><div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>month</th><th>sessions</th><th>missing data</th><th>evaluations</th><th>approved</th><th>entries</th><th>exits</th><th>net P&amp;L</th><th>exits, net unknown</th><th>status counts</th></tr></thead>
+      <tbody id="tr-e-rows"><tr><td colspan="10" class="empty">Select an experiment</td></tr></tbody></table></div></div>
+  </div>
+
+  <!-- F -->
+  <div class="tr-sec" id="tr-sec-F" style="display:none">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title">Start an experiment <span class="badge-sm">POST /api/experiments · shadow only, no orders</span></div>
+        <div class="form-row"><label for="tr-f-tier">Tier</label><select id="tr-f-tier"><option value="daily">daily (TIER_B_DAILY, DERIVED-EOD)</option><option value="live">live (TIER_B_SNAPSHOT, 10:00 rule)</option></select></div>
+        <div class="grid2" style="gap:8px">
+          <div class="form-row"><label for="tr-f-from">From</label><input type="date" id="tr-f-from"/></div>
+          <div class="form-row"><label for="tr-f-to">To</label><input type="date" id="tr-f-to"/></div>
+        </div>
+        <div class="form-row"><label for="tr-f-equity">Starting equity ₹ (required, explicit)</label><input type="number" id="tr-f-equity" min="1" placeholder="e.g. research equity"/></div>
+        <div class="form-row"><label for="tr-f-eqsrc">Equity source (recorded on the run)</label><input type="text" id="tr-f-eqsrc" maxlength="300" placeholder="why this equity"/></div>
+        <div class="form-row"><label>Rule versions (none ticked = every registered version)</label><div id="tr-f-rules" class="tr-rules"></div></div>
+        <button class="btn" id="tr-f-start" onclick="trStartRun()" style="width:100%">Start run</button>
+        <div id="tr-f-msg" style="font-size:11px;margin-top:8px"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Reproducibility <span class="badge-sm" id="tr-f-eid">—</span></div>
+        <div id="tr-f-repro"><div class="empty">Select a run</div></div>
+        <div id="tr-f-export" class="mt8"></div>
+      </div>
+      <div class="card span2">
+        <div class="card-title">Runs <span class="badge-sm" id="tr-f-running">—</span></div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>experiment</th><th>created</th><th>tier</th><th>label</th><th>range</th><th>status</th><th>equity</th><th>equity source</th><th>versions</th><th>code sha</th></tr></thead>
+          <tbody id="tr-f-runs"><tr><td colspan="10" class="empty">Loading…</td></tr></tbody></table></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════
      JAVASCRIPT
 ══════════════════════════════════════════════════ -->
 <script>
@@ -773,7 +933,7 @@ function setBar(id, pct){
 // ── tabs ───────────────────────────────────────────
 function switchTab(name){
   document.querySelectorAll('.tab').forEach((t,i)=>{
-    const names=['dashboard','regime','chain','ticket','positions','backtest','risk'];
+    const names=['dashboard','regime','chain','ticket','positions','backtest','risk','rules'];
     t.classList.toggle('active', names[i]===name);
   });
   document.querySelectorAll('.page').forEach(p=>{
@@ -784,6 +944,7 @@ function switchTab(name){
   if(name==='positions'){ loadPositions(); loadJournal(); }
   else { stopLiveRefresh(); }
   if(name==='risk'){ loadPortfolio(); loadKS(); }
+  if(name==='rules') loadTradingRules();
 }
 
 // ── regime metadata ────────────────────────────────
@@ -2609,6 +2770,404 @@ async function resetKS(){
     if(r.status==='reset'){ await loadKS(); await loadHealth(); }
     else alert(r.message||'Reset failed');
   }catch(ex){alert('Error: '+(ex.message||'Confirmation string mismatch'));}
+}
+
+// ══ TRADING RULES (IRON_CONDOR_V1) ═════════════════════════════════════════
+// Read-only views over /api/rules, /api/experiments* and /api/paper/*, plus
+// the POST that starts ONE experiment run.  Every number is a field of an API
+// response; this code formats and lays out, it computes no statistic.
+const TR = {sub:'A', rules:null, compare:null, template:null, exps:[], inProcess:{}, running:false,
+            eid:null, exp:null, funnel:null, freq:null, perf:null, monthly:null,
+            cPage:1, dPage:1, pageSize:50, poll:null};
+const TR_PROFILE_ORDER = ['RELAXED','BALANCED','STRICT'];
+
+function trDash(v){ return v==null || v==='' ? '—' : escHtml(v); }
+function trNum(v, d=2){ return v==null ? '—' : fmt(v, d); }
+function trJson(v){ return v==null ? '—' : escHtml(typeof v==='object' ? JSON.stringify(v) : String(v)); }
+function trStatusPill(s){
+  const c = s==='APPROVED' ? 'ok' : (s ? 'rej' : 'na');
+  return `<span class="tr-st ${c}">${trDash(s)}</span>`;
+}
+function trAssumptionPill(s){
+  if(!s) return '<span class="tr-st na">—</span>';
+  if(/DRAFT/.test(s)) return `<span class="tr-st draft" title="${escHtml(s)}">DRAFT</span> <span class="tr-hash">${escHtml(s)}</span>`;
+  return `<span class="tr-st ok">${escHtml(s)}</span>`;
+}
+function trShortHash(h){ return h ? `<span class="tr-hash" title="${escHtml(h)}">${escHtml(String(h).slice(0,12))}…</span>` : '—'; }
+function trVariantKey(rv){ return `${rv.rule_id}@v${rv.version}`; }
+function trProfileRank(id){
+  const i = TR_PROFILE_ORDER.findIndex(p=>String(id).includes('_'+p));
+  return i<0 ? 99 : i;
+}
+function trSortVariants(list, idOf){
+  return list.slice().sort((a,b)=>{
+    const ia=idOf(a), ib=idOf(b);
+    return trProfileRank(ia)-trProfileRank(ib) || ia.length-ib.length || (ia<ib?-1:ia>ib?1:0);
+  });
+}
+
+async function loadTradingRules(){
+  trLoadToday();
+  await Promise.all([trLoadConfig(), trLoadExperiments()]);
+  trSub(TR.sub);
+}
+
+function trSub(name){
+  TR.sub = name;
+  document.querySelectorAll('#tr-subtabs .pill').forEach(b=>b.classList.toggle('active', b.dataset.sub===name));
+  ['A','B','C','D','E','F'].forEach(k=>{ const s=el('tr-sec-'+k); if(s) s.style.display = k===name ? 'block' : 'none'; });
+  el('tr-expbar').style.display = name==='A' ? 'none' : 'flex';
+  el('tr-tier-banner').style.display = name==='A' ? 'none' : 'block';
+  if(name==='B') trRenderCompare();
+  if(name==='C') trEntryLog(TR.cPage);
+  if(name==='D') trExitLog(TR.dPage);
+  if(name==='E') trRenderMonthly();
+  if(name==='F') trRenderRuns();
+}
+
+// ── Today card: GET /api/paper/latest ──
+async function trLoadToday(){
+  const box = el('tr-today');
+  try{
+    const d = await api('/api/paper/latest');
+    el('tr-today-ts').textContent = d.latest_session ? `session ${d.latest_session}` : 'no paper decision stored';
+    if(d.error){ box.innerHTML = `<div class="alert warn">Paper decisions unavailable: ${escHtml(d.error)}</div>`; return; }
+    if(!d.variants || !d.variants.length){
+      box.innerHTML = '<div class="empty">The 10:00 paper job (v1paper_eval) has not stored a decision yet.</div>'; return;
+    }
+    const rows = trSortVariants(d.variants, v=>v.rule_id).map(v=>{
+      const pos = v.open_position ? `open #${v.open_position.id} · ${trDash(v.open_position.expiry)} · ${trDash(v.open_position.lots)} lot(s)` : '—';
+      return `<tr><td>${escHtml(v.rule_id)}</td><td>${trDash(v.session_date)}</td><td>${trDash(fmtTs(v.decision_ts_ist))}</td>
+        <td>${trStatusPill(v.status)}</td><td>${trDash(v.first_failed_gate)}</td>
+        <td class="tr-reason">${trDash(v.reason)}</td><td>${pos}</td></tr>`;
+    }).join('');
+    box.innerHTML = `<div class="muted" style="font-size:11px;margin-bottom:6px">${escHtml(d.decision_rule||'')}</div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>variant</th><th>session</th><th>decision ts</th><th>status</th><th>first failed gate</th><th>reason</th><th>shadow position</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }catch(e){ box.innerHTML = `<div class="alert warn">Could not load /api/paper/latest: ${escHtml(e.message)}</div>`; }
+}
+
+// ── A: Strategy Configuration ──
+function trFlatten(obj, prefix, out){
+  Object.keys(obj||{}).forEach(k=>{
+    const v = obj[k], key = prefix ? prefix+'.'+k : k;
+    if(v && typeof v==='object' && !Array.isArray(v)) trFlatten(v, key, out);
+    else out.push([key, v]);
+  });
+  return out;
+}
+async function trLoadConfig(){
+  if(TR.rules) return trRenderConfig();
+  try{
+    const [rules, cmp] = await Promise.all([api('/api/rules'), api('/api/rules/compare?version=1&include_ablations=true')]);
+    TR.rules = rules; TR.compare = cmp;
+    const firstPrimary = (rules.primary||[])[0];
+    if(firstPrimary) TR.template = (await api(`/api/rules/${encodeURIComponent(firstPrimary)}`)).template;
+  }catch(e){
+    el('tr-a-versions').innerHTML = `<tr><td colspan="7" class="empty">Could not load /api/rules: ${escHtml(e.message)}</td></tr>`;
+    return;
+  }
+  trRenderConfig();
+}
+function trRenderConfig(){
+  const r = TR.rules, c = TR.compare;
+  if(!r) return;
+  el('tr-validation-status').textContent = r.validation_status || '—';
+  el('tr-a-family').textContent = `${r.family||'—'} · ${r.execution||'—'} · ${r.source||''}`;
+  el('tr-a-versions').innerHTML = trSortVariants(r.versions||[], v=>v.rule_id).map(v=>
+    `<tr><td>${escHtml(v.rule_id)}</td><td>${trDash(v.version)}</td><td>${trDash(v.kind)}</td>
+     <td>${trShortHash(v.content_hash)}</td><td>${trShortHash(v.template_hash)}</td><td>${trShortHash(v.profile_hash)}</td>
+     <td>${v.registered ? trDash(fmtTs(v.registered_at)) : '<span class="tr-st na">not registered</span>'}</td></tr>`).join('')
+    || '<tr><td colspan="7" class="empty">No rule versions</td></tr>';
+  el('tr-a-assump').innerHTML = (r.assumptions||[]).map(a=>
+    `<tr><td>${escHtml(a.id)}</td><td class="tr-reason" title="${escHtml(a.decision||'')}">${escHtml(a.title||'')}</td><td>${trAssumptionPill(a.status)}</td></tr>`).join('')
+    || '<tr><td colspan="3" class="empty">No assumptions listed</td></tr>';
+  if(c){
+    el('tr-a-tmpl-id').textContent = `${c.template_id||'—'} · template ${c.template_identical ? 'identical' : 'DIFFERS'} · ${String(c.template_hash||'').slice(0,12)}…`;
+    el('tr-a-note').textContent = c.note || '';
+    const ids = trSortVariants(c.rule_ids||[], x=>x);
+    el('tr-a-thr-head').innerHTML = `<tr><th>field</th>${ids.map(i=>`<th title="${escHtml(i)}">${escHtml(i.replace('IRON_CONDOR_V1_',''))}</th>`).join('')}</tr>`;
+    el('tr-a-thr').innerHTML = (c.thresholds||[]).map(t=>
+      `<tr><td>${escHtml(t.field)}${t.differs ? ' <span class="tr-st draft">differs</span>' : ''}</td>${ids.map(i=>`<td>${trJson(t.values[i])}</td>`).join('')}</tr>`).join('');
+  }
+  el('tr-a-template').innerHTML = TR.template
+    ? trFlatten(TR.template, '', []).map(([k,v])=>`<tr><td>${escHtml(k)}</td><td class="tr-reason">${trJson(v)}</td></tr>`).join('')
+    : '<tr><td colspan="2" class="empty">Template unavailable</td></tr>';
+}
+
+// ── experiments list + selection ──
+async function trLoadExperiments(){
+  try{
+    const d = await api('/api/experiments');
+    TR.exps = d.experiments || []; TR.inProcess = d.in_process || {}; TR.running = !!d.running;
+  }catch(e){ TR.exps = []; }
+  const sel = el('tr-exp');
+  const cur = TR.eid;
+  sel.innerHTML = '<option value="">— select an experiment —</option>' + TR.exps.map(x=>
+    `<option value="${escHtml(x.experiment_id)}">${escHtml(x.experiment_id.slice(0,8))} · ${escHtml(x.tier)} · ${escHtml(x.result_label||x.data_tier)} · ${escHtml(x.date_from)}→${escHtml(x.date_to)} · ${fmtInr(x.starting_equity_inr)} · ${escHtml(x.status)}</option>`).join('');
+  if(cur && TR.exps.some(x=>x.experiment_id===cur)) sel.value = cur;
+  else if(!cur && TR.exps.length){ sel.value = TR.exps[0].experiment_id; await trSelectExperiment(sel.value, true); }
+  trRenderRuns();
+}
+
+async function trSelectExperiment(eid, quiet){
+  TR.eid = eid || null; TR.exp = TR.funnel = TR.freq = TR.perf = TR.monthly = null; TR.cPage = TR.dPage = 1;
+  if(el('tr-exp').value !== (eid||'')) el('tr-exp').value = eid||'';
+  trRenderBanner();
+  if(!eid){ if(!quiet) trSub(TR.sub); return; }
+  try{ TR.exp = await api(`/api/experiments/${encodeURIComponent(eid)}`); }
+  catch(e){ el('tr-tier-banner').innerHTML = `<div class="alert warn">${escHtml(e.message)}</div>`; return; }
+  trRenderBanner();
+  trFillVariantSelects();
+  if(!quiet) trSub(TR.sub);
+}
+
+function trRenderBanner(){
+  const b = el('tr-tier-banner'), x = TR.exp;
+  if(!x){ b.innerHTML = '<div class="alert info">Select an experiment to see its data tier.</div>'; return; }
+  const derived = x.result_label === 'DERIVED-EOD';
+  const tierNote = derived
+    ? 'DERIVED-EOD — decision on day d end-of-day data, execution at the next session\'s close. Not execution-grade; not a test of the 10:00 rule.'
+    : 'Live tier — 10:00 snapshot rule (sell bid / buy ask at the 10:00 snapshot).';
+  b.innerHTML = `<div class="alert ${derived ? 'warn' : 'info'}"><div><b>${escHtml(x.data_tier)}${x.result_label ? ' · '+escHtml(x.result_label) : ''}</b> — ${escHtml(tierNote)}
+    <div class="muted" style="margin-top:3px">${escHtml(x.date_from)} → ${escHtml(x.date_to)} · status ${escHtml(x.status)} · equity ${fmtInr(x.starting_equity_inr)} (${escHtml(x.equity_source||'—')})</div></div></div>`;
+}
+
+function trFillVariantSelects(){
+  const rvs = trSortVariants((TR.exp && TR.exp.rule_versions)||[], v=>v.rule_id);
+  const opts = rvs.map(v=>`<option value="${escHtml(v.rule_id)}">${escHtml(v.rule_id)} (v${escHtml(v.version)}, ${escHtml(v.kind)})</option>`).join('');
+  ['tr-c-variant','tr-e-variant'].forEach(id=>{ const s=el(id), keep=s.value; s.innerHTML = opts; if(keep && rvs.some(v=>v.rule_id===keep)) s.value = keep; });
+  const d = el('tr-d-variant'), keepD = d.value;
+  d.innerHTML = '<option value="">all</option>' + opts; if(keepD) d.value = keepD;
+}
+
+// ── B: Profile Comparison ──
+async function trRenderCompare(){
+  const box = el('tr-b-cards'), selBox = el('tr-b-selection');
+  if(!TR.eid){ box.innerHTML = '<div class="empty">Select an experiment</div>'; selBox.innerHTML = '<div class="empty">—</div>'; return; }
+  if(!TR.perf){
+    box.innerHTML = '<div class="empty"><span class="spin"></span> Loading performance, frequency and funnel…</div>';
+    try{
+      const eid = encodeURIComponent(TR.eid);
+      const [perf, freq, funnel] = await Promise.all([api(`/api/experiments/${eid}/performance`),
+        api(`/api/experiments/${eid}/frequency`), api(`/api/experiments/${eid}/funnel`)]);
+      TR.perf = perf; TR.freq = freq; TR.funnel = funnel;
+    }catch(e){ box.innerHTML = `<div class="alert warn">${escHtml(e.message)}</div>`; return; }
+  }
+  if(!TR.compare) await trLoadConfig();
+  const showAbl = el('tr-b-ablations').checked;
+  const byKey = (arr)=>Object.fromEntries((arr||[]).map(v=>[v.variant, v]));
+  const fr = byKey(TR.freq.variants), fu = byKey(TR.funnel.variants);
+  const vs = trSortVariants((TR.perf.variants||[]).filter(v=>showAbl || v.kind==='primary'), v=>v.variant);
+  const thr = (TR.compare && TR.compare.thresholds) || [];
+  box.innerHTML = vs.map(v=>{
+    const rid = v.variant.split('@')[0], f = fr[v.variant] || {}, fn = fu[v.variant] || {};
+    const appr = (fn.stages||[]).find(s=>s.stage==='APPROVED');
+    const ci = v.expectancy_ci95;
+    const thrRows = thr.filter(t=>t.field!=='enabled_gates' && t.values && rid in t.values)
+      .map(t=>`<span class="k">${escHtml(t.field)}</span><span class="v">${trJson(t.values[rid])}</span>`).join('');
+    const gatesOff = thr.find(t=>t.field==='enabled_gates');
+    const warn = v.evidence && v.evidence!=='ok' ? `<div class="alert warn" style="margin-top:8px">${escHtml(v.evidence)}</div>` : '';
+    const costs = v.costs_inr || {};
+    return `<div class="card">
+      <div class="card-title">${escHtml(rid.replace('IRON_CONDOR_V1_',''))} <span class="badge-sm">${escHtml(v.kind)}</span></div>
+      <div class="kv">${thrRows}
+        ${gatesOff && v.kind!=='primary' ? `<span class="k">enabled gates</span><span class="v" style="font-size:10px">${trJson(gatesOff.values[rid])}</span>` : ''}
+      </div><hr/>
+      <div class="kv">
+        <span class="k">eligible signals (APPROVED)</span><span class="v">${trDash(appr ? appr.count : null)}</span>
+        <span class="k">entries / completed trades</span><span class="v">${trDash(f.entries)} / ${trDash(v.completed_trades)}</span>
+        <span class="k">trades per month (avg)</span><span class="v">${trNum(f.avg_trades_per_month)}</span>
+        <span class="k">active months</span><span class="v">${trDash(f.active_months)} of ${trDash(f.months_in_range)}</span>
+        <span class="k">win rate</span><span class="v">${fmtPct(v.win_rate)}</span>
+        <span class="k">net expectancy / trade</span><span class="v ${cls(v.net_expectancy_inr)}">${fmtInr(v.net_expectancy_inr)}</span>
+        <span class="k">95% CI (block bootstrap)</span><span class="v">${ci ? `${fmtInr(ci.ci95_low)} … ${fmtInr(ci.ci95_high)}` : 'not computed (n &lt; 2)'}</span>
+        <span class="k">profit factor</span><span class="v">${trNum(v.profit_factor)}</span>
+        <span class="k">max drawdown</span><span class="v">${fmtPct(v.max_drawdown,2)} · ${trDash(v.max_drawdown_duration_sessions)} sessions</span>
+        <span class="k">ES 95% (per trade)</span><span class="v">${fmtInr(v.es95_trade_inr)}</span>
+        <span class="k">fees entry / exit</span><span class="v">${fmtInr(costs.entry)} / ${fmtInr(costs.exit)}</span>
+      </div>${warn}</div>`;
+  }).join('') || '<div class="empty">No variants in this experiment</div>';
+  const s = TR.perf.selection || {};
+  selBox.innerHTML = `<div class="kv">
+      <span class="k">overall</span><span class="v ${/NO VALIDATED/.test(s.overall||'') ? 'y' : 'a'}">${trDash(s.overall)}</span>
+      <span class="k">promoted</span><span class="v">${s.promoted===false ? 'no (advisory only)' : trDash(s.promoted)}</span>
+      <span class="k">best risk-adjusted</span><span class="v">${trDash(s.best_risk_adjusted)}</span>
+      <span class="k">capital preservation</span><span class="v">${trDash(s.capital_preservation)}</span>
+      <span class="k">most active</span><span class="v">${trDash(s.most_active)}</span>
+      <span class="k">PBO</span><span class="v">${TR.perf.pbo && TR.perf.pbo.computed ? trNum(TR.perf.pbo.pbo,3) : trDash(TR.perf.pbo && TR.perf.pbo.reason)}</span>
+    </div>
+    ${(s.reasons||[]).map(r=>`<div class="alert warn mt8">${escHtml(r)}</div>`).join('')}
+    <div class="muted mt8" style="font-size:11px">${escHtml(s.note||'')} · ${escHtml((s.criteria||{}).overall||'')}</div>`;
+}
+
+// ── C: Entry Decision Log (paginated per variant) ──
+function trPager(boxId, page, total, size, fnName){
+  const pages = Math.max(1, Math.ceil((total||0)/size));
+  el(boxId).innerHTML = `<button class="btn sec" ${page<=1?'disabled':''} onclick="${fnName}(${page-1})">‹</button>
+    <span>page ${page} of ${pages} · ${trDash(total)} rows</span>
+    <button class="btn sec" ${page>=pages?'disabled':''} onclick="${fnName}(${page+1})">›</button>`;
+}
+function trSignal(s){
+  if(!s) return '—';
+  const val = s.value==null ? (s.state==='disabled' ? 'off' : s.state==='passed' ? '' : 'n/a') : (typeof s.value==='number' ? fmt(s.value, 2) : JSON.stringify(s.value));
+  const tip = [s.gate+': '+s.state, s.metric ? `${s.metric} ${s.comparator||''} ${JSON.stringify(s.threshold)}` : '', s.reason||''].filter(Boolean).join('\n');
+  return `<span title="${escHtml(tip)}">${escHtml(val || s.state)}</span> <span class="tr-gp ${escHtml(s.state)}"></span>`;
+}
+function trGatePills(gates, order){
+  return (order||Object.keys(gates||{})).map((g,i)=>`<span class="tr-gp ${escHtml(gates[g])}" title="${i+1} ${escHtml(g)}: ${escHtml(gates[g])}"></span>`).join('');
+}
+async function trEntryLog(page){
+  TR.cPage = page || 1;
+  const body = el('tr-c-rows');
+  if(!TR.eid){ body.innerHTML = '<tr><td colspan="11" class="empty">Select an experiment</td></tr>'; el('tr-c-pager').innerHTML=''; return; }
+  const variant = el('tr-c-variant').value, status = el('tr-c-status').value;
+  const q = new URLSearchParams({page:TR.cPage, page_size:TR.pageSize});
+  if(variant) q.set('rule_id', variant);
+  if(status) q.set('status', status);
+  body.innerHTML = '<tr><td colspan="11" class="empty"><span class="spin"></span></td></tr>';
+  try{
+    const d = await api(`/api/experiments/${encodeURIComponent(TR.eid)}/evaluations?${q}`);
+    trFillStatusSelect();
+    trPager('tr-c-pager', d.page, d.total, d.page_size, 'trEntryLog');
+    body.innerHTML = (d.evaluations||[]).map(e=>{
+      const s = e.signals || {}, ev = e.event_status || {};
+      return `<tr><td>${trDash(e.session_date)}</td><td>${trDash(fmtTs(e.decision_ts_ist))}</td><td>${trDash(e.selected_dte)}</td>
+        <td>${trSignal(s.iv_premium_volpts)}</td><td>${trSignal(s.adx15)}</td><td>${trSignal(s.stress_prob)}</td><td>${trSignal(s.touch_prob)}</td>
+        <td title="${escHtml(ev.reason||'')}">${trDash(ev.state)}</td>
+        <td style="white-space:nowrap">${trGatePills(e.gates, d.gate_order)}</td>
+        <td>${trStatusPill(e.status)}</td><td class="tr-reason">${trDash(e.reason)}</td></tr>`;
+    }).join('') || '<tr><td colspan="11" class="empty">No evaluations</td></tr>';
+  }catch(e){ body.innerHTML = `<tr><td colspan="11" class="empty">${escHtml(e.message)}</td></tr>`; }
+}
+function trFillStatusSelect(){
+  const s = el('tr-c-status');
+  if(s.options.length > 1 || !TR.rules) return;
+  (TR.rules.statuses||[]).forEach(st=>{ const o=document.createElement('option'); o.value=st; o.textContent=st; s.appendChild(o); });
+}
+
+// ── D: Exit Decision Log (shadow marks) ──
+async function trExitLog(page){
+  TR.dPage = page || 1;
+  const body = el('tr-d-rows'), src = el('tr-d-source').value, variant = el('tr-d-variant').value;
+  if(src==='exp' && !TR.eid){ body.innerHTML = '<tr><td colspan="13" class="empty">Select an experiment</td></tr>'; el('tr-d-pager').innerHTML=''; return; }
+  const q = new URLSearchParams({page:TR.dPage, page_size:TR.pageSize});
+  if(variant) q.set('rule_id', variant);
+  const url = src==='paper' ? `/api/paper/exits?${q}` : `/api/experiments/${encodeURIComponent(TR.eid)}/exits?${q}`;
+  body.innerHTML = '<tr><td colspan="13" class="empty"><span class="spin"></span></td></tr>';
+  try{
+    const d = await api(url);
+    trPager('tr-d-pager', d.page, d.total, d.page_size, 'trExitLog');
+    if(!d.marks || !d.marks.length){
+      body.innerHTML = `<tr><td colspan="13" class="empty">No exit decisions: ${src==='paper' ? 'the paper ledgers hold' : 'this experiment holds'} no shadow marks (no position was entered).${d.error ? ' '+escHtml(d.error) : ''}</td></tr>`;
+      return;
+    }
+    body.innerHTML = d.marks.map(m=>{
+      const trig = m.triggers ? Object.keys(m.triggers).filter(k=>m.triggers[k]).join(', ') : '';
+      const decision = m.mark_exit_reason ? `<span class="tr-st rej">EXIT ${escHtml(m.mark_exit_reason)}</span>` : (m.complete===false ? `<span class="tr-st draft">incomplete</span>` : '<span class="tr-st na">hold</span>');
+      return `<tr><td>${trDash(fmtTs(m.ts_ist))}</td><td>${escHtml(String(m.rule_id).replace('IRON_CONDOR_V1_',''))}</td><td>#${trDash(m.position_id)}</td><td>${trDash(m.expiry)}</td>
+        <td>${trNum(m.liquidation_debit_pts)}</td><td class="${cls(m.mark_pnl_inr)}">${fmtInr(m.mark_pnl_inr)}</td>
+        <td>${trNum(m.stress_prob,3)}</td><td>${trNum(m.touch_prob,3)}</td><td>${trDash(m.emergency_consecutive)}</td>
+        <td>${trDash(trig)}</td><td>${decision}</td>
+        <td>${trDash(m.position_status)}${m.exit_reason ? ' · '+escHtml(m.exit_reason) : ''}${m.net_pnl_inr!=null ? ' · net '+fmtInr(m.net_pnl_inr) : ''}</td>
+        <td class="tr-reason">${trDash([...(m.notes||[]), ...((m.missing_legs||[]).length ? ['missing legs: '+m.missing_legs.join(', ')] : [])].join('; '))}</td></tr>`;
+    }).join('');
+  }catch(e){ body.innerHTML = `<tr><td colspan="13" class="empty">${escHtml(e.message)}</td></tr>`; }
+}
+
+// ── E: Monthly Report ──
+async function trRenderMonthly(){
+  const body = el('tr-e-rows');
+  if(!TR.eid){ body.innerHTML = '<tr><td colspan="10" class="empty">Select an experiment</td></tr>'; return; }
+  if(!TR.monthly){
+    body.innerHTML = '<tr><td colspan="10" class="empty"><span class="spin"></span></td></tr>';
+    try{ TR.monthly = await api(`/api/experiments/${encodeURIComponent(TR.eid)}/monthly`); }
+    catch(e){ body.innerHTML = `<tr><td colspan="10" class="empty">${escHtml(e.message)}</td></tr>`; return; }
+  }
+  const rid = el('tr-e-variant').value;
+  const v = (TR.monthly.variants||[]).find(x=>x.variant.split('@')[0]===rid) || (TR.monthly.variants||[])[0];
+  if(!v){ body.innerHTML = '<tr><td colspan="10" class="empty">No variants</td></tr>'; return; }
+  body.innerHTML = v.months.map(m=>`<tr><td>${escHtml(m.month)}</td><td>${trDash(m.sessions)}</td><td>${trDash(m.sessions_missing_data)}</td>
+    <td>${trDash(m.evaluations)}</td><td>${trDash(m.approved)}</td><td>${trDash(m.entries)}</td><td>${trDash(m.exits)}</td>
+    <td class="${m.exits ? cls(m.net_pnl_inr) : ''}">${m.exits ? fmtInr(m.net_pnl_inr) : '—'}</td><td>${trDash(m.exits_with_unknown_net)}</td>
+    <td class="tr-reason">${escHtml(Object.entries(m.status_counts||{}).map(([k,n])=>k+' '+n).join(', ')) || '—'}</td></tr>`).join('');
+}
+
+// ── F: Experiment Manager ──
+function trRenderRuns(){
+  const body = el('tr-f-runs');
+  if(!body) return;
+  const inproc = Object.entries(TR.inProcess||{});
+  el('tr-f-running').textContent = TR.running ? 'a run is in progress' : 'idle';
+  const procRows = inproc.filter(([id])=>!TR.exps.some(x=>x.experiment_id===id)).map(([id,s])=>
+    `<tr><td>${escHtml(id.slice(0,8))}</td><td>—</td><td>${trDash(s.tier)}</td><td>—</td><td>${trDash(s.from)} → ${trDash(s.to)}</td><td>${trDash(s.state)}${s.error ? ' · '+escHtml(s.error) : ''}</td><td colspan="4">in this server process</td></tr>`).join('');
+  body.innerHTML = procRows + (TR.exps.map(x=>
+    `<tr class="tr-click ${x.experiment_id===TR.eid ? 'tr-sel' : ''}" onclick="trSelectRun('${escHtml(x.experiment_id)}')">
+      <td title="${escHtml(x.experiment_id)}">${escHtml(x.experiment_id.slice(0,8))}</td><td>${trDash(fmtTs(x.created_at))}</td>
+      <td>${escHtml(x.tier)}</td><td>${trDash(x.result_label || x.data_tier)}</td><td>${escHtml(x.date_from)} → ${escHtml(x.date_to)}</td>
+      <td>${escHtml(x.status)}${TR.inProcess[x.experiment_id] ? ' · '+escHtml(TR.inProcess[x.experiment_id].state) : ''}</td><td>${fmtInr(x.starting_equity_inr)}</td>
+      <td class="tr-reason">${trDash(x.equity_source)}</td><td>${trDash(x.n_rule_versions)}</td><td>${trShortHash(x.code_git_sha)}</td></tr>`).join('')
+    || (procRows ? '' : '<tr><td colspan="10" class="empty">No experiment runs stored</td></tr>'));
+  trRenderRuleChecks();
+  trRenderRepro();
+}
+function trRenderRuleChecks(){
+  const box = el('tr-f-rules');
+  if(!box || box.dataset.filled || !TR.rules) return;
+  box.innerHTML = trSortVariants(TR.rules.versions||[], v=>v.rule_id).map(v=>
+    `<label><input type="checkbox" value="${escHtml(v.rule_id)}@${escHtml(v.version)}"/> ${escHtml(v.rule_id)} <span class="tr-hash">${escHtml(v.kind)}</span></label>`).join('');
+  box.dataset.filled = '1';
+}
+async function trSelectRun(eid){ await trSelectExperiment(eid, true); trRenderRuns(); }
+function trRenderRepro(){
+  const box = el('tr-f-repro'), exp = el('tr-f-export'), x = TR.exp;
+  if(!x){ box.innerHTML = '<div class="empty">Select a run</div>'; exp.innerHTML=''; el('tr-f-eid').textContent='—'; return; }
+  el('tr-f-eid').textContent = x.experiment_id;
+  const srcs = Object.entries(x.data_sources||{}).map(([k,v])=>`${k}: ${typeof v==='object' ? JSON.stringify(v) : v}`).join('\n');
+  box.innerHTML = `<div class="kv">
+      <span class="k">code git sha</span><span class="v tr-hash">${trDash(x.code_git_sha)}</span>
+      <span class="k">tier / label</span><span class="v">${trDash(x.data_tier)} · ${trDash(x.result_label)}</span>
+      <span class="k">data range</span><span class="v">${trDash(x.date_from)} → ${trDash(x.date_to)}</span>
+      <span class="k">cost schedule</span><span class="v" style="font-size:11px">${trDash(x.cost_schedule_version)}</span>
+      <span class="k">starting equity</span><span class="v">${fmtInr(x.starting_equity_inr)}</span>
+      <span class="k">equity_source</span><span class="v" style="font-size:11px">${trDash(x.equity_source)}</span>
+      <span class="k">status</span><span class="v">${trDash(x.status)} · finished ${trDash(fmtTs(x.finished_at))}</span>
+    </div>
+    <div class="card-title mt12">Rule hashes</div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>rule_id</th><th>v</th><th>content</th><th>template</th></tr></thead><tbody>
+      ${trSortVariants(x.rule_versions||[], v=>v.rule_id).map(v=>`<tr><td>${escHtml(v.rule_id)}</td><td>${trDash(v.version)}</td><td>${trShortHash(v.content_hash)}</td><td>${trShortHash(v.template_hash)}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="card-title mt12">Data sources</div><pre class="tr-reason" style="white-space:pre-wrap">${escHtml(srcs || '—')}</pre>
+    <div class="card-title mt12">Forecasters</div><pre class="tr-reason" style="white-space:pre-wrap">${escHtml(JSON.stringify(x.forecaster_versions||{}, null, 1))}</pre>`;
+  const base = `/api/experiments/${encodeURIComponent(x.experiment_id)}`;
+  exp.innerHTML = ['performance','frequency','funnel','trades'].map(k=>`<a class="btn sec" style="display:inline-block;margin:2px" href="${base}/export.csv?kind=${k}" download>CSV · ${k}</a>`).join('')
+    + `<a class="btn sec" style="display:inline-block;margin:2px" href="${base}/export.xlsx" download>XLSX</a>`;
+}
+async function trStartRun(){
+  const msg = el('tr-f-msg'), btn = el('tr-f-start');
+  const body = {tier: el('tr-f-tier').value, from: el('tr-f-from').value, to: el('tr-f-to').value};
+  const eq = el('tr-f-equity').value.trim(), src = el('tr-f-eqsrc').value.trim();
+  if(!body.from || !body.to){ msg.innerHTML = '<span style="color:var(--red)">From and To are required.</span>'; return; }
+  if(!eq){ msg.innerHTML = '<span style="color:var(--red)">Starting equity is required: the run never falls back to config capital silently.</span>'; return; }
+  body.equity = Number(eq);
+  if(src) body.equity_source = src;
+  const rules = [...document.querySelectorAll('#tr-f-rules input:checked')].map(i=>i.value);
+  if(rules.length) body.rules = rules;
+  btn.disabled = true;
+  try{
+    const r = await fetch('/api/experiments', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok){ msg.innerHTML = `<span style="color:var(--red)">${r.status}: ${escHtml(typeof d.detail==='string' ? d.detail : JSON.stringify(d.detail||d))}</span>`; return; }
+    msg.innerHTML = `<span style="color:var(--green)">Started ${escHtml(d.experiment_id)} (${escHtml(d.state)}). Shadow ledgers only — no orders.</span>`;
+    trPollRuns();
+  }catch(e){ msg.innerHTML = `<span style="color:var(--red)">${escHtml(e.message)}</span>`; }
+  finally{ btn.disabled = false; }
+}
+function trPollRuns(){
+  if(TR.poll) clearInterval(TR.poll);
+  TR.poll = setInterval(async ()=>{
+    await trLoadExperiments();
+    if(!TR.running){ clearInterval(TR.poll); TR.poll = null; }
+  }, 5000);
 }
 
 // ── refresh all ────────────────────────────────────

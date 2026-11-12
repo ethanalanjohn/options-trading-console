@@ -260,6 +260,19 @@ class ContractRecordSettings(BaseModel):
     expiry_weekday: Optional[str] = None     # "tuesday" … (case-insensitive)
     multiplier: Optional[float] = None
     note: Optional[str] = None
+    # Lot-size revision phasing in contract by contract (NSE revises new
+    # contracts first; existing ones keep the old lot until expiry).  While
+    # `lot_size_mixed` is true the date alone does not determine the lot:
+    # spec.lot_size is None and `contracts.contract_lot_size()` resolves it
+    # per expiry from the exchange-printed lot (UDiFF NewBrdLotQty) or, for
+    # a weekly / near-month expiry, from the circular's rule "expiries on or
+    # before `old_lot_last_expiry` keep `lot_size_old`, later ones `lot_size_new`".
+    lot_size_mixed: Optional[bool] = None
+    lot_size_new: Optional[int] = None
+    lot_size_old: Optional[int] = None
+    old_lot_last_expiry: Optional[_dt.date] = None
+    # Citations: [{title = "...", url = "..."}]; carried into spec.history.
+    sources: Optional[list[dict]] = None
 
 
 class ContractSettings(BaseModel):

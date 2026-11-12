@@ -1,0 +1,300 @@
+# Date-effective transaction-cost schedule for NSE index options (NIFTY), step S3.
+#
+# Loaded and strictly validated by backend/rules/costs_dated.py.
+#
+# RULES FOR THIS FILE
+#   * Every record is one value of one component, in force from `effective_from`
+#     until the next record of the same component.  A record is NEVER edited:
+#     a change is a new record with a later effective_from.
+#   * A value is entered ONLY with a citation (`sources`, each with a URL that
+#     was actually opened on `retrieved`).  `source_quality` says whether the
+#     citation is the issuing authority's own document ("primary") or a
+#     broker / third-party page quoting it ("secondary").
+#   * Where a historical value could not be cited there is NO record.  Any
+#     date before a component's first record is "costs unavailable" and the
+#     cost model refuses; today's rate is never back-filled.  The known gaps
+#     are listed under [[gaps]].
+#   * `effective_from` is the earliest date the citation proves the value was
+#     in force.  For a value the citation shows as "No Change" (in force from
+#     an earlier, un-cited date) it is the citation's own effective date — a
+#     conservative start, not the true first day.
+#
+# Units: `rate` values are fractions (0.001 = 0.1 %).  `inr_per_order` is
+# rupees per executed order.  Premium = price × lot_size × lots × multiplier.
+
+schedule_id  = "NSE_FO_INDEX_OPTIONS_DATED_V1"
+scope        = "NSE equity-derivatives segment, index options (NIFTY), premium-based charges; client (end-investor) view"
+retrieved    = "2026-11-11"
+gst_base     = ["brokerage", "nse_txn", "nse_ipft", "sebi_fee"]
+components   = ["brokerage", "stt_sell_premium", "stt_exercise_intrinsic", "nse_txn", "nse_ipft",
+                "sebi_fee", "stamp_duty_buy", "gst"]
+# components a trade on a date needs (exercise STT only matters if a position is
+# held into expiry, which V1 never does: its time exit is the last session before expiry)
+required_for_trade = ["brokerage", "stt_sell_premium", "nse_txn", "nse_ipft", "sebi_fee", "stamp_duty_buy", "gst"]
+
+# ── brokerage (broker-plan assumption, not an exchange charge) ───────────────
+[[records]]
+component      = "brokerage"
+effective_from = 2024-10-12
+value          = 20.0
+unit           = "inr_per_order"
+basis          = "per executed order, each leg, each side (entry and exit); one order per leg assumed (orders above the exchange freeze quantity would be split; not modelled)"
+source_quality = "secondary"
+note           = "Broker plan assumption: a flat-fee discount broker (Zerodha 'Flat Rs. 20 per executed order' for F&O options). effective_from is the earliest archived copy of the tariff that was opened; earlier dates are not cited."
+sources = [
+  { title = "Zerodha charges page, Wayback Machine snapshot 2024-10-12 21:23:18 UTC ('F&O - Options: Flat Rs. 20 per executed order')", url = "http://web.archive.org/web/20241012212318/https://zerodha.com/charges/" },
+  { title = "Zerodha charges page, live, opened 2026-11-11 ('Flat Rs. 20 per executed order')", url = "https://zerodha.com/charges" },
+]
+
+# ── STT on the sale of an option (on premium, payable by the seller) ─────────
+[[records]]
+component      = "stt_sell_premium"
+effective_from = 2016-06-01
+value          = 0.0005
+unit           = "rate"
+basis          = "sell-side premium"
+source_quality = "primary"
+note           = "Finance Act 2016: 0.017% -> 0.05% w.e.f. 1 June 2016."
+sources = [ { title = "NSE circular NSE/FATAX/32385 (Circular Ref 2/2016), 16 May 2016", url = "https://nsearchives.nseindia.com/content/circulars/FATAX32385.pdf" } ]
+
+[[records]]
+component      = "stt_sell_premium"
+effective_from = 2023-04-01
+value          = 0.000625
+unit           = "rate"
+basis          = "sell-side premium"
+source_quality = "primary"
+note           = "Finance Act 2023: 0.05% -> 0.0625% w.e.f. 1 April 2023."
+sources = [ { title = "NSE circular NSE/FATAX/56235 (Circular Ref 2/2023), 1 April 2023", url = "https://nsearchives.nseindia.com/content/circulars/FATAX56235.pdf" } ]
+
+[[records]]
+component      = "stt_sell_premium"
+effective_from = 2024-10-01
+value          = 0.001
+unit           = "rate"
+basis          = "sell-side premium"
+source_quality = "primary"
+note           = "Finance (No. 2) Act 2024: 0.0625% -> 0.10% w.e.f. 1 October 2024."
+sources = [ { title = "NSE circular NSE/FATAX/63809 (Circular Ref 2/2024), 9 September 2024", url = "https://nsearchives.nseindia.com/content/circulars/FATAX63809.pdf" } ]
+
+[[records]]
+component      = "stt_sell_premium"
+effective_from = 2026-04-01
+value          = 0.0015
+unit           = "rate"
+basis          = "sell-side premium"
+source_quality = "primary"
+note           = "Finance Act 2026: 0.10% -> 0.15% w.e.f. 1 April 2026."
+sources = [ { title = "NSE circular NSE/FATAX/73524 (Circular Ref 02/2026), 31 March 2026", url = "https://nsearchives.nseindia.com/content/circulars/FATAX73524.pdf" } ]
+
+# ── STT where the option is exercised (intrinsic value, payable by purchaser) ─
+[[records]]
+component      = "stt_exercise_intrinsic"
+effective_from = 2016-06-01
+value          = 0.00125
+unit           = "rate"
+basis          = "intrinsic value of an exercised long option (purchaser)"
+source_quality = "primary"
+note           = "Shown as 0.125% '(No Change)' in the 2016 circular; effective_from is that circular's date (conservative start)."
+sources = [ { title = "NSE circular NSE/FATAX/32385, 16 May 2016 (table row 4(b))", url = "https://nsearchives.nseindia.com/content/circulars/FATAX32385.pdf" } ]
+
+[[records]]
+component      = "stt_exercise_intrinsic"
+effective_from = 2026-04-01
+value          = 0.0015
+unit           = "rate"
+basis          = "intrinsic value of an exercised long option (purchaser)"
+source_quality = "primary"
+note           = "Finance Act 2026: 0.125% -> 0.15% w.e.f. 1 April 2026."
+sources = [ { title = "NSE circular NSE/FATAX/73524, 31 March 2026", url = "https://nsearchives.nseindia.com/content/circulars/FATAX73524.pdf" } ]
+
+# ── NSE transaction charge, equity options (on premium, each side) ───────────
+[[records]]
+component      = "nse_txn"
+effective_from = 2024-10-01
+value          = 0.0003503
+unit           = "rate"
+basis          = "premium, each side (buy and sell)"
+source_quality = "primary"
+note           = "Rs 35.03 per lakh of premium (= Rs 3,503 per crore), uniform for all members (SEBI true-to-label circular SEBI/HO/MRD/TPD-1/P/CIR/2024/92). Before 1 Oct 2024 the charge was a member-level monthly slab (NSE/FA/56129), not one client rate: no record."
+sources = [ { title = "NSE circular NSE/FA/64232 (Circular Ref 5/2024), 27 September 2024", url = "https://nsearchives.nseindia.com/content/circulars/FA64232.pdf" } ]
+
+[[records]]
+component      = "nse_txn"
+effective_from = 2026-03-01
+value          = 0.000355299
+unit           = "rate"
+basis          = "premium, each side (buy and sell)"
+source_quality = "primary"
+note           = "Rs 3,552.99 per crore of premium; the IPFT contribution was cut to Rs 0.01 per crore at the same time, total outflow unchanged at Rs 3,553 per crore."
+sources = [ { title = "NSE circular NSE/FA/73061, 27 February 2026", url = "https://nsearchives.nseindia.com/content/circulars/FA73061.pdf" } ]
+
+# ── NSE IPFT contribution, equity options (on premium, each side) ────────────
+[[records]]
+component      = "nse_ipft"
+effective_from = 2023-04-01
+value          = 0.000005
+unit           = "rate"
+basis          = "premium, each side (buy and sell)"
+source_quality = "primary"
+note           = "Rs 50 per crore of premium (from Rs 0.01). A member-level contribution; NSE/FA/73061 counts it in the member's total outflow (Rs 3,503 + Rs 50 = Rs 3,553 per crore). Included here as a client cost (conservative): Zerodha's 2024-10-12 tariff showed 0.03503% (without it), its 2026-11-11 tariff 0.03553% (with it)."
+sources = [
+  { title = "NSE circular NSE/FA/56129 (Circular Ref 1/2023), 24 March 2023", url = "https://nsearchives.nseindia.com/content/circulars/FA56129.pdf" },
+  { title = "NSE circular NSE/FA/73061, 27 February 2026 (table 'Existing outflow')", url = "https://nsearchives.nseindia.com/content/circulars/FA73061.pdf" },
+]
+
+[[records]]
+component      = "nse_ipft"
+effective_from = 2026-03-01
+value          = 0.000000001
+unit           = "rate"
+basis          = "premium, each side (buy and sell)"
+source_quality = "primary"
+note           = "Rs 0.01 per crore of premium."
+sources = [ { title = "NSE circular NSE/FA/73061, 27 February 2026", url = "https://nsearchives.nseindia.com/content/circulars/FA73061.pdf" } ]
+
+# ── SEBI turnover fee (options: on premium, each side) ───────────────────────
+[[records]]
+component      = "sebi_fee"
+effective_from = 2019-04-01
+value          = 0.000001
+unit           = "rate"
+basis          = "premium turnover, each side (Rs 10 per crore)"
+source_quality = "primary"
+note           = "SEBI (Payment of Fees) (Amendment) Regulations 2019, Schedule V Part B cl. 3(1): equity derivatives 0.00010% of turnover (Rs 10 per crore); options turnover on premium."
+sources = [ { title = "NSE circular NSE/FA/40632 (Circular Ref 6/2019), 2 April 2019, Annexure I (SEBI/L.A.D.-N.R.O./G.N./2019/03)", url = "https://nsearchives.nseindia.com/content/circulars/FA40632.pdf" } ]
+
+[[records]]
+component      = "sebi_fee"
+effective_from = 2020-06-01
+value          = 0.0000005
+unit           = "rate"
+basis          = "premium turnover, each side (50% of Rs 10 per crore)"
+source_quality = "primary"
+note           = "For 1 June 2020 to 31 March 2021 brokers pay only 50% of the fee."
+sources = [ { title = "NSE circular NSE/FA/44514 (Circular Ref 7/2020), 29 May 2020, Annexure I (SEBI/LAD-NRO/GN/2020/011)", url = "https://nsearchives.nseindia.com/content/circulars/FA44514.pdf" } ]
+
+[[records]]
+component      = "sebi_fee"
+effective_from = 2021-04-01
+value          = 0.000001
+unit           = "rate"
+basis          = "premium turnover, each side (Rs 10 per crore)"
+source_quality = "primary"
+note           = "The 50% period ended on 31 March 2021 (NSE/FA/44514), so the 2019 rate applies again. Zerodha's tariff shows Rs 10 / crore on 2024-10-12 and 2026-11-11."
+sources = [
+  { title = "NSE circular NSE/FA/44514 (end date of the 50% period)", url = "https://nsearchives.nseindia.com/content/circulars/FA44514.pdf" },
+  { title = "NSE circular NSE/FA/40632 (the Rs 10 per crore rate)", url = "https://nsearchives.nseindia.com/content/circulars/FA40632.pdf" },
+]
+
+# ── stamp duty (options: on premium, buy side only) ──────────────────────────
+[[records]]
+component      = "stamp_duty_buy"
+effective_from = 2020-07-01
+value          = 0.00003
+unit           = "rate"
+basis          = "buy-side premium"
+source_quality = "secondary"
+note           = "Indian Stamp Act amendments (Finance Act 2019) and the Indian Stamp (Collection of Stamp-Duty through Stock Exchanges, Clearing Corporations and Depositories) Rules 2019, in force 1 July 2020: options 0.003% (Rs 300 per crore) on the buy side. The Gazette PDF itself was not opened."
+sources = [
+  { title = "Zerodha bulletin 'Uniform stamp duty applicable from July 1, 2020' (cites egazette.nic.in/WriteReadData/2020/218954.pdf)", url = "https://zerodha.com/marketintel/bulletin/259741/uniform-stamp-duty-applicable-from-july-1-2020" },
+  { title = "Zerodha charges page, live, opened 2026-11-11 ('0.003% or Rs 300 / crore on buy side')", url = "https://zerodha.com/charges" },
+]
+
+# ── GST on brokerage + exchange charges + SEBI fee ───────────────────────────
+[[records]]
+component      = "gst"
+effective_from = 2017-07-01
+value          = 0.18
+unit           = "rate"
+basis          = "on brokerage + NSE transaction charge + IPFT + SEBI fee"
+source_quality = "primary"
+note           = "Notification 11/2017-Central Tax (Rate), Heading 9971 item (v) 'Financial and related services other than (i)-(iv)': CGST 9%, in force 1 July 2017; total 18% = CGST 9% + an equal SGST 9% (or IGST 18%) — the SGST notification was not opened. Zerodha's tariff states '18% on (brokerage + SEBI charges + transaction charges)' on 2024-10-12 and 2026-11-11. Later GST rate notifications were not reviewed."
+sources = [
+  { title = "Notification No. 11/2017-Central Tax (Rate), 28 June 2017 (copy at gstgyaan.com)", url = "https://gstgyaan.com/pdf/Notification-No-11-2017-Central-Tax-(Rate)-dated-28-06-2017.pdf" },
+  { title = "Zerodha charges page, Wayback Machine snapshot 2024-10-12", url = "http://web.archive.org/web/20241012212318/https://zerodha.com/charges/" },
+]
+
+# ── D1 (appended 2026-11-11): backward extension 2020-12 → 2024-09 ───────────
+# Brokerage: an earlier archived copy of the same broker tariff.
+# NSE transaction charge before the true-to-label flat rate: NSE charged members
+# a monthly slab on premium (a flat Rs 2,500 for the first Rs 3 crore, then
+# per-lakh rates on incremental turnover).  The value recorded is the rate of
+# the FIRST incremental slab (more than Rs 3 Cr up to Rs 100 Cr) — the highest
+# per-lakh rate, so the conservative one — and it is the rate the same broker
+# published to clients at every archived snapshot that was opened
+# (2020-12-02 0.05 %; 2021-07-07, 2022-01-17, 2023-01-03 0.053 %; 2023-05-31,
+# 2023-12-06, 2024-03-01 0.05 %; 2024-04-30, 2024-05-05, 2024-06-16,
+# 2024-09-17 0.0495 %).  The NSE circulars give the change dates.
+# The nse_ipft gap before 2023-04-01 remains: no citation dates the earlier
+# Rs 0.01 per crore contribution, so 2021-01-01 .. 2023-03-31 stays "costs
+# unavailable" (only that component is missing).
+
+[[records]]
+component      = "brokerage"
+effective_from = 2020-12-02
+value          = 20.0
+unit           = "inr_per_order"
+basis          = "per executed order, each leg, each side (entry and exit); one order per leg assumed (orders above the exchange freeze quantity would be split; not modelled)"
+source_quality = "secondary"
+note           = "Same broker-plan assumption as the 2024-10-12 record: Zerodha 'Flat Rs. 20 per executed order' in the Equity options column, on every archived copy opened (2020-12-02, 2021-07-07, 2022-01-17, 2023-01-03, 2023-05-31, 2023-12-06, 2024-03-01, 2024-04-30, 2024-05-05, 2024-06-16, 2024-09-17). effective_from is the earliest of those snapshots."
+sources = [
+  { title = "Zerodha charges page, Wayback Machine snapshot 2020-12-02 23:57:16 UTC (Equity options: 'Flat Rs. 20 per executed order')", url = "http://web.archive.org/web/20201202235716/https://zerodha.com/charges/" },
+  { title = "Zerodha charges page, Wayback Machine snapshot 2023-01-03 10:47:53 UTC (F&O - Options: 'Flat Rs. 20 per executed order')", url = "http://web.archive.org/web/20230103104753/https://zerodha.com/charges/" },
+  { title = "Zerodha charges page, Wayback Machine snapshot 2024-09-17 08:32:04 UTC (F&O - Options: 'Flat Rs. 20 per executed order')", url = "http://web.archive.org/web/20240917083204/https://zerodha.com/charges/" },
+]
+
+[[records]]
+component      = "nse_txn"
+effective_from = 2021-01-01
+value          = 0.00053
+unit           = "rate"
+basis          = "premium, each side (buy and sell); first incremental slab of the member's monthly premium turnover (conservative: the highest per-lakh slab rate)"
+source_quality = "primary"
+note           = "NSE/FA/46730 (2020-12-18), equity options: incremental turnover above Rs 3 Cr up to Rs 100 Cr Rs 50.00 -> Rs 53.00 per lakh of premium, w.e.f. 1 January 2021 (raised to augment the NSE IPFT corpus). The broker tariff showed 'NSE: 0.053% (on premium)' on 2021-07-07, 2022-01-17 and 2023-01-03 (and 0.05% on 2020-12-02, before the change)."
+sources = [
+  { title = "NSE circular NSE/FA/46730 (Circular Ref 15/2020), 18 December 2020: Revision in Transaction Charges", url = "https://nsearchives.nseindia.com/content/circulars/FA46730.pdf" },
+  { title = "Zerodha charges page, Wayback Machine snapshot 2021-07-07 ('NSE: 0.053% (on premium)')", url = "http://web.archive.org/web/20210707153402/https://zerodha.com/charges/" },
+]
+
+[[records]]
+component      = "nse_txn"
+effective_from = 2023-04-01
+value          = 0.0005
+unit           = "rate"
+basis          = "premium, each side (buy and sell); first incremental slab of the member's monthly premium turnover (conservative: the highest per-lakh slab rate)"
+source_quality = "primary"
+note           = "NSE/FA/56129 (2023-03-24): the January 2021 increase rolled back, Rs 53.00 -> Rs 50.00 per lakh of premium for Rs 3-100 Cr, w.e.f. 1 April 2023 (the same circular raised the IPFT contribution to Rs 50 per crore: the separate nse_ipft record). The broker tariff showed 'NSE: 0.05% (on premium)' on 2023-05-31, 2023-12-06 and 2024-03-01."
+sources = [
+  { title = "NSE circular NSE/FA/56129 (Circular Ref 1/2023), 24 March 2023: Revision in Transaction Charges", url = "https://nsearchives.nseindia.com/content/circulars/FA56129.pdf" },
+  { title = "Zerodha charges page, Wayback Machine snapshot 2023-05-31 ('NSE: 0.05% (on premium)')", url = "http://web.archive.org/web/20230531025146/https://zerodha.com/charges/" },
+]
+
+[[records]]
+component      = "nse_txn"
+effective_from = 2024-04-01
+value          = 0.000495
+unit           = "rate"
+basis          = "premium, each side (buy and sell); first incremental slab of the member's monthly premium turnover (conservative: the highest per-lakh slab rate)"
+source_quality = "primary"
+note           = "NSE/FA/61137 (2024-03-14): Rs 50.00 -> Rs 49.50 per lakh of premium for Rs 3-100 Cr, w.e.f. 1 April 2024. The broker tariff showed 'NSE: 0.0495% (on premium)' on 2024-04-30, 2024-05-05, 2024-06-16 and 2024-09-17. Superseded on 2024-10-01 by the uniform true-to-label rate (record above)."
+sources = [
+  { title = "NSE circular NSE/FA/61137 (Circular Ref 2/2024), 14 March 2024: Revision in Transaction Charges", url = "https://nsearchives.nseindia.com/content/circulars/FA61137.pdf" },
+  { title = "Zerodha charges page, Wayback Machine snapshot 2024-04-30 ('NSE: 0.0495% (on premium)')", url = "http://web.archive.org/web/20240430002536/https://zerodha.com/charges/" },
+]
+
+# ── known gaps: no record, so the model refuses ──────────────────────────────
+[[gaps]]
+component = "brokerage"
+before    = 2020-12-02
+reason    = "no dated copy of a broker tariff earlier than the 2020-12-02 archive snapshot was opened"
+
+[[gaps]]
+component = "nse_txn"
+before    = 2021-01-01
+reason    = "the slab rate in force before NSE/FA/46730 (Rs 50 per lakh, 'existing') has no cited start date; not needed for the 2021+ data"
+
+[[gaps]]
+component = "nse_ipft"
+before    = 2023-04-01
+reason    = "the earlier Rs 0.01 per crore contribution has no cited start date"

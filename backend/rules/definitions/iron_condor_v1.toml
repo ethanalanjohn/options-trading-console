@@ -332,3 +332,50 @@ description    = "ablation: expected-value gate off (all other gates and thresho
 suffix         = "NOFORECAST"
 disabled_gates = ["stress_probability", "touch_probability", "expected_value"]
 description    = "ablation: forecast-dependent stress, touch and expected-value gates off (IV-premium gate still needs the RV forecast)"
+
+# ── S4: research ablation family (NEW rule_ids; the 9 version-1 rules above are untouched) ──
+# Disables the stress / touch / EV forecast gates AND the 15-min ADX gate, so the
+# bhavcopy era (daily data, no intraday bars) can be studied without pretending
+# the intraday trend filter was applied.  Every result of these rule_ids is a
+# research ablation, never a V1 result.
+[[ablations]]
+suffix         = "NOFORECAST_NOADX15"
+disabled_gates = ["stress_probability", "touch_probability", "expected_value", "adx15"]
+description    = "research ablation: intraday trend filter not testable on daily data (stress, touch, EV and 15-min ADX gates off; IV-premium and event gates on)"
+
+# ── S4: gate-input models (NOT part of any rule version's hash) ──────────────
+# These configure the models that PRODUCE gate inputs.  They are versioned by
+# their own model_id + version + config hash, which is recorded on every
+# evaluation's gate metric (rules/gate_inputs.py), so a change here is visible
+# in the decision log without re-hashing the frozen rule versions.
+[forecasters.RV_EWMA]
+model_id        = "RV_EWMA_V1"
+version         = 1
+lambda_         = 0.94          # RiskMetrics daily decay (configurable)
+rv_measure      = "c2c"         # daily squared close-to-close log return
+init_obs        = 20            # first variance = mean of the first 20 squared returns
+min_history     = 60            # sessions of returns required before the first forecast
+annualize       = 252
+
+[forecasters.RV_HAR]
+model_id        = "RV_HAR_V1"
+version         = 1
+rv_measure      = "c2c"         # "c2c" or "on_rs" (overnight^2 + Rogers-Satchell, the daily YZ building blocks)
+lags            = [1, 5, 22]    # Corsi (2009) daily / weekly / monthly averages
+window          = "expanding"   # "expanding" or "rolling"
+rolling_obs     = 500           # used only when window = "rolling"
+min_train_obs   = 250           # training rows required before the first forecast
+annualize       = 252
+
+[forecasters.IV_PREMIUM]
+primary_model         = "RV_HAR"   # which forecaster feeds the iv_premium gate
+min_oos_obs_before_decision = 250  # OOS-scored forecasts whose target ended before the decision (authorisation)
+eval_horizons         = [5, 10]    # fixed horizons (sessions) for the OOS report, plus the V1 horizon
+
+[features.ADX15]
+period          = 14
+bar_minutes     = 15
+session_open    = "09:15:00"
+session_close   = "15:30:00"
+warmup_bars     = 14            # extra complete bars beyond the 2*period Wilder minimum
+min_samples_per_bar = 1         # a bar with fewer spot samples is a GAP

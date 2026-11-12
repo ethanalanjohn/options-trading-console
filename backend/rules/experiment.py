@@ -1,0 +1,875 @@
+"""
+rules/experiment.py — the IRON_CONDOR_V1 experiment runner (step S5).
+
+    eid = run_experiment(engine, tier="daily", date_from=..., date_to=...,
+                         rules=None, equity=500000, equity_source="CLI --equity")
+
+One run = one NEW `experiment_run` row (uuid4 id; runs never overwrite each
+other) plus, under that id:
+  experiment_session  every exchange session iterated, with data present or the
+                      reason it is missing
+  rule_evaluation     exactly ONE row per (rule version, session): APPROVED or
+                      the specific REJECTED_* (mode 'backtest')
+  shadow_ledger       one INDEPENDENT ledger per rule version, all with the same
+                      starting equity (recorded with its source)
+  shadow_position / shadow_mark   entries, marks and exits (rules.ledger, S3)
+
+Tiers
+  daily  TIER_B_DAILY, every result labelled DERIVED-EOD.  The decision for
+         session d is made on d's bhavcopy closes (rules.select.BhavcopyAdapter;
+         the evaluator's decision instant is still recorded as 10:00 because
+         the evaluator requires the template time).  An APPROVED entry executes
+         at the NEXT exchange session's traded closes of the same four
+         contracts — the daily analogue of "next executable quote", so a
+         decision is never filled on the bar it was made from.  If any leg has
+         no traded close that session, the entry is refused (no substitution,
+         no later day).  Marks: each later session's closes (DERIVED-EOD).
+         Under version 1 an APPROVED daily evaluation cannot occur: gate 3
+         requires an exchange quote stamp and gate 5 a bid/ask, which daily
+         data does not have.  The daily tier is therefore a rejection-funnel
+         study; the execution path exists for a rule version that defines a
+         daily data-quality regime, and is tested with a test-double evaluator.
+  live   TIER_B_SNAPSHOT.  The 10:00 snapshot rule of rules.select.LiveSnapshot-
+         Adapter; an APPROVED entry fills at that snapshot's quotes (sell bid,
+         buy ask; I6 requires them stamped at/after 10:00 and within 60 s).
+         Marks: every later ok snapshot of the position's expiry.
+
+Order inside one session (per variant)
+  daily  10:00 decision (an entry approved on d−1 and not yet executed counts
+         as open: REJECTED_ALREADY_OPEN) → execute d−1's approval at d's close →
+         mark positions entered before d at d's close → keep d's approval
+         pending for d+1.
+  live   marks stamped before 10:00 → 10:00 decision → fill on approval →
+         marks stamped after the decision.
+  A position still open on/after its expiry date (no complete mark reached an
+  exit) is marked 'unresolved' — never closed at a made-up price.
+
+No look-ahead: the decision for d reads bhavcopy rows dated ≤ d (IV from d−1,
+RV fitted on bars < d, events known by 10:00 d).  The exchange SESSION LIST
+(dates only, used for the holding horizon and the event window) is treated as
+known in advance, as the NSE holiday calendar is published ahead of the year.
+The only rows dated > d that are read for d are the next session's closes of
+an approved entry's four contracts (its execution price).
+
+Sessions
+  daily  bhavcopy trade dates ∪ feed.calendar trading days for years whose
+         holiday list is complete (CALENDAR_COMPLETE_YEARS).  A calendar
+         trading day with no bhavcopy rows is a session with MISSING DATA (it
+         is still evaluated: every variant gets REJECTED_DATA_QUALITY with the
+         reason).  Outside those years a missing file cannot be told apart
+         from a holiday; the session source says so.
+  live   feed.calendar trading days (complete years) ∪ days with ok snapshots.
+
+Starting equity is never read silently from config.toml [risk].capital: it
+must be passed explicitly (CLI --equity) or set in the rules toml
+`[experiment].starting_equity_inr` (version 1 ships without it).  The value
+and its source are recorded on experiment_run and on every shadow_ledger row.
+"""
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+import hashlib
+import json
+import logging
+import math
+import time
+import traceback
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Iterable, Optional, Sequence
+
+import pytz
+from sqlalchemy import inspect, text
+from sqlalchemy.orm import Session
+
+from . import costs_dated as C
+from . import registry
+from .evaluate import EvaluationInputs, FeatureInput, evaluate_session, select_expiry
+from .exits import ROLES, last_session_before_expiry, leg_close_price
+from .ledger import Ledger, LedgerError, LedgerRefusal
+from .models import (RULE_TABLES, ExperimentRunRow, ExperimentSessionRow, ShadowMarkRow, ShadowPositionRow,
+                     ensure_rule_triggers)
+from .schema import RuleVersion
+from .store import record_evaluation, register_all
+
+log = logging.getLogger(__name__)
+IST = pytz.timezone("Asia/Kolkata")
+MODE = "backtest"
+TIER_DAILY, TIER_LIVE = "daily", "live"
+DATA_TIER = {TIER_DAILY: "TIER_B_DAILY", TIER_LIVE: "TIER_B_SNAPSHOT"}
+RESULT_LABEL = {TIER_DAILY: "DERIVED-EOD", TIER_LIVE: None}
+# feed/calendar.py: 2025 and 2026 carry the full NSE holiday list; 2027 holds
+# only the holidays the exchange's own expiry list implied (partial).
+CALENDAR_COMPLETE_YEARS = (2025, 2026)
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class ExperimentError(RuntimeError):
+    pass
+
+
+def _now() -> str:
+    return dt.datetime.now(IST).isoformat(timespec="seconds")
+
+
+def _iso(x):
+    if isinstance(x, (dt.datetime, dt.date)):
+        return x.isoformat()
+    return x
+
+
+def _dumps(x) -> str:
+    return json.dumps(x, default=_iso, sort_keys=False)
+
+
+# ── provenance helpers ────────────────────────────────────────────────────────
+
+def git_sha(root: Path = REPO_ROOT) -> Optional[str]:
+    """The commit in .git/HEAD (None when there is no .git).  Uncommitted
+    working-tree changes are NOT reflected; the config records that."""
+    g = root / ".git"
+    try:
+        head = (g / "HEAD").read_text().strip()
+    except OSError:
+        return None
+    if not head.startswith("ref:"):
+        return head or None
+    ref = head.split(":", 1)[1].strip()
+    try:
+        return (g / ref).read_text().strip()
+    except OSError:
+        pass
+    try:
+        for line in (g / "packed-refs").read_text().splitlines():
+            if line.endswith(" " + ref):
+                return line.split(" ", 1)[0]
+    except OSError:
+        pass
+    return None
+
+
+def resolve_equity(explicit: Optional[float], explicit_source: Optional[str] = None) -> tuple[float, str]:
+    if explicit is not None:
+        v = float(explicit)
+        if not (math.isfinite(v) and v > 0):
+            raise ExperimentError(f"starting equity must be finite and > 0, got {explicit!r}")
+        return v, explicit_source or "explicit argument"
+    cfg = registry.load_model_config().get("experiment", {})
+    v = cfg.get("starting_equity_inr")
+    if v is not None:
+        v = float(v)
+        if not (math.isfinite(v) and v > 0):
+            raise ExperimentError(f"rules toml [experiment].starting_equity_inr must be > 0, got {v!r}")
+        return v, "rules toml [experiment].starting_equity_inr"
+    raise ExperimentError("no starting equity: pass it explicitly (CLI --equity N). The rules toml has no "
+                          "[experiment].starting_equity_inr, and config.toml [risk].capital is never used silently.")
+
+
+def default_rules() -> list[RuleVersion]:
+    """All registered primaries and all ablations (every version)."""
+    return list(registry.RULE_VERSIONS)
+
+
+def resolve_rules(spec: Optional[Iterable[str]]) -> list[RuleVersion]:
+    """'RULE_ID' (latest version) or 'RULE_ID@N'.  None/empty → default_rules()."""
+    if not spec:
+        return default_rules()
+    out = []
+    for s in spec:
+        rid, _, ver = str(s).partition("@")
+        rv = registry.get_rule(rid.strip(), int(ver) if ver else None)
+        if rv is None:
+            raise ExperimentError(f"unknown rule version {s!r}")
+        if rv not in out:
+            out.append(rv)
+    return out
+
+
+def ensure_experiment_tables(engine) -> list[str]:
+    """Create the rule / experiment / event / forecast-registry tables if
+    missing (additive), the immutability triggers, and the S3 nullable
+    shadow_position columns.  Returns the columns added."""
+    from backend.db.models import Base
+    from backend.db.migrate import ensure_additive_columns
+    from backend.forecast import registry as FR
+    from . import events as EV
+    Base.metadata.create_all(engine, tables=list(RULE_TABLES) + [EV.EventCalendarV1Row.__table__,
+                                                                 EV.EventScheduleDocRow.__table__])
+    FR.ensure_tables(engine)
+    ensure_rule_triggers(engine)
+    try:
+        return ensure_additive_columns(engine)
+    except Exception as exc:                  # a DB without the legacy tables (tests)
+        log.debug("ensure_additive_columns skipped: %s", exc)
+        return []
+
+
+def _decision_ts(rv_or_template, d: dt.date) -> dt.datetime:
+    t = getattr(rv_or_template, "template", rv_or_template)
+    h, m, s = (int(x) for x in t.entry.decision_time.split(":"))
+    return IST.localize(dt.datetime.combine(d, dt.time(h, m, s)))
+
+
+def _scalar(bind, sql: str, params: dict) -> Any:
+    with bind.connect() as c:
+        return c.execute(text(sql), params).scalar()
+
+
+def _has_table(bind, name: str) -> bool:
+    return name in set(inspect(bind).get_table_names())
+
+
+def _calendar_trading_days(a: dt.date, b: dt.date) -> list[dt.date]:
+    from backend.feed.calendar import is_trading_day
+    out, d = [], a
+    while d <= b:
+        if d.year in CALENDAR_COMPLETE_YEARS and is_trading_day(d):
+            out.append(d)
+        d += dt.timedelta(days=1)
+    return out
+
+
+# ── per-session preparation (shared by every variant) ─────────────────────────
+
+@dataclass
+class SessionPlan:
+    session_date: dt.date
+    data_present: bool
+    missing_reason: Optional[str]
+    source: str
+    notes: list = field(default_factory=list)
+
+
+@dataclass
+class Prepared:
+    session_date: dt.date
+    decision_ts: dt.datetime
+    base: EvaluationInputs                 # per-variant fields filled in by the runner
+    candidate: Any = None                  # rules.select.CondorCandidate (selected or not)
+    chain: Any = None
+    notes: dict = field(default_factory=dict)
+
+
+@dataclass
+class Execution:
+    candidate: Any
+    entry_ts: dt.datetime
+    reprice: Optional[str] = None
+    refusal: Optional[str] = None
+
+
+class _GateInputsMixin:
+    """RV forecast + authorisation, event calendar and unbuilt models — the
+    gate-9..14 inputs that do not depend on the tier's chain."""
+
+    def _init_gate_inputs(self, engine, db: Session):
+        from backend.forecast import registry as FR
+        from backend.forecast.rv import forecasters_from_rules_toml, load_daily_bars
+        from . import events as EV
+        self.FR = FR
+        self.bars = load_daily_bars(engine, self.symbol)
+        cfg = registry.load_model_config()["forecasters"]
+        self.fcs = forecasters_from_rules_toml()
+        self.prim_name = cfg["IV_PREMIUM"]["primary_model"]
+        self.prim = self.fcs[self.prim_name]
+        self.min_oos = int(cfg["IV_PREMIUM"]["min_oos_obs_before_decision"])
+        self.auth_row = (FR.latest(db, self.prim.model_id, self.prim.version, self.prim.hash)
+                         if _has_table(engine, "forecast_model_registry") else None)
+        n_ev = _scalar(engine, "SELECT COUNT(*) FROM event_calendar_v1", {}) \
+            if _has_table(engine, "event_calendar_v1") else 0
+        if n_ev:
+            self.cal = EV.calendar_from_db(db)
+            self.cal_source = f"event_calendar_v1 table ({n_ev} events)"
+        else:
+            self.cal = EV.EventCalendar.from_definitions()
+            self.cal_source = "rules/definitions/event_calendar_seed.toml (event_calendar_v1 table empty or absent)"
+        self.unbuilt = (FR.StressTransitionModel(db), FR.TouchProbabilityModel(db), FR.ExpectedValueModel(db))
+
+    def forecaster_versions(self) -> dict:
+        out = {"iv_premium_primary": f"{self.prim.model_id}@v{self.prim.version}#{self.prim.hash}",
+               "iv_premium_min_oos_obs_before_decision": self.min_oos,
+               "rv_forecasters": {k: f"{f.model_id}@v{f.version}#{f.hash}" for k, f in self.fcs.items()},
+               "authorisation_registry_row": (self.auth_row.id if self.auth_row is not None else None),
+               "unbuilt_models": [f"{m.model_id}@v{m.version} ({m.registry_row().status if m.registry_row() else 'not registered'})"
+                                  for m in self.unbuilt],
+               "event_calendar": self.cal_source}
+        feat = registry.load_model_config()["features"].get("ADX15")
+        if feat:
+            out["adx15_features_config_sha256"] = hashlib.sha256(
+                json.dumps(feat, sort_keys=True).encode()).hexdigest()[:16]
+        return out
+
+    def _iv_premium(self, d: dt.date, dts: dt.datetime, expiry: Optional[dt.date], iv_obs, sessions):
+        from . import gate_inputs as GI
+        from .evaluate import ForecastInput
+        if expiry is None or iv_obs is None:
+            return None, {}
+        h, hdesc = GI.holding_horizon_sessions(d, expiry, sessions)
+        auth = self.FR.authorise_point_forecast(self.auth_row, d, self.min_oos)
+        fc = self.prim.forecast(self.bars, d, h) if h else None
+        info = {"h": h, "iv": iv_obs.iv, "iv_reason": iv_obs.reason, "rv_available": bool(fc and fc.available),
+                "authorised": auth.authorised}
+        if fc is None:
+            ivf = ForecastInput(None, False, dts, model_id=self.prim.model_id,
+                                source=f"iv_premium[{iv_obs.source}]",
+                                unavailable_reason=f"holding horizon unavailable: {hdesc}")
+        else:
+            ivf = GI.iv_premium_input(dts, iv_obs, fc, auth, horizon_desc=hdesc)
+        return ivf, info
+
+    def _common_inputs(self, dts: dt.datetime, sessions, max_n: int) -> dict:
+        from . import gate_inputs as GI
+        return dict(events=self.cal.window_input(dts, sessions, max_n),
+                    stress_prob=GI.unbuilt_forecast_input(self.unbuilt[0], dts),
+                    touch_prob=GI.unbuilt_forecast_input(self.unbuilt[1], dts),
+                    ev_net_inr=GI.unbuilt_forecast_input(self.unbuilt[2], dts))
+
+
+def _resolved_lot(sel, spec) -> Optional[int]:
+    """The lot size the evaluation uses: the selector's per-contract lot once it
+    resolved one for the selected expiry (dated spec cross-checked with the
+    exchange-printed lot; the printed lot during a lot-size transition),
+    otherwise the dated spec's lot for the session (None during a transition)."""
+    if getattr(sel, "lot_size_source", None) is not None:
+        return sel.lot_size
+    return getattr(spec, "lot_size", None)
+
+
+def _missing_inputs(d: dt.date, dts: dt.datetime, data_tier: str, reason: str) -> EvaluationInputs:
+    return EvaluationInputs(session_date=d, decision_ts_ist=dts, open_positions_this_variant=0,
+                            data_tier=data_tier, listed_expiries=None, missing_data_reason=reason)
+
+
+class DailyProvider(_GateInputsMixin):
+    """Bhavcopy (TIER_B_DAILY, DERIVED-EOD) inputs."""
+    tier = TIER_DAILY
+    data_tier = DATA_TIER[TIER_DAILY]
+    result_label = RESULT_LABEL[TIER_DAILY]
+
+    def __init__(self, engine, db: Session, template, *, symbol: str = "NIFTY", schedule=None, max_event_window=3):
+        from .select import BhavcopyAdapter
+        self.engine, self.db, self.T, self.symbol = engine, db, template, symbol
+        self.sched = schedule or C.load_schedule()
+        self.bh = BhavcopyAdapter(engine, symbol)
+        self.all_sessions = self.bh.sessions()
+        self.max_n = max_event_window
+        self._init_gate_inputs(engine, db)
+
+    # sessions ----------------------------------------------------------------
+    def sessions(self, a: dt.date, b: dt.date) -> list[SessionPlan]:
+        from backend.feed.calendar import is_trading_day
+        have = {d for d in self.all_sessions if a <= d <= b}
+        cal = set(_calendar_trading_days(a, b))
+        out = []
+        for d in sorted(have | cal):
+            complete = d.year in CALENDAR_COMPLETE_YEARS
+            src = ("bhavcopy trade dates ∪ feed.calendar trading days" if complete else
+                   "bhavcopy trade dates only (feed.calendar has no complete holiday list for this year: a day "
+                   "with no file cannot be told apart from a holiday)")
+            if d in have:
+                notes = [] if (not complete or is_trading_day(d)) else \
+                    ["feed.calendar lists this date as a holiday/weekend, but the bhavcopy has rows (kept)"]
+                out.append(SessionPlan(d, True, None, src, notes))
+            else:
+                out.append(SessionPlan(d, False, "exchange trading day per feed.calendar, but no fo_bhavcopy_row "
+                                                 f"rows for {self.symbol} on this date", src))
+        return out
+
+    def sessions_through(self, expiry: dt.date) -> Optional[list[dt.date]]:
+        """An exchange session list that reaches `expiry` (for the time-exit
+        session), or None (the ledger then falls back to feed.calendar, labelled)."""
+        ss = sorted(self.all_sessions)
+        if ss and ss[-1] >= expiry:
+            return ss
+        if expiry.year in CALENDAR_COMPLETE_YEARS and ss:
+            return sorted(set(ss) | set(_calendar_trading_days(ss[-1] + dt.timedelta(days=1), expiry)))
+        return None
+
+    def next_session(self, d: dt.date, plans: Sequence[SessionPlan]) -> Optional[SessionPlan]:
+        later = [p for p in plans if p.session_date > d]
+        return later[0] if later else None
+
+    # inputs --------------------------------------------------------------------
+    def prepare(self, plan: SessionPlan) -> Prepared:
+        from backend.quant.contracts import spec_for
+        from . import gate_inputs as GI
+        from .select import select_condor
+        d = plan.session_date
+        dts = _decision_ts(self.T, d)
+        if not plan.data_present:
+            return Prepared(d, dts, _missing_inputs(d, dts, self.data_tier, plan.missing_reason))
+        chain = self.bh.load(d, dts, template=self.T)
+        ch = select_expiry(d, chain.listed_expiries, self.T.dte)
+        iv_obs = GI.daily_atm_iv(self.bh, d, ch.expiry, self.all_sessions) if ch.expiry else None
+        ivf, ivinfo = self._iv_premium(d, dts, ch.expiry, iv_obs, self.all_sessions)
+        spec = spec_for(self.symbol, d)
+        sel = select_condor(chain, dts, None, self.T, spec)
+        est, est_why = (None, "no selected structure")
+        lot = _resolved_lot(sel, spec)
+        if sel.selected and lot:
+            est, est_why = C.est_round_trip_costs_inr_per_lot(self.sched, sel, d)
+        ec = chain.chains.get(ch.expiry) if ch.expiry else None
+        adx = FeatureInput(None, None, source=f"bhavcopy ({self.data_tier})", unavailable_reason=GI.ADX_BHAVCOPY_REASON)
+        base = EvaluationInputs(
+            session_date=d, decision_ts_ist=dts, open_positions_this_variant=0, data_tier=chain.data_tier,
+            listed_expiries=chain.listed_expiries, listed_strikes=ec.strikes if ec else None,
+            contract_strike_step=spec.strike_step, lot_size=lot,
+            multiplier=float(getattr(spec, "multiplier", None) or 1.0),
+            spot_at_decision=chain.spot, iv_minus_forecast_rv_volpts=ivf, adx15=adx, chain=chain,
+            est_round_trip_costs_inr_per_lot=est,
+            **self._common_inputs(dts, self.all_sessions, self.max_n))
+        return Prepared(d, dts, base, candidate=sel, chain=chain,
+                        notes={"selector": sel.outcome, "cost_estimate": est_why, **ivinfo})
+
+    # execution / marks -----------------------------------------------------------
+    def execute(self, candidate, decision_date: dt.date, exec_plan: Optional[SessionPlan]) -> Execution:
+        """Fill an approval made on `decision_date` at the NEXT session's traded
+        closes of the same four contracts (DERIVED-EOD)."""
+        from backend.feed.calendar import SESSION_CLOSE
+        from .marks import daily_mark_on
+        if exec_plan is None:
+            return Execution(None, None, refusal="no next exchange session in the experiment range")
+        nd = exec_plan.session_date
+        if not exec_plan.data_present:
+            return Execution(None, None, refusal=f"next session {nd} has no data ({exec_plan.missing_reason}); "
+                                                 f"no later day is substituted")
+        sess = self.sessions_through(candidate.expiry)
+        tsess, _ = last_session_before_expiry(candidate.expiry, sess)
+        if nd >= tsess:
+            return Execution(None, None, refusal=f"next session {nd} is on/after the time-exit session {tsess}: "
+                                                 f"no entry")
+        legs = {r: (candidate.legs[r].strike, candidate.legs[r].opt_type) for r in ROLES}
+        mark = daily_mark_on(self.engine, self.symbol, candidate.expiry, legs, nd)
+        new_legs, missing = {}, []
+        for r in ROLES:
+            lm = mark.legs.get(r)
+            px, _, why = leg_close_price(r, lm, daily=True)
+            if px is None:
+                missing.append(f"{r} {legs[r][0]:g}{legs[r][1]}: {why}")
+                continue
+            new_legs[r] = dataclasses.replace(
+                candidate.legs[r], price=px, close=px, volume=lm.volume, traded=lm.traded, price_side="close",
+                price_label=f"next-session close {nd} (DERIVED-EOD execution; not a bid/ask)")
+        if missing:
+            return Execution(None, None, refusal=f"execution session {nd}: no traded close for "
+                                                 + "; ".join(missing) + " (no substitution)")
+        # the exchange may re-lot a live contract overnight (e.g. NSE/FAOP/61415:
+        # every NIFTY contract traded from 2024-04-26 at 25); the decision's lot
+        # must still be the contract's lot on the execution session
+        from .marks import bhavcopy_lot_sizes
+        exec_lots = {v for v in bhavcopy_lot_sizes(self.engine, self.symbol, nd, candidate.expiry, legs).values()
+                     if v is not None}
+        if exec_lots and exec_lots != {candidate.lot_size}:
+            return Execution(None, None, refusal=f"execution session {nd}: exchange-printed lot {sorted(exec_lots)} "
+                                                 f"differs from the decision's lot {candidate.lot_size} "
+                                                 f"(lot-size revision between decision and execution)")
+        credit = (new_legs["short_put"].price + new_legs["short_call"].price
+                  - new_legs["long_put"].price - new_legs["long_call"].price)
+        if not credit > 0:
+            return Execution(None, None, refusal=f"execution session {nd}: net credit at the closes {credit:.2f} "
+                                                 f"is not positive")
+        wp, wc = candidate.wing_actual_pts["put"], candidate.wing_actual_pts["call"]
+        mlp = max(wp, wc) - credit
+        lot = candidate.lot_size
+        exec_c = dataclasses.replace(
+            candidate, legs=new_legs, net_credit_pts=credit,
+            net_credit_basis=f"next-session closes {nd} (DERIVED-EOD)", contractual_max_loss_pts=mlp,
+            max_loss_inr_per_lot=(mlp * lot * float(candidate.multiplier or 1.0)) if lot else None,
+            notes=list(candidate.notes) + [f"decided on {decision_date} closes, executed at {nd} closes"])
+        return Execution(exec_c, IST.localize(dt.datetime.combine(nd, SESSION_CLOSE)),
+                         reprice=f"daily tier: decided on {decision_date} closes, filled at the next session's "
+                                 f"({nd}) closes")
+
+    def marks_for(self, pos: ShadowPositionRow, plan: SessionPlan, *, before: Optional[dt.datetime] = None,
+                  after_decision: bool = True) -> list:
+        from .marks import daily_mark_on
+        if not after_decision or not plan.data_present:
+            return []                                   # daily marks are at the close (after the decision)
+        d = plan.session_date
+        expiry = dt.date.fromisoformat(pos.expiry)
+        if d >= expiry or dt.datetime.fromisoformat(pos.entry_ts_ist).date() >= d:
+            return []
+        legs = {l["role"]: (l["strike"], l["opt_type"]) for l in json.loads(pos.legs_json)["legs"]}
+        return [daily_mark_on(self.engine, self.symbol, expiry, legs, d)]
+
+    def data_sources(self, a: dt.date, b: dt.date) -> dict:
+        e = self.engine
+        p = {"s": self.symbol, "a": a.isoformat(), "b": b.isoformat()}
+        return {
+            "fo_bhavcopy_row": {"rows_in_range": _scalar(e, "SELECT COUNT(*) FROM fo_bhavcopy_row WHERE symbol=:s "
+                                                            "AND trade_date BETWEEN :a AND :b", p),
+                                "traded_rows_in_range": _scalar(e, "SELECT COUNT(*) FROM fo_bhavcopy_row WHERE "
+                                                                   "symbol=:s AND trade_date BETWEEN :a AND :b AND "
+                                                                   "traded=1", p),
+                                "sessions_in_range": sum(1 for d in self.all_sessions if a <= d <= b),
+                                "sessions_total": len(self.all_sessions),
+                                "role": "chain, listing, underlying (UndrlygPric), daily IV, marks, execution"},
+            "daily_ohlc": {"rows_through_to": _scalar(e, "SELECT COUNT(*) FROM daily_ohlc WHERE symbol=:s AND "
+                                                         "date <= :b", p),
+                           "role": "RV forecaster bars (< decision date); underlying fallback"},
+            "event_calendar": self.cal_source,
+            "forecast_model_registry": (_scalar(e, "SELECT COUNT(*) FROM forecast_model_registry", {})
+                                        if _has_table(e, "forecast_model_registry") else "absent"),
+        }
+
+
+class LiveProvider(_GateInputsMixin):
+    """Live snapshot (TIER_B_SNAPSHOT) inputs: the 10:00 snapshot rule."""
+    tier = TIER_LIVE
+    data_tier = DATA_TIER[TIER_LIVE]
+    result_label = RESULT_LABEL[TIER_LIVE]
+
+    def __init__(self, engine, db: Session, template, *, symbol: str = "NIFTY", schedule=None, max_event_window=3,
+                 window_min: int = 15):
+        from backend.forecast import bars as BARS
+        from .select import BhavcopyAdapter, LiveSnapshotAdapter
+        self.engine, self.db, self.T, self.symbol = engine, db, template, symbol
+        self.sched = schedule or C.load_schedule()
+        self.bh = BhavcopyAdapter(engine, symbol)
+        self.bh_sessions = self.bh.sessions() if _has_table(engine, "fo_bhavcopy_row") else []
+        self.live = LiveSnapshotAdapter(engine, symbol, window_min=window_min,
+                                        exchange_listing=self.bh if self.bh_sessions else None)
+        self.live_sessions = self.live.sessions()
+        self.samples = BARS.load_spot_samples(engine, symbol)
+        self.adx_cfg = registry.load_model_config()["features"]["ADX15"]
+        self.max_n = max_event_window
+        self._init_gate_inputs(engine, db)
+
+    def _session_list(self, through: dt.date) -> list[dt.date]:
+        """Exchange sessions: bhavcopy dates ∪ live-snapshot days ∪ feed.calendar
+        trading days (complete years) through `through`."""
+        base = set(self.bh_sessions) | set(self.live_sessions)
+        lo = min(base) if base else through
+        return sorted(base | set(_calendar_trading_days(lo, through)))
+
+    def sessions(self, a: dt.date, b: dt.date) -> list[SessionPlan]:
+        have = {d for d in self.live_sessions if a <= d <= b}
+        cal = set(_calendar_trading_days(a, b))
+        out = []
+        for d in sorted(have | cal):
+            src = "live chain_snapshot days ∪ feed.calendar trading days"
+            if d in have:
+                out.append(SessionPlan(d, True, None, src))
+            else:
+                out.append(SessionPlan(d, False, f"exchange trading day per feed.calendar, but no ok chain_snapshot "
+                                                 f"for {self.symbol} on this date", src))
+        return out
+
+    def sessions_through(self, expiry: dt.date) -> Optional[list[dt.date]]:
+        ss = self._session_list(expiry)
+        return ss if ss and ss[-1] >= expiry - dt.timedelta(days=1) else None
+
+    def next_session(self, d, plans):
+        later = [p for p in plans if p.session_date > d]
+        return later[0] if later else None
+
+    def prepare(self, plan: SessionPlan) -> Prepared:
+        from backend.forecast import bars as BARS
+        from backend.quant.contracts import spec_for
+        from . import gate_inputs as GI
+        from .select import select_condor
+        d = plan.session_date
+        dts = _decision_ts(self.T, d)
+        if not plan.data_present:
+            return Prepared(d, dts, _missing_inputs(d, dts, self.data_tier, plan.missing_reason))
+        chain = self.live.load(d, dts, template=self.T)
+        ch = select_expiry(d, chain.listed_expiries, self.T.dte)
+        ec = chain.chains.get(ch.expiry) if ch.expiry else None
+        sessions = self._session_list(d + dt.timedelta(days=60))
+        iv_obs = GI.live_atm_iv(chain, ch.expiry) if ch.expiry else None
+        ivf, ivinfo = self._iv_premium(d, dts, ch.expiry, iv_obs, sessions)
+        adx = GI.adx15_input(BARS.adx_at_decision(self.samples, self.live_sessions, dts, self.adx_cfg))
+        spec = spec_for(self.symbol, d)
+        sel = select_condor(chain, dts, None, self.T, spec)
+        est, est_why = (None, "no selected structure")
+        lot = _resolved_lot(sel, spec)
+        if sel.selected and lot:
+            est, est_why = C.est_round_trip_costs_inr_per_lot(self.sched, sel, d)
+        base = EvaluationInputs(
+            session_date=d, decision_ts_ist=dts, open_positions_this_variant=0, data_tier=chain.data_tier,
+            data_ts_ist=ec.data_ts_ist if ec else None, fetched_ts_ist=ec.fetched_ts_ist if ec else None,
+            listed_expiries=chain.listed_expiries, listed_strikes=ec.strikes if ec else None,
+            contract_strike_step=spec.strike_step, lot_size=lot,
+            multiplier=float(getattr(spec, "multiplier", None) or 1.0),
+            spot_at_decision=chain.spot, iv_minus_forecast_rv_volpts=ivf, adx15=adx, chain=chain,
+            est_round_trip_costs_inr_per_lot=est, **self._common_inputs(dts, sessions, self.max_n))
+        return Prepared(d, dts, base, candidate=sel, chain=chain,
+                        notes={"selector": sel.outcome, "cost_estimate": est_why, **ivinfo})
+
+    def execute(self, candidate, decision_date, exec_plan=None, chain=None) -> Execution:
+        """Live: the fill IS the decision snapshot's quotes (sell bid / buy ask),
+        stamped with that snapshot's exchange data time (I6 already bounds it to
+        [10:00, 10:01])."""
+        ec = chain.chains.get(candidate.expiry) if chain is not None else None
+        ts = (ec.data_ts_ist or ec.captured_ts_ist) if ec is not None else (candidate.data_ts_ist or candidate.as_of)
+        if ts is None:
+            return Execution(None, None, refusal="no timestamp for the decision snapshot's quotes")
+        return Execution(candidate, ts)
+
+    def marks_for(self, pos: ShadowPositionRow, plan: SessionPlan, *, before: Optional[dt.datetime] = None,
+                  after_decision: bool = True) -> list:
+        from .marks import live_mark_from_snapshot
+        from .select import _parse_ts
+        if not plan.data_present:
+            return []
+        d = plan.session_date
+        with self.engine.connect() as c:
+            rows = list(c.execute(text(
+                "SELECT id, ts_ist FROM chain_snapshot WHERE symbol = :s AND status = 'ok' AND expiry = :e AND "
+                "substr(ts_ist, 1, 10) = :d ORDER BY ts_ist, id"),
+                {"s": self.symbol, "e": pos.expiry, "d": d.isoformat()}).fetchall())
+        entry = dt.datetime.fromisoformat(pos.entry_ts_ist)
+        dts = _decision_ts(self.T, d)
+        legs = {l["role"]: (l["strike"], l["opt_type"]) for l in json.loads(pos.legs_json)["legs"]}
+        out, seen = [], set()
+        for sid, ts in rows:
+            t = _parse_ts(ts)
+            if t is None or t <= entry or t in seen:
+                continue
+            if (t < dts) == after_decision:          # pre-decision marks first, the rest after the decision
+                continue
+            seen.add(t)
+            out.append(live_mark_from_snapshot(self.engine, sid, legs, expiry=pos.expiry, symbol=self.symbol))
+        return out
+
+    def data_sources(self, a: dt.date, b: dt.date) -> dict:
+        e = self.engine
+        p = {"s": self.symbol, "a": a.isoformat(), "b": (b + dt.timedelta(days=1)).isoformat()}
+        return {
+            "chain_snapshot": {"ok_rows_in_range": _scalar(e, "SELECT COUNT(*) FROM chain_snapshot WHERE symbol=:s "
+                                                              "AND status='ok' AND ts_ist >= :a AND ts_ist < :b", p),
+                               "days_in_range": sum(1 for d in self.live_sessions if a <= d <= b),
+                               "rows_with_data_ts": _scalar(e, "SELECT COUNT(*) FROM chain_snapshot WHERE symbol=:s "
+                                                               "AND status='ok' AND ts_ist >= :a AND ts_ist < :b AND "
+                                                               "data_ts_ist IS NOT NULL", p),
+                               "role": "chain, quotes (bid/ask), spot samples for 15-min ADX, marks"},
+            "chain_row": {"rows_in_range": _scalar(e, "SELECT COUNT(*) FROM chain_row r JOIN chain_snapshot s ON "
+                                                      "s.id = r.snapshot_id WHERE s.symbol=:s AND s.status='ok' AND "
+                                                      "s.ts_ist >= :a AND s.ts_ist < :b", p)},
+            "fo_bhavcopy_row": {"sessions_total": len(self.bh_sessions), "role": "exchange expiry listing"},
+            "daily_ohlc": {"rows_through_to": _scalar(e, "SELECT COUNT(*) FROM daily_ohlc WHERE symbol=:s AND "
+                                                         "date < :b", p),
+                           "role": "RV forecaster bars (< decision date)"},
+            "event_calendar": self.cal_source,
+        }
+
+
+PROVIDERS = {TIER_DAILY: DailyProvider, TIER_LIVE: LiveProvider}
+
+
+# ── the runner ────────────────────────────────────────────────────────────────
+
+@dataclass
+class _Pending:
+    evaluation_row: Any
+    candidate: Any
+    decision_date: dt.date
+    est_risk_inr: float
+
+
+def _cost_schedule_version(schedule) -> str:
+    try:
+        h = hashlib.sha256(C.COSTS_FILE.read_bytes()).hexdigest()[:16]
+    except OSError:
+        h = "unknown"
+    return f"{schedule.schedule_id} (costs_in_fo.toml sha256:{h}; first fully covered date " \
+           f"{schedule.first_covered_date()})"
+
+
+def run_experiment(engine, *, tier: str, date_from: dt.date, date_to: dt.date,
+                   rules: Optional[Iterable] = None, equity: Optional[float] = None,
+                   equity_source: Optional[str] = None, symbol: str = "NIFTY",
+                   evaluator: Optional[Callable] = None, provider: Any = None,
+                   experiment_id: Optional[str] = None, commit_every: int = 20,
+                   progress: Optional[Callable[[str], None]] = None, config_extra: Optional[dict] = None) -> str:
+    """Run one experiment; returns its experiment_id.  See the module doc."""
+    if tier not in PROVIDERS:
+        raise ExperimentError(f"tier must be one of {sorted(PROVIDERS)}, got {tier!r}")
+    if date_to < date_from:
+        raise ExperimentError(f"date_to {date_to} precedes date_from {date_from}")
+    rvs: list[RuleVersion] = []
+    for r in (rules or []):
+        for x in ([r] if isinstance(r, RuleVersion) else resolve_rules([r])):
+            if x not in rvs:
+                rvs.append(x)
+    rvs = rvs or default_rules()
+    if not rvs:
+        raise ExperimentError("no rule versions to run")
+    eq, eq_src = resolve_equity(equity, equity_source)
+    evaluate = evaluator or evaluate_session
+    eid = experiment_id or str(uuid.uuid4())
+    say = progress or (lambda m: log.info("%s", m))
+
+    ensure_experiment_tables(engine)
+    db = Session(engine)
+    t0 = time.time()
+    try:
+        register_all(db)
+        db.commit()
+        if db.query(ExperimentRunRow).filter(ExperimentRunRow.experiment_id == eid).count():
+            raise ExperimentError(f"experiment {eid} already exists: runs never overwrite (use a new id)")
+        T = rvs[0].template
+        if any(r.template_hash != rvs[0].template_hash for r in rvs):
+            raise ExperimentError("rule versions on different templates cannot share one session loop")
+        sched = C.load_schedule()
+        max_n = max(r.profile.event_window_sessions for r in rvs)
+        prov = provider or PROVIDERS[tier](engine, db, T, symbol=symbol, schedule=sched, max_event_window=max_n)
+        plans = prov.sessions(date_from, date_to)
+        missing = [p for p in plans if not p.data_present]
+        cfg = {"tier": tier, "symbol": symbol, "decision_time": T.entry.decision_time,
+               "execution": ("next session's traded closes of the four contracts (DERIVED-EOD daily analogue of "
+                             "'next executable quote'; no same-bar fill)" if tier == TIER_DAILY else
+                             "the 10:00 snapshot's quotes: sell at bid, buy at ask (I6: stamped >= 10:00, <= 60 s)"),
+               "marks": ("each later session's closes (DERIVED-EOD)" if tier == TIER_DAILY else
+                         "every later ok snapshot of the position's expiry"),
+               "aggregate_scope": "per_variant_ledger (I2 decision, S3)",
+               "calendar_complete_years": list(CALENDAR_COMPLETE_YEARS),
+               "evaluator": getattr(evaluate, "__qualname__", repr(evaluate)),
+               "code_note": "code_git_sha is .git HEAD; uncommitted working-tree changes are not captured",
+               "max_event_window_sessions": max_n, **(config_extra or {})}
+        row = ExperimentRunRow(
+            experiment_id=eid, created_at=_now(), mode=MODE, tier=tier, data_tier=DATA_TIER[tier],
+            result_label=RESULT_LABEL[tier], date_from=date_from.isoformat(), date_to=date_to.isoformat(),
+            rule_versions_json=_dumps([{"rule_id": r.rule_id, "version": r.version, "content_hash": r.content_hash,
+                                        "kind": r.kind, "ablation_of": r.ablation_of,
+                                        "template_hash": r.template_hash} for r in rvs]),
+            code_git_sha=git_sha(), data_sources_json=_dumps(prov.data_sources(date_from, date_to)),
+            cost_schedule_version=_cost_schedule_version(sched),
+            forecaster_versions_json=_dumps(prov.forecaster_versions()),
+            starting_equity_inr=eq, equity_source=eq_src, config_json=_dumps(cfg), status="running",
+            summary_json=_dumps({"sessions": len(plans), "progress": 0}))
+        db.add(row)
+        db.commit()
+        say(f"experiment {eid}: {tier} {date_from}..{date_to}, {len(rvs)} rule versions, {len(plans)} sessions "
+            f"({len(missing)} with missing data), equity ₹{eq:,.2f} [{eq_src}]")
+
+        ledgers = {r.content_hash: Ledger(db, r, MODE, eid, initial_equity_inr=eq, equity_source=eq_src,
+                                          schedule=sched) for r in rvs}
+        pending: dict[str, _Pending] = {}
+        refusals: list[dict] = []
+        unresolved: list[dict] = []
+        counts = {r.rule_id + f"@v{r.version}": {} for r in rvs}
+
+        def do_marks(led: Ledger, plan: SessionPlan, after_decision: bool):
+            for pos in led.open_positions():
+                for m in prov.marks_for(pos, plan, after_decision=after_decision):
+                    if pos.status != "open":
+                        break
+                    led.process_mark(pos, m)
+
+        def settle_expired(led: Ledger, plan: SessionPlan):
+            for pos in led.open_positions():
+                if plan.session_date >= dt.date.fromisoformat(pos.expiry):
+                    why = (f"reached expiry {pos.expiry} without a complete mark that triggered an exit "
+                           f"(last checked on session {plan.session_date})")
+                    led.mark_unresolved(pos, why)
+                    unresolved.append({"rule_id": led.rv.rule_id, "position_id": pos.id, "reason": why})
+
+        def open_entry(led: Ledger, ev_row, cand, decision_date: dt.date, ex: Execution):
+            rv = led.rv
+            if ex.refusal:
+                refusals.append({"rule_id": rv.rule_id, "version": rv.version, "decision_date": decision_date,
+                                 "evaluation_id": ev_row.id, "status": "EXECUTION_UNAVAILABLE",
+                                 "reason": ex.refusal})
+                return None
+            try:
+                return led.open(ev_row, ex.candidate, entry_ts_ist=ex.entry_ts,
+                                sessions=prov.sessions_through(ex.candidate.expiry),
+                                execution_reprice=ex.reprice,
+                                provenance={"experiment_id": eid, "tier": tier, "label": RESULT_LABEL[tier],
+                                            "decision_date": decision_date.isoformat()})
+            except LedgerRefusal as e:
+                refusals.append({"rule_id": rv.rule_id, "version": rv.version, "decision_date": decision_date,
+                                 "evaluation_id": ev_row.id, "status": e.status, "reason": e.reason})
+                return None
+
+        for i, plan in enumerate(plans):
+            d = plan.session_date
+            db.add(ExperimentSessionRow(experiment_id=eid, session_date=d.isoformat(),
+                                        data_present=int(plan.data_present), missing_reason=plan.missing_reason,
+                                        session_source=plan.source[:120],
+                                        notes_json=_dumps(plan.notes) if plan.notes else None))
+            prep = prov.prepare(plan)
+            for rv in rvs:
+                led = ledgers[rv.content_hash]
+                if tier == TIER_LIVE:
+                    do_marks(led, plan, after_decision=False)
+                pend = pending.get(rv.content_hash)
+                try:
+                    eq_now = led.equity_inr()
+                except LedgerError:
+                    eq_now = None
+                n_open = len(led.open_positions()) + (1 if pend else 0)
+                risk = led.open_risk_inr() + (pend.est_risk_inr if pend else 0.0)
+                inp = dataclasses.replace(prep.base, open_positions_this_variant=n_open, equity_inr=eq_now,
+                                          open_risk_inr=risk)
+                res = evaluate(rv, inp)
+                ev_row = record_evaluation(db, rv, res, mode=MODE, experiment_id=eid)
+                key = rv.rule_id + f"@v{rv.version}"
+                counts[key][res.status.value] = counts[key].get(res.status.value, 0) + 1
+                # daily: yesterday's approval fills at today's close
+                if pend is not None:
+                    ex = prov.execute(pend.candidate, pend.decision_date, plan)
+                    open_entry(led, pend.evaluation_row, pend.candidate, pend.decision_date, ex)
+                    pending.pop(rv.content_hash, None)
+                if res.approved:
+                    cand = prep.candidate
+                    if cand is None or not getattr(cand, "selected", False):
+                        refusals.append({"rule_id": rv.rule_id, "version": rv.version, "decision_date": d,
+                                         "evaluation_id": ev_row.id, "status": "EXECUTION_UNAVAILABLE",
+                                         "reason": "approved, but the runner holds no selected candidate"})
+                    elif tier == TIER_LIVE:
+                        open_entry(led, ev_row, cand, d, prov.execute(cand, d, chain=prep.chain))
+                    else:
+                        mll = cand.max_loss_inr_per_lot or 0.0
+                        pending[rv.content_hash] = _Pending(ev_row, cand, d, mll * (res.lots or 1))
+                do_marks(led, plan, after_decision=True)
+                settle_expired(led, plan)
+            if (i + 1) % commit_every == 0:
+                row.summary_json = _dumps({"sessions": len(plans), "progress": i + 1})
+                db.commit()
+                if (i + 1) % (commit_every * 10) == 0:
+                    say(f"  {i + 1}/{len(plans)} sessions ({time.time() - t0:.0f} s)")
+
+        end_pending = [{"rule_id": ledgers[h].rv.rule_id, "decision_date": p.decision_date,
+                        "reason": "approved on the last session of the range; its execution session is outside "
+                                  "the range"} for h, p in pending.items()]
+        summary = {
+            "sessions": len(plans), "sessions_with_data": len(plans) - len(missing),
+            "sessions_missing_data": [{"date": p.session_date, "reason": p.missing_reason} for p in missing],
+            "session_sources": sorted({p.source for p in plans}),
+            "status_counts": counts,
+            "entry_refusals": refusals, "pending_at_end": end_pending, "unresolved_positions": unresolved,
+            "ledgers": {f"{l.rv.rule_id}@v{l.rv.version}": l.summary() for l in ledgers.values()},
+            "elapsed_s": round(time.time() - t0, 1),
+            "result_label": RESULT_LABEL[tier],
+        }
+        row.summary_json = _dumps(summary)
+        row.status = "completed"
+        row.finished_at = _now()
+        db.commit()
+        say(f"experiment {eid} completed in {summary['elapsed_s']} s")
+        return eid
+    except Exception as exc:
+        db.rollback()
+        try:
+            r = db.query(ExperimentRunRow).filter(ExperimentRunRow.experiment_id == eid,
+                                                  ExperimentRunRow.status == "running").one_or_none()
+            if r is not None:
+                r.status = "failed"
+                r.finished_at = _now()
+                r.summary_json = _dumps({"error": f"{type(exc).__name__}: {exc}",
+                                         "traceback": traceback.format_exc()[-4000:]})
+                db.commit()
+        except Exception:                                           # pragma: no cover - best effort
+            db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+__all__ = ["run_experiment", "DailyProvider", "LiveProvider", "ExperimentError", "resolve_equity",
+           "resolve_rules", "default_rules", "git_sha", "ensure_experiment_tables", "CALENDAR_COMPLETE_YEARS",
+           "TIER_DAILY", "TIER_LIVE", "MODE"]

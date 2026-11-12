@@ -61,7 +61,13 @@ def _derive_ablation(primary: RuleVersion, suffix: str, disabled: tuple[str, ...
 
 def load_definitions(data: dict) -> list[RuleVersion]:
     """Build and validate every rule version from a parsed definitions dict."""
-    allowed = {"family", "created_at", "assumptions", "templates", "profiles", "rules", "ablations"}
+    # "forecasters" / "features" (S4) configure the models that PRODUCE gate
+    # inputs; they are not part of any rule version (see load_model_config).
+    # "experiment" (S5, optional) may hold `starting_equity_inr` for the
+    # experiment runner / paper ledgers; like the model config it is not part
+    # of any rule hash.  Version 1 ships WITHOUT it (no value was chosen).
+    allowed = {"family", "created_at", "assumptions", "templates", "profiles", "rules", "ablations",
+               "forecasters", "features", "experiment"}
     unknown = sorted(set(data) - allowed)
     if unknown:
         raise RuleDefinitionError(f"definitions: unknown top-level key(s) {unknown}")
@@ -126,6 +132,16 @@ def load_definitions(data: dict) -> list[RuleVersion]:
             if len({getattr(p.profile, f) for p in group}) != 1:
                 raise RuleDefinitionError(f"version {v}: primary profiles differ in non-threshold field {f!r}")
     return out
+
+
+def load_model_config(path: Path = IRON_CONDOR_V1_FILE) -> dict:
+    """The S4 `[forecasters.*]` / `[features.*]` blocks (plain dicts).  They are
+    NOT hashed into any rule version: each model carries its own model_id,
+    version and config hash, recorded on every evaluation that uses it."""
+    with open(path, "rb") as fh:
+        data = tomllib.load(fh)
+    return {"forecasters": dict(data.get("forecasters") or {}), "features": dict(data.get("features") or {}),
+            "experiment": dict(data.get("experiment") or {})}
 
 
 def load_file(path: Path = IRON_CONDOR_V1_FILE) -> list[RuleVersion]:

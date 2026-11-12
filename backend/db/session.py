@@ -53,8 +53,14 @@ def create_all_tables() -> list[str]:
     # V1 rule store / decision log: NEW tables on the same Base (additive;
     # create_all never alters an existing table).
     import backend.rules.models  # noqa: F401
+    # S4: event_calendar_v1 / event_schedule_doc_v1 and forecast_model_registry
+    # (NEW tables only; create_all never alters an existing table)
+    import backend.rules.events  # noqa: F401
+    import backend.forecast.registry  # noqa: F401
     _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=_engine)
+    from backend.rules.models import ensure_rule_triggers
+    ensure_rule_triggers(_engine)          # additive: triggers added after S1 reach existing DBs
     return ensure_additive_columns(_engine)
 
 

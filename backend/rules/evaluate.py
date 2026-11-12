@@ -17,11 +17,16 @@ unavailable (APPROVED only when no gate failed).
        than max_quote_age_s after it (I6: next quotes, no look-ahead); lot size known; strike
        interval = dated spec AND equal to that day's listed step (A3)
   4  strikes             REJECTED_NO_VALID_STRIKES                   2, 3
-       validates a supplied candidate: 4 legs, equal 1:1 quantities, short
-       |Δ| within 0.16 ± 0.03, wing ≥ ceil(1 % × spot) on the strike grid,
-       long leg = nearest listed strike at least that far out.  STRIKE
-       SELECTION ITSELF IS NOT HERE (step S2): with no candidate the gate is
-       unavailable and reports REJECTED_NO_VALID_STRIKES.
+       with no supplied candidate but a stored chain (`inputs.chain`), the
+       candidate is SELECTED here by rules.select.select_condor (step S2);
+       then — selected or supplied — it is validated: 4 legs, equal 1:1
+       quantities, both shorts OTM against spot AND forward, each short the
+       nearest OTM listed strike to |Δ| 0.16 in the chain (a supplied
+       candidate with no chain to verify against is unavailable), short |Δ|
+       within 0.16 ± 0.03, wing ≥ ceil(1 % × spot) on the strike grid, long
+       leg = nearest listed strike at least that far out.  A selector
+       data-quality failure (step mismatch, chain for the expiry not stored)
+       reports REJECTED_DATA_QUALITY from this gate.
   5  leg_quotes          REJECTED_DATA_QUALITY                       4
        bid > 0, ask ≥ bid, valid mid on every leg
   6  liquidity           REJECTED_LIQUIDITY                          5
@@ -44,10 +49,11 @@ forecast-quality checks first (calibrated, as_of on the decision session and
 not after the decision instant, value in range, I8); a failure there is
 REJECTED_FORECAST_UNAVAILABLE.
 
-Not built in this step (later steps feed these inputs): the strike
-selector, ADX on 15-min bars, the RV / stress / touch / EV forecasts, the
-event calendar and the dated cost model.  Until they exist the matching
-gates are unavailable and say so.
+S4: rules/gate_inputs.py builds the gate-9..14 inputs (RV forecast + ATM IV,
+15-min ADX, the point-in-time event calendar, and the unbuilt stress / touch /
+EV models).  An input may carry `unavailable_reason`; the gate is then
+unavailable with exactly that reason.  The stress / touch / EV models are not
+built yet (S7), so those gates are unavailable and say so.
 """
 from __future__ import annotations
 
@@ -61,6 +67,9 @@ from backend.quant.contracts import ceil_to_strike, listed_strike_step
 
 from .schema import DTERule, RuleVersion, SizingRule
 from .status import Status
+
+import pytz as _pytz
+_IST = _pytz.timezone("Asia/Kolkata")
 
 GATE_ORDER: tuple[str, ...] = (
     "already_open", "dte", "data_quality", "strikes", "leg_quotes", "liquidity",
@@ -113,6 +122,10 @@ class ForecastInput:
     as_of: Optional[dt.datetime]
     model_id: str = "unknown"
     source: str = "forecast"
+    # S4: why the model could not produce a usable value (model not built,
+    # insufficient history, not authorised …).  When set, the gate is
+    # unavailable with exactly this reason.
+    unavailable_reason: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -120,6 +133,7 @@ class FeatureInput:
     value: Optional[float]
     as_of: Optional[dt.datetime]
     source: str = "feature"
+    unavailable_reason: Optional[str] = None     # S4: e.g. the 15-min bar gap rule
 
 
 @dataclass(frozen=True)
@@ -128,6 +142,12 @@ class EventWindowInput:
     high_impact_session_offsets: tuple[int, ...] = ()   # 0 = decision session (I5)
     source: str = "event_calendar"
     as_of: Optional[dt.datetime] = None
+    # S4 (rules/events.py): the last session offset for which every required
+    # event type is point-in-time complete (−1 = not even the decision
+    # session).  None = legacy input (calendar_available alone decides).  A
+    # profile window N beyond it is unavailable: "event calendar incomplete".
+    covered_through_offset: Optional[int] = None
+    unavailable_reason: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -156,6 +176,23 @@ class EvaluationInputs:
     touch_prob: Optional[ForecastInput] = None
     ev_net_inr: Optional[ForecastInput] = None
     events: Optional[EventWindowInput] = None
+    # S2: the stored chain (rules.select.SessionChain).  Used to SELECT the
+    # candidate when `candidate` is None, and to VERIFY a supplied candidate's
+    # shorts are the nearest OTM strikes to the delta target.
+    chain: Optional[Any] = None
+    # round-trip cost estimate for a chain-selected candidate (I4); None =
+    # cost model unavailable (the dated model is step S3)
+    est_round_trip_costs_inr_per_lot: Optional[float] = None
+    # S5: why the session has no data for its tier (e.g. an exchange session
+    # with no bhavcopy file / no snapshot).  Reported on the dte and
+    # data_quality gates; see the dte gate for the status.
+    missing_data_reason: Optional[str] = None
+
+
+# ADX(14) on 15-minute bars: the reading must be on the decision session and
+# no older than one bar (15 min) at the decision instant.  Evaluator
+# interpretation of the adx15 gate name; the hashed version-1 config is unchanged.
+ADX15_MAX_AGE_S = 15 * 60
 
 
 # ── outputs ────────────────────────────────────────────────────────────────────
@@ -324,6 +361,11 @@ def size_by_risk_budget(equity_inr: float, max_loss_per_lot_inr: float, open_ris
     """Whole lots such that the trade's contractual max loss stays within the
     per-trade budget AND the open aggregate stays within its limit.  Fewer than
     `min_lots` (i.e. even one lot is over budget) → REJECTED_RISK_BUDGET."""
+    if equity_inr is None or not isinstance(equity_inr, (int, float)) or not math.isfinite(equity_inr) \
+            or equity_inr <= 0:
+        return RiskBudget(0, 0.0, 0.0, 0.0, 0.0, max_loss_per_lot_inr, 0.0, "per_trade",
+                          Status.REJECTED_RISK_BUDGET,
+                          f"equity {equity_inr!r} is missing, non-finite or not positive — cannot size")
     per_trade = rule.max_loss_per_trade_frac_equity * equity_inr
     aggregate = rule.max_aggregate_open_risk_frac_equity * equity_inr
     if open_risk_inr is None or not math.isfinite(open_risk_inr) or open_risk_inr < 0:
@@ -366,16 +408,21 @@ def forecast_quality(f: Optional[ForecastInput], *, decision_ts: dt.datetime, se
     """None when the forecast is usable, else the reason it is unavailable (I8)."""
     if f is None:
         return "forecast missing (model not available)"
+    if f.unavailable_reason:
+        return f.unavailable_reason
     if f.value is None or not isinstance(f.value, (int, float)) or not math.isfinite(float(f.value)):
         return "forecast value missing or not finite"
     if require_calibrated and not f.calibrated:
         return f"forecast model {f.model_id} is not calibrated"
     if f.as_of is None:
         return "forecast has no as_of"
-    if reject_look_ahead and f.as_of > decision_ts:
+    if f.as_of.tzinfo is None:
+        return f"forecast as_of {f.as_of.isoformat()} is timezone-naive (must be tz-aware, compared in IST)"
+    as_of = f.as_of.astimezone(_IST)
+    if reject_look_ahead and as_of > decision_ts:
         return f"forecast as_of {f.as_of.isoformat()} is after the decision instant (look-ahead)"
-    if f.as_of.date() != session_date:
-        return f"forecast as_of {f.as_of.isoformat()} is stale (not the decision session)"
+    if as_of.date() != session_date:
+        return f"forecast as_of {f.as_of.isoformat()} is stale (not the decision session in IST)"
     if not (lo <= float(f.value) <= hi):
         return f"forecast value {f.value} outside its valid range [{lo}, {hi}]"
     return None
@@ -465,17 +512,28 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
 
     # ---- 1 already_open
     g = new("already_open")
-    n_open = int(inp.open_positions_this_variant)
-    check(g, Metric("open_positions_this_variant", n_open, t.concurrency.max_open_per_variant, "lt",
-                    n_open < t.concurrency.max_open_per_variant, "positions", "inputs.open_positions_this_variant",
-                    dts),
-          f"{n_open} open position(s) for this variant; max {t.concurrency.max_open_per_variant} "
-          f"(no averaging, pyramiding, rolling or adjusting)")
+    raw_open = inp.open_positions_this_variant
+    if isinstance(raw_open, bool) or not isinstance(raw_open, int) or raw_open < 0:
+        g.metrics.append(Metric("open_positions_this_variant", raw_open, 0, "ge", False, "positions",
+                                "inputs.open_positions_this_variant", dts))
+        fail(g, f"open position count {raw_open!r} is not a non-negative integer — cannot check "
+                f"concurrency", unavailable=True)
+    else:
+        n_open = raw_open
+        check(g, Metric("open_positions_this_variant", n_open, t.concurrency.max_open_per_variant, "lt",
+                        n_open < t.concurrency.max_open_per_variant, "positions",
+                        "inputs.open_positions_this_variant", dts),
+            f"{n_open} open position(s) for this variant; max {t.concurrency.max_open_per_variant} "
+            f"(no averaging, pyramiding, rolling or adjusting)")
 
     # ---- 2 dte
     g = new("dte")
     if inp.listed_expiries is None:
-        fail(g, "listed expiries unavailable", unavailable=True)
+        # S5: no exchange listing for the session is a DATA problem, not a DTE
+        # verdict, so the gate reports REJECTED_DATA_QUALITY (evaluator
+        # interpretation; the hashed version-1 config is unchanged).
+        fail(g, "listed expiries unavailable" + (f": {inp.missing_data_reason}" if inp.missing_data_reason else ""),
+             unavailable=True, status=dq.data_quality_status)
     else:
         ch = select_expiry(inp.session_date, inp.listed_expiries, t.dte)
         g.metrics.append(Metric("selected_dte", ch.dte, [t.dte.window_min_days, t.dte.window_max_days],
@@ -492,6 +550,8 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
 
     # ---- 3 data_quality (snapshot level)
     g = new("data_quality")
+    if inp.missing_data_reason:
+        fail(g, f"no session data: {inp.missing_data_reason}")
     if dq.require_exchange_stamp and inp.data_ts_ist is None:
         fail(g, "quotes have no exchange data timestamp (data_ts_ist)")
     if inp.data_ts_ist is not None:
@@ -525,6 +585,55 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
                             inp.data_ts_ist),
                   f"quotes stamped {lag:.0f}s after the decision exceed {dq.max_quote_age_s}s: not the "
                   f"next executable quotes (I6, look-ahead)")
+    # When the evaluator itself SELECTS from a stored live chain (no supplied
+    # candidate), the fills come from that chain's snapshot for the selected
+    # expiry, so A2 / I6 apply to the snapshot's own stamps too — not only to
+    # the caller-supplied inputs.data_ts_ist.  (Daily/bhavcopy chains carry no
+    # executable quotes and are rejected at leg_quotes.)
+    from .select import SOURCE_LIVE
+    sel_chain = inp.chain
+    sel_ec = (sel_chain.chains.get(ctx["expiry"])
+              if inp.candidate is None and sel_chain is not None and getattr(sel_chain, "source", None) == SOURCE_LIVE
+              and "expiry" in ctx else None)
+    if sel_ec is not None:
+        src = f"chain_snapshot {sel_ec.snapshot_id}"
+
+        def i6(name: str, stamp: dt.datetime, what: str) -> None:
+            if stamp.tzinfo is None:
+                fail(g, f"{src}: {what} timestamp {stamp.isoformat()} is timezone-naive — I6 cannot be checked")
+                return
+            if dq.require_quotes_at_or_after_decision:
+                check(g, Metric(f"{name}_at_or_after_decision", stamp.isoformat(), dts.isoformat(), "ge",
+                                stamp >= dts, None, src, stamp),
+                      f"chain snapshot {what} {stamp.isoformat()} precedes the decision instant (I6)")
+                local = stamp.astimezone(dts.tzinfo)
+                check(g, Metric(f"{name}_on_session_date", local.date().isoformat(),
+                                inp.session_date.isoformat(), "eq", local.date() == inp.session_date,
+                                None, src, stamp),
+                      f"chain snapshot {what} {stamp.isoformat()} is not on session date {inp.session_date} (I6)")
+                lag_s = (stamp - dts).total_seconds()
+                check(g, Metric(f"{name}_lag_after_decision_s", lag_s, dq.max_quote_age_s, "le",
+                                lag_s <= dq.max_quote_age_s, "seconds", f"{src} - decision_ts_ist", stamp),
+                      f"chain snapshot {what} {lag_s:.0f}s after the decision exceeds {dq.max_quote_age_s}s: "
+                      f"not the next executable quotes (I6, look-ahead)")
+
+        if sel_ec.captured_ts_ist is not None:
+            i6("chain_captured_ts", sel_ec.captured_ts_ist, "captured")
+        else:
+            fail(g, f"{src}: no capture timestamp — I6 cannot be checked")
+        if sel_ec.data_ts_ist is None:
+            if dq.require_exchange_stamp:
+                fail(g, f"{src}: quotes have no exchange data timestamp (data_ts_ist)")
+        else:
+            if sel_ec.fetched_ts_ist is None:
+                fail(g, f"{src}: no fetch timestamp: quote age cannot be measured (A2)")
+            else:
+                age_c = (sel_ec.fetched_ts_ist - sel_ec.data_ts_ist).total_seconds()
+                check(g, Metric("chain_quote_age_s", age_c, dq.max_quote_age_s, "le",
+                                0 <= age_c <= dq.max_quote_age_s, "seconds", dq.quote_age_source,
+                                sel_ec.data_ts_ist),
+                      f"{src}: quote age {age_c:.0f}s outside [0, {dq.max_quote_age_s}]s ({dq.quote_age_source})")
+            i6("chain_data_ts", sel_ec.data_ts_ist, "quotes stamped")
     check(g, Metric("lot_size", inp.lot_size, None, "known", inp.lot_size is not None and inp.lot_size >= 1,
                     "units", "contract_spec", inp.session_date),
           "contract lot size unknown for this date")
@@ -546,15 +655,36 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
             return False
         return True
 
-    # ---- 4 strikes (validation of a supplied candidate; selection is S2)
+    # ---- 4 strikes (S2: select from the stored chain when no candidate is
+    #      supplied, then validate — OTM, nearest to the delta target, wings)
     roles: dict[str, LegQuote] = {}
+    cand: Optional[Candidate] = inp.candidate
     if prereqs_ok("strikes"):
         g = new("strikes")
-        c = inp.candidate
-        if c is None:
-            fail(g, "no candidate legs: strike selection is not available in this build (step S2)",
-                 unavailable=True)
-        else:
+        c = cand
+        chain = inp.chain
+        if c is None and chain is not None:
+            from types import SimpleNamespace
+            from .select import select_condor
+            spec = SimpleNamespace(strike_step=ctx.get("step", inp.contract_strike_step), lot_size=inp.lot_size,
+                                   multiplier=inp.multiplier)
+            sel = select_condor(chain, dts, inp.spot_at_decision, t, spec)
+            ctx["selection"] = sel
+            g.metrics.append(Metric("selector_outcome", sel.outcome, None, None, sel.status is None or
+                                    bool(sel.legs and len(sel.legs) == 4), None,
+                                    f"rules.select:{sel.source}:{sel.data_tier}", sel.as_of))
+            if len(sel.legs) == 4:
+                c = sel.to_evaluation_candidate(inp.est_round_trip_costs_inr_per_lot)
+                g.reasons.append(f"selected from stored chain: {sel.reason or sel.strikes}")
+                if sel.status is not None:
+                    g.reasons.append(f"selector: {sel.reason} (left to the leg-quote gate)")
+            else:
+                st = sel.status.value if sel.status else t.strikes.no_valid_status
+                fail(g, f"selector: {sel.reason}", status=st)
+        elif c is None:
+            fail(g, "no candidate legs and no stored chain to select from", unavailable=True)
+        cand = c
+        if c is not None:
             roles, problems = _legs_by_role(c)
             for pr in problems:
                 fail(g, pr)
@@ -581,9 +711,36 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
                                     "delta", t.strikes.delta_convention, inp.data_ts_ist),
                           f"{role} delta {leg.delta} is {dev:.4f} from |{tgt}| (max {tol})"
                           + ("" if ok_sign else "; wrong sign"))
+                # OTM against spot AND forward, and nearest OTM listed strike to the target
+                from .select import SOURCE_DAILY, is_otm, nearest_otm_short, otm_bounds
+                ec = chain.chains.get(c.expiry) if chain is not None else None
+                fwd = ec.forward if ec is not None else None
                 spot = inp.spot_at_decision
+                lo, hi = otm_bounds(spot, fwd)
+                for role, leg, ot in (("short_put", sp, "PE"), ("short_call", sc, "CE")):
+                    if lo is None:
+                        fail(g, f"{role}: spot/forward unavailable — OTM cannot be verified", unavailable=True)
+                        continue
+                    check(g, Metric(f"{role}_otm", leg.strike, lo if ot == "PE" else hi,
+                                    "lt" if ot == "PE" else "gt", is_otm(ot, leg.strike, spot, fwd),
+                                    "index_points", "spot_and_forward", inp.data_ts_ist),
+                          f"{role} {leg.strike:g} is not OTM (spot {spot}, forward {fwd})")
+                    if ec is None:
+                        fail(g, f"{role}: no stored chain for {c.expiry} — cannot verify it is the nearest OTM "
+                                f"strike to |Δ| {tgt}", unavailable=True)
+                        continue
+                    best, bdev, _ = nearest_otm_short(ec.rows, ot, spot, fwd, tgt,
+                                                      require_daily_price=chain.source == SOURCE_DAILY)
+                    want = best.strike if best is not None else None
+                    check(g, Metric(f"{role}_is_nearest_to_delta_target", leg.strike, want, "eq",
+                                    want is not None and abs(leg.strike - want) < _EPS, "index_points",
+                                    t.strikes.short_selection, inp.data_ts_ist),
+                          f"{role} {leg.strike:g} is not the nearest OTM listed strike to |Δ| {tgt} "
+                          f"in the chain ({want})")
                 if spot is None or not (spot > 0):
                     fail(g, "spot at decision unavailable: wing width cannot be set", unavailable=True)
+                elif "step" not in ctx:
+                    fail(g, "strike interval unavailable: wing width cannot be set", unavailable=True)
                 else:
                     target = ceil_to_strike(t.wings.width_frac_of_spot * spot, ctx["step"])
                     ctx["wing_target"] = target
@@ -654,10 +811,13 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
         gross_inr = gross * lot * inp.multiplier
         g.metrics.append(Metric("gross_credit_pts", gross, None, None, None, "index_points_per_unit",
                                 "sell at bid, buy at ask", inp.data_ts_ist))
-        costs = inp.candidate.est_round_trip_costs_inr_per_lot if inp.candidate else None
+        costs = cand.est_round_trip_costs_inr_per_lot if cand else None
         if costs is None:
             fail(g, "cost estimate unavailable: net credit after costs cannot be computed (I1)",
                  unavailable=True)
+        elif not isinstance(costs, (int, float)) or not math.isfinite(costs) or costs < 0:
+            fail(g, f"cost estimate {costs!r} is negative or not finite: net credit after costs cannot be "
+                    f"computed (I1)", unavailable=True)
         else:
             net = gross_inr - costs
             ctx["net_credit_inr_per_lot"] = net
@@ -711,7 +871,7 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
                                require_calibrated=fq.require_calibrated, reject_look_ahead=fq.reject_look_ahead)
         if why:
             o.metrics.append(Metric(label, f.value if f else None, thr, op, None, unit,
-                                    f.source if f else "unavailable", f.as_of if f else None))
+                                    f"{f.source}:{f.model_id}" if f else "unavailable", f.as_of if f else None))
             fail(o, why, unavailable=True, status=fq.unavailable_status)
             return
         v = float(f.value)
@@ -728,14 +888,30 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
     else:
         o = new("adx15")
         f = inp.adx15
-        if f is None or f.value is None or f.as_of is None:
+        if f is not None and f.unavailable_reason:
+            o.metrics.append(Metric("adx14_15min", None, p.adx15_max, cmp.adx15, None, "index", f.source, f.as_of))
+            fail(o, f.unavailable_reason + " (daily ADX is never substituted, A10)", unavailable=True,
+                 status=fq.feature_unavailable_status)
+        elif f is None or f.value is None or f.as_of is None:
             o.metrics.append(Metric("adx14_15min", None, p.adx15_max, cmp.adx15, None, "index",
                                     "unavailable", None))
             fail(o, "ADX(14) on 15-min bars unavailable (no 15-min bar source; daily ADX is never "
                     "substituted, A10)", unavailable=True, status=fq.feature_unavailable_status)
+        elif f.as_of.tzinfo is None:
+            fail(o, f"ADX as_of {f.as_of.isoformat()} is timezone-naive (must be tz-aware, compared in IST)",
+                 unavailable=True, status=fq.feature_unavailable_status)
         elif fq.reject_look_ahead and f.as_of > dts:
             fail(o, f"ADX as_of {f.as_of.isoformat()} is after the decision (look-ahead)", unavailable=True,
                  status=fq.feature_unavailable_status)
+        elif f.as_of.astimezone(_IST).date() != inp.session_date:
+            fail(o, f"ADX as_of {f.as_of.isoformat()} is not on the decision session {inp.session_date} (stale)",
+                 unavailable=True, status=fq.feature_unavailable_status)
+        elif (dts - f.as_of).total_seconds() > ADX15_MAX_AGE_S:
+            fail(o, f"ADX as_of {f.as_of.isoformat()} is {(dts - f.as_of).total_seconds() / 60:.1f} min old at "
+                    f"the decision (max {ADX15_MAX_AGE_S // 60} min, one 15-min bar): stale",
+                 unavailable=True, status=fq.feature_unavailable_status)
+        elif not isinstance(f.value, (int, float)) or not math.isfinite(float(f.value)):
+            fail(o, f"ADX {f.value!r} is not finite", unavailable=True, status=fq.feature_unavailable_status)
         elif not (0.0 <= float(f.value) <= 100.0):
             fail(o, f"ADX {f.value} outside [0, 100]", unavailable=True, status=fq.feature_unavailable_status)
         else:
@@ -758,7 +934,14 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
         if ev is None or not ev.calendar_available:
             o.metrics.append(Metric("high_impact_events_in_window", None, p.event_window_sessions, "none_within",
                                     None, "sessions", "unavailable", None))
-            fail(o, "event calendar unavailable", unavailable=True)          # A5: REJECTED_EVENT_RISK
+            fail(o, (ev.unavailable_reason if ev is not None and ev.unavailable_reason else
+                     "event calendar unavailable"), unavailable=True)          # A5: REJECTED_EVENT_RISK
+        elif ev.covered_through_offset is not None and ev.covered_through_offset < p.event_window_sessions:
+            o.metrics.append(Metric("event_calendar_covered_through_offset", ev.covered_through_offset,
+                                    p.event_window_sessions, "ge", False, "session_offsets", ev.source, ev.as_of))
+            fail(o, ev.unavailable_reason or
+                 (f"event calendar incomplete: complete through session offset {ev.covered_through_offset}, "
+                  f"window needs 0..{p.event_window_sessions}"), unavailable=True)
         else:
             hits = sorted(x for x in ev.high_impact_session_offsets if 0 <= x <= p.event_window_sessions)
             check(o, Metric("high_impact_events_in_window", hits, p.event_window_sessions, "none_within",

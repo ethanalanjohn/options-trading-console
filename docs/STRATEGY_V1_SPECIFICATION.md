@@ -16,8 +16,9 @@
 | `IRON_CONDOR_V1_STRICT` | primary | `STRICT_P1` |
 | `<primary>_NOEV` ×3 | ablation | primary's thresholds; `expected_value` gate off |
 | `<primary>_NOFORECAST` ×3 | ablation | primary's thresholds; `stress_probability`, `touch_probability`, `expected_value` gates off |
+| `<primary>_NOFORECAST_NOADX15` ×3 (S4) | ablation | as NOFORECAST and also `adx15` off. **Research ablation: intraday trend filter not testable on daily data.** New rule_ids; the 9 above are unchanged |
 
-All 9 versions use the one template `IC_V1_T1`. Profile thresholds are listed in [RULE_VARIANT_COMPARISON.md](RULE_VARIANT_COMPARISON.md).
+All 12 versions use the one template `IC_V1_T1`. Profile thresholds are listed in [RULE_VARIANT_COMPARISON.md](RULE_VARIANT_COMPARISON.md).
 
 ## 2. Template `IC_V1_T1` (shared by every variant)
 
@@ -84,7 +85,7 @@ Max loss per lot is `(wider wing − gross credit) × lot_size × multiplier` (`
 | Unresolved bar | adverse first (the stop is assumed to fire before the target) | `exits.unresolved_bar_rule = "adverse_first"` |
 | Same-bar priority | emergency > stop > time > profit_target | `exits.simultaneous_priority` |
 
-**Implementation state:** the exits are defined and validated by the schema. No code evaluates them yet (step S3), and nothing writes `shadow_position` or `shadow_mark` yet.
+**Implementation state (S3):** `backend/rules/exits.py` evaluates these exits on one mark at a time, and `backend/rules/ledger.py` writes `shadow_position` / `shadow_mark`. See §7.
 
 ### Data quality and liquidity
 | Parameter | Value | TOML key |
@@ -121,13 +122,13 @@ Each assumption is listed under `[[assumptions]]` with an id and status, and is 
 | A9 | Scraper changes (audit decision 9) | **not recorded**: an operational decision, not in the definition file |
 | A10 | ADX(14) only on 15-min bars; missing → `REJECTED_FEATURE_UNAVAILABLE`; daily ADX never substituted | ACCEPTED_DEFAULT |
 | A11 | Shadow ledgers in new tables (`shadow_position`, `shadow_mark`) | ACCEPTED_DEFAULT |
-| A12 | Historical cost-rate sourcing (audit decision 12) | **not recorded**: open; the cost model is still `..._UNDATED_V0` |
+| A12 | Historical cost-rate sourcing (audit decision 12) | **not recorded** in the hashed definition. S3 adds the cited, dated schedule `NSE_FO_INDEX_OPTIONS_DATED_V1` (§7.1); v1's `cost_model_id` still names `..._UNDATED_V0` because changing it would change the hash |
 | A13 | Stale after-hours snapshots filtered, never deleted | ACCEPTED_DEFAULT |
 
 Gaps that the spec leaves open were filled and flagged as **PROPOSED_IMPLEMENTATION_CHOICE**. The user should confirm them:
 
 - **I1:** a non-positive net credit after costs, or a missing cost estimate → `REJECTED_NO_VALID_STRIKES`. This check is structural and is never ablated.
-- **I2:** the 2% aggregate limit spans all V1 variants in the same mode and experiment.
+- **I2:** the 2% aggregate limit spans all V1 variants in the same mode and experiment. **Superseded in behaviour by the user's decision (S3):** each variant is an independent portfolio. The ledger checks the limit against the variant's own equity and open risk. The hashed v1 text is unchanged; see §7.2.
 - **I3:** the depth check means quantity > 0 on the traded side, with no size threshold.
 - **I4:** the credit check uses estimated round-trip costs.
 - **I5:** the event window covers session offsets 0..N.
@@ -153,7 +154,7 @@ Defined in `backend/rules/status.py`. There is exactly one status per (rule vers
 | 1 | already_open | REJECTED_ALREADY_OPEN | — |
 | 2 | dte | REJECTED_DTE | — |
 | 3 | data_quality (stamp, age, quotes after decision, lot size, strike interval) | REJECTED_DATA_QUALITY | — |
-| 4 | strikes (validates a supplied candidate) | REJECTED_NO_VALID_STRIKES | 2, 3 |
+| 4 | strikes (selects from `inputs.chain` when no candidate is supplied, then validates: OTM vs spot **and** forward, nearest OTM listed strike to \|Δ\| 0.16, ±0.03, wings) | REJECTED_NO_VALID_STRIKES (REJECTED_DATA_QUALITY when the selector finds a step mismatch or no stored chain for the expiry) | 2, 3 |
 | 5 | leg_quotes (bid > 0, ask ≥ bid, mid) | REJECTED_DATA_QUALITY | 4 |
 | 6 | liquidity (spread, depth) | REJECTED_LIQUIDITY | 5 |
 | 7 | net_credit (I1) | REJECTED_NO_VALID_STRIKES | 5 |
@@ -174,6 +175,287 @@ Defined in `backend/rules/status.py`. There is exactly one status per (rule vers
 
 The following was checked by running `evaluate_session` in the scratch copy:
 
-- **Strike selection is not built (step S2).** With no candidate, gate 4 is `unavailable`, and every variant, primaries and ablations alike, returns **`REJECTED_NO_VALID_STRIKES`**. This status therefore currently also means "selector not built", not only "no valid strikes exist". Read it with `metrics_json` (state `unavailable`).
+- **Strike selection (step S2) is `backend/rules/select.py`.** `select_condor(chain, decision_ts, spot, template, spec)` runs on a `SessionChain` from either adapter: `LiveSnapshotAdapter` (chain_snapshot/chain_row, `TIER_B_SNAPSHOT`) or `BhavcopyAdapter` (fo_bhavcopy_row, `TIER_B_DAILY`, every result labelled **DERIVED-EOD**). Rules applied:
+  - Expiry: S1 `select_expiry` over that day's listed expiries. Live sessions use the exchange listing from the same day's bhavcopy; if the selected expiry was not captured, the result is `REJECTED_DATA_QUALITY`.
+  - Strike interval (A3): the dated spec step must equal the listed grid of the selected expiry, and every listed strike must lie on that grid.
+  - Shorts: the nearest OTM strike (OTM vs both spot and forward) to \|Δ\| 0.16. **Tie → the further-OTM strike** (smaller \|Δ\|), recorded in `notes`. A deviation above 0.03 is rejected.
+  - Wings: `ceil_to_strike(1% × spot, step)`; the long leg is the nearest listed strike at least that far out.
+  - Daily rows: an untraded long leg is `REJECTED_NO_VALID_STRIKES`, with no substitution. Daily deltas come from `pricing.py` on the traded close only.
+  - Prices: live legs are priced sell at bid, buy at ask. A missing trade-side quote is `REJECTED_DATA_QUALITY`, and the candidate is kept for diagnosis. Daily legs carry close prices labelled "not executable", and `bid`/`ask` stay `None`, so the evaluator's leg-quote gate always rejects a daily candidate.
+- **Gate 4 with a supplied candidate** now also checks that each short is OTM and is the chain's nearest strike to the delta target. With no chain to verify against, the gate is `unavailable` (`REJECTED_NO_VALID_STRIKES`).
+- **S1 review fixes (evaluator interpretation; version-1 hashes unchanged):**
+  - ADX `as_of` must be tz-aware, on the decision session (IST) and at most 15 min old at 10:00.
+  - Forecast `as_of` must be tz-aware and is compared in IST.
+  - A negative or non-integer open-position count makes `already_open` unavailable.
+  - A negative or non-finite cost estimate makes `net_credit` unavailable.
+  - `size_by_risk_budget` refuses non-finite or non-positive equity.
+  - `record_evaluation` refuses a result whose rule_id, version or hash differs from the rule version it is logged under.
+  - `rule_version.superseded_by` must name an existing newer version of the same rule_id. A SQLite trigger enforces this, and `ensure_rule_triggers` adds it to existing databases.
+- **Costs (S3):** `costs_dated.est_round_trip_costs_inr_per_lot(schedule, candidate, date)` produces the gate-7 input from the dated schedule. It returns `None` with the reason `costs unavailable for <date>` before 2024-10-12. The evaluator itself is unchanged and still takes the value from its caller.
 - **With a supplied candidate and good quotes,** but no forecasts, ADX or calendar, primaries return `REJECTED_FORECAST_UNAVAILABLE` from gate 9 (`TestUnavailable::test_nothing_built_yet_rejects_forecast_unavailable`).
 - **Historically,** gate 3 or gate 5 fails on almost every stored session, because bid/ask exist only from 2026-11-09 15:40 onward (`docs/IRON_CONDOR_V1_AUDIT.md` §4).
+
+## 7. Shadow ledgers, exits and dated costs (step S3)
+
+### 7.1 Dated cost schedule
+
+- **Files:** `backend/rules/definitions/costs_in_fo.toml`, loaded strictly by `backend/rules/costs_dated.py`.
+- **Records:** each value is a dated record with `effective_from`, a value, a basis and at least one cited source URL. `source_quality` is `primary` (the issuer's own document) or `secondary` (a broker page quoting it).
+- **Refusal:** a date before a component's first record raises `CostsUnavailable("costs unavailable for <date>: …")`. Today's rate is never back-filled.
+- **First fully covered date: 2023-04-01** (was 2024-10-12 before step D1). Brokerage is cited from the 2020-12-02 archived tariff and the NSE transaction charge from 2021-01-01 (the first incremental slab of each NSE/FA circular, which the broker tariff passed to clients at every archived snapshot opened). The NSE IPFT contribution has no cited value before 2023-04-01, so 2021-01-01 to 2023-03-31 is still "costs unavailable" (only `nse_ipft` is missing).
+
+| Component | Values (effective from) | Source |
+|---|---|---|
+| Brokerage (assumption: flat-fee broker) | ₹20 per executed order, per leg, per side (2020-12-02; 2024-10-12) | Zerodha tariff (Wayback snapshots 2020-12-02 … 2024-10-12; live page 2026-11-11), secondary |
+| STT, sale of option (premium) | 0.05% (2016-06-01), 0.0625% (2023-04-01), 0.10% (2024-10-01), 0.15% (2026-04-01) | NSE/FATAX/32385, /56235, /63809, /73524 |
+| STT, exercised option (intrinsic) | 0.125% (in force 2016-06-01), 0.15% (2026-04-01) | NSE/FATAX/32385, /73524 |
+| NSE transaction charge (premium, each side) | first slab ₹53/lakh (2021-01-01), ₹50/lakh (2023-04-01), ₹49.50/lakh (2024-04-01); flat ₹3,503/crore (2024-10-01), ₹3,552.99/crore (2026-03-01) | NSE/FA/46730, /56129, /61137, /64232, /73061 |
+| NSE IPFT contribution (premium, each side) | ₹50/crore (2023-04-01), ₹0.01/crore (2026-03-01) | NSE/FA/56129, NSE/FA/73061 |
+| SEBI fee (premium, each side) | ₹10/crore (2019-04-01), ₹5/crore (2020-06-01), ₹10/crore (2021-04-01) | NSE/FA/40632, NSE/FA/44514 |
+| Stamp duty (buy premium) | 0.003% (2020-07-01) | Zerodha bulletin citing the e-Gazette, secondary |
+| GST | 18% on brokerage + transaction charge + IPFT + SEBI fee (2017-07-01) | Notification 11/2017-CT(Rate) heading 9971(v) (CGST 9%) |
+
+- **Closing:** a close reverses every leg. A short bought back pays stamp duty and no STT; a long sold pays STT.
+- **Gate-7 estimate:** reverses the legs at their entry prices on the entry date's rates. Actual closing costs use the actual exit prices on the exit date.
+- **Not modelled:** order splitting above the exchange freeze quantity, and per-order rounding on contract notes.
+
+### 7.2 Ledgers (`backend/rules/ledger.py`)
+
+- **One independent ledger per key:** (rule_id, version, mode, experiment_id), one row in the new `shadow_ledger` table. It stores the starting equity and where that number came from.
+- **Equity:** starting equity plus the realised **net** P&L of the ledger's closed positions. If a closed position has an unknown net P&L, the equity is unknown and is never counted as zero.
+- **I2 decision, applied as ledger behaviour:** every variant is an independent portfolio (`aggregate_scope = per_variant_ledger`, recorded on each ledger row and each position).
+  - The 2% aggregate limit and the one-open-position rule use only the variant's own ledger.
+  - The hashed v1 template still says `all_v1_variants_same_mode_and_experiment`. Changing it would change every v1 hash, so v1 is unchanged and a version 2 should pin the new scope.
+- **Entry:** refused (`LedgerRefusal` with a status) in any of these cases:
+  - the evaluation row belongs to another variant, mode or experiment;
+  - the evaluation is not `APPROVED` (unless `allow_unapproved` gives a recorded reason, which is meant only for hand-picked engineering runs);
+  - a position is already open (`REJECTED_ALREADY_OPEN`);
+  - whole-lot sizing fails against the ledger's equity and open risk (`REJECTED_RISK_BUDGET`);
+  - costs are unavailable for the entry date, or the credit minus the estimated round-trip costs is not positive (`REJECTED_NO_VALID_STRIKES`, I1/I4).
+- **Stored values:**
+  - `shadow_position`: gross credit, opening costs (all components and citations in `costs_json`), contractual max loss, sizing and the time-exit session.
+  - Each mark writes a `shadow_mark` row: liquidation debit, gross MTM, emergency count and the full decision in `detail_json`.
+  - At exit the ledger stores `gross_pnl_inr`, `exit_costs_inr` and `net_pnl_inr = gross − opening costs − closing costs`. If costs are unavailable on the exit date, `exit_costs_inr` and `net_pnl_inr` stay NULL and the reason is recorded.
+- **New columns:** `gross_pnl_inr`, `data_tier`, `result_label` and `costs_json` are nullable columns on `shadow_position`. An existing table gains them through `db/migrate.py` (`ALTER TABLE ADD COLUMN`).
+
+### 7.3 Exits (`backend/rules/exits.py`)
+
+- **Liquidation debit:**
+  - Live: buy the shorts at ask, sell the longs at bid.
+  - Daily: every leg at its traded close, labelled DERIVED-EOD.
+- **Triggers** (C = gross entry credit, L = contractual max loss):
+  - Stop A: debit ≥ 2C.
+  - Stop B: debit − C ≥ 0.5L.
+  - Target: debit ≤ 0.5C.
+  - Time: at or after 15:00 IST on the last trading session before expiry. In daily data this is the close of that session, labelled. The session comes from the exchange session list when one is given, otherwise from the `feed.calendar` holiday list, which covers only 2025–2027.
+  - Emergency: a calibrated stress probability ≥ 0.35 or touch probability ≥ 0.50 on 2 consecutive readings 15 min apart.
+- **Unavailable emergency forecasts:** a missing, uncalibrated, stale or look-ahead forecast is recorded as `emergency check unavailable`. It never causes an exit and it resets the consecutive count.
+- **Same-mark priority:** the template's `simultaneous_priority`. In v1 that is emergency > stop > time > profit_target. Note that the S3 task text listed the order as stop, profit target, time, emergency. The hashed template was followed. The two orders agree on stop before target.
+- **Unresolved bar:** a mark that carries a worst/best debit range breaching both the stop and the target exits as a stop, filled at the worst debit. A daily mark may not carry a range, because per-leg daily highs and lows are not simultaneous.
+- **Incomplete mark:** if any leg lacks an executable price, the ledger makes no exit decision from that mark and records the missing legs. That includes a missing quote, a non-positive price, a zero-volume or untraded row, or a contract absent from the file. Nothing is interpolated. A position that cannot be priced to an exit is marked `unresolved`, never closed at a made-up price.
+
+## 8. Entry-gate inputs with honest availability (step S4)
+
+Gate inputs are built by `backend/rules/gate_inputs.py`. Each one is either a usable value or **unavailable with a specific reason**, and that reason reaches the evaluator unchanged (`ForecastInput.unavailable_reason`, `FeatureInput.unavailable_reason`, `EventWindowInput.unavailable_reason` / `covered_through_offset`; all optional, so older callers are unaffected).
+
+### 8.1 IV premium (gate 9)
+
+- **Value:** (ATM IV of the selected expiry − forecast RV over the holding horizon) × 100, in vol points.
+- **ATM IV, live:** the snapshot `iv_own` of the selected expiry, linear in strike between the nearest OTM put below and the nearest OTM call above the forward. Both strikes must be within 1 % of the forward (`ATM_MAX_DIST_FRAC`). An IV observed more than `max_quote_age_s` (60 s) after the decision is look-ahead and unavailable.
+- **ATM IV, daily (bhavcopy):** `pricing.implied_vol` on the **previous session's** traded closes for the same expiry, with the same bracketing rule. The decision day's own closes would be look-ahead at 10:00. The input is labelled TIER_B_DAILY / DERIVED-EOD, one overnight stale.
+- **Holding horizon:** h = sessions in [D, E], where E is the time-exit session (last session before expiry). The realised target Σ r² over D..E spans C(D−1)→C(E), which approximates 10:00 D → 15:00 E on daily bars.
+- **Forecasters (`backend/forecast/rv.py`):**
+  - EWMA, with λ from `[forecasters.RV_EWMA].lambda_` (0.94).
+  - HAR-RV (Corsi lags 1/5/22), fitted as a direct h-step regression by OLS, on an expanding window (or rolling, by config).
+  - Both use daily close-to-close variances (`rv_measure = "c2c"`; `"on_rs"` = overnight² + Rogers–Satchell is available).
+  - Both are fitted **only on bars dated before the decision date**. HAR trains only on origins whose whole target window ends before D. Tests pin this by perturbing every bar ≥ D.
+- **Model identity:** `<model_id>@v<version>#<config-hash>` is recorded on the gate metric of every evaluation. The forecaster config lives in `[forecasters.*]` of `iron_condor_v1.toml` and is **not** part of any rule hash.
+- **Authorisation:** the RV forecast is a point forecast, not a probability. `calibrated = True` on its ForecastInput means *authorised*. That requires the latest `OOS_EVALUATED` registry row of the exact model/config to hold ≥ `min_oos_obs_before_decision` (250) OOS forecasts whose target ended **before** D. The primary model is `RV_HAR`; it was chosen in the config before the OOS numbers existed, and has not been changed since.
+- **OOS evaluation:** `python -m scripts.rv_oos_eval --db <db> [--register]` reports MAE / RMSE / bias in vol points and QLIKE, by year, at h = 5, h = 10 and the V1 horizon, against a trailing 20-session RV benchmark.
+
+### 8.2 ADX(14) on 15-minute bars (gate 10)
+
+`backend/forecast/bars.py` builds the bars and computes ADX:
+
+- **Bars:** built from live `chain_snapshot.spot` samples (status ok; duplicate samples at one instant are de-duplicated), on the session grid 09:15–15:30 IST. Close = last sample; H/L = sample extremes (not traded extremes, labelled). A bar with no sample is a **gap**.
+- **ADX:** Wilder's. It is available only when the last 2×14 + 14 warm-up + 1 = **43** grid bars ending at the decision are all complete. The overnight boundary counts as consecutive. Samples at or after 10:00 are never used.
+- **Otherwise:** `REJECTED_FEATURE_UNAVAILABLE` with the gap reason. In the bhavcopy era the gate is always unavailable. Daily ADX is never substituted.
+
+### 8.3 Event calendar (gate 13)
+
+- **Taxonomy:** `definitions/events.toml` lists RBI_MPC, IN_CPI, UNION_BUDGET, US_FOMC, US_CPI, US_NFP and IN_ELECTION_RESULT. All seven are `gate.required_types`.
+- **Seed:** `definitions/event_calendar_seed.toml`, generated by a scratch builder from saved official pages. Every row cites its URL. It loads into the NEW tables `event_calendar_v1` and `event_schedule_doc_v1`; the old `event_calendar` is untouched.
+  - **FOMC:** the Fed's "tentative meeting schedule" press releases (known_at = their release time). Cross-checked against fomccalendars.htm.
+  - **RBI MPC:** the RBI schedule press releases and the 2022-02-06, 2022-07-21 and 2025-06-06 reschedule notices (each withdraws the old final day). Cross-checked against every MPC resolution date on the RBI monetary-policy page.
+  - **US CPI / NFP:** the BLS schedule pages as captured by the Wayback Machine. known_at = the capture time, which is an upper bound on the real publication time and so conservative. A scheduled date that later disappears is withdrawn at the capture that drops it.
+  - **India CPI (step D2):** MoSPI Advance Release Calendars, read from the PDFs' text layer:
+    - the 12-month rolling tables (SDDS/NAD calendar of 2020-11-02, 2021-10-01, 2022-07-01; Price Statistics Division calendar of 2023-05-01, 2023-08-01, 2024-01-01, 2024-06-01, 2024-07-01). known_at = the printed "Last updated on" date, end of that IST day. Each covers the 12 months it lists.
+    - the annual ARCs for 2024-25 (two versions), 2025-26 and 2026-27 (two versions). Each covers its financial year. known_at = a Wayback capture whose bytes match the fetched file (2024-25, 2025-26), or the date in the MoSPI file name (2026-27), end of IST day.
+    - The annual ARCs print the nominal 12th with the footnote "next working day if 12th is a holiday". Weekend dates are rolled to Monday. Weekday holidays are **not** applied, since no holiday list was cited.
+    - A later calendar that lists a different date for a month withdraws the earlier event at its own known_at. There is one case: May 2025, 12th → 13th.
+    - Release time comes from PIB release 2070932: 17:30 IST, then 16:00 IST from the 12 Nov 2024 release. Both are after the 15:30 close, so a release hits the next session.
+    - Ex-post check against the calendars' "Latest Release" / "Released on" columns: 17 months, 1 mismatch. April 2025 was scheduled for the 14th, a weekday holiday, and released on the 15th. The seed keeps the scheduled date, which is what was known.
+  - **Union Budget (D2):** PIB releases with their "Posted On" IST time: the Finance Ministry's Halwa-ceremony notes (2021, 2022, 2023, Jul 2024, 2026) and the Parliamentary Affairs Budget Session announcements (2021, 2022, Jan 2024 ×2, Jul 2024, 2025, 2026), plus the existing 2026 AIR item.
+    - A release covers from its publication through the budget date, or through the announced session end if it states one.
+    - No document covers the rest of any year, so UNION_BUDGET is **partial in every year**. The 2025 ex-post row without a known_at is kept, unused.
+  - **General election (D2):** the ECI Press Note of 16 Mar 2024 as released on PIB (PRID 2015237, 19:07 IST). It covers 16 Mar – 06 Jun 2024, with counting on 04 Jun 2024. Every other year is **missing**.
+    - **State assembly elections and by-elections are not in the taxonomy** (see events.toml). Adding a type is a rule-level decision.
+  - **Consequence (dev DB, D2):** IN_CPI is complete for 2021–2026, but the gate is still available on 0 sessions in every year, because UNION_BUDGET and IN_ELECTION_RESULT cannot be complete from schedule documents.
+    - Diagnostic only, nothing changed: without those two types the N=3 window would be complete on 243/246, 246/248, 245/245, 244/246, 246/247 and 187/211 sessions in 2021–2026.
+    - Whether to accept a rule-based "no budget / no general-election counting outside announced spans" coverage is a **user decision**. One example is a statutory minimum lead time from an election notification to the poll; it has not been sourced. It is not implemented.
+- **Point in time:** at decision T, an event is known iff known_at ≤ T and it was not withdrawn by T. A type is complete for a day iff a schedule document of that type, published by T, covers that day.
+- **Availability:** the gate is available for window N only if every required type is complete for every calendar day from the previous session's date through session D+N. Otherwise the result is `REJECTED_EVENT_RISK`, "event calendar incomplete: …", naming the uncovered types and days.
+- **Session mapping:**
+  - A timed event hits the first session whose 15:30 close is at or after it, so US releases hit the next NSE session.
+  - An untimed event (RBI) hits its own date's session, or the next one.
+- **Coverage table:** `EventCalendar.coverage_table(years)` gives complete / partial / missing per (type, year).
+
+### 8.4 Stress, touch, EV (gates 11, 12, 14)
+
+`backend/forecast/registry.py` defines the interfaces `StressTransitionModel`, `TouchProbabilityModel` and `ExpectedValueModel`, and the append-only `forecast_model_registry` table (model_id, version, config_hash, kind, target, config, trained_until, metrics, status ∈ NOT_BUILT / OOS_EVALUATED / CALIBRATED / REJECTED). Until S7 builds and calibrates these models, each returns unavailable with its own reason, and the gate gives `REJECTED_FORECAST_UNAVAILABLE`. The NOFORECAST and NOFORECAST_NOADX15 ablations disable these gates.
+
+## 9. Experiments, reports and the daily paper job (step S5)
+
+### 9.1 Runner (`backend/rules/experiment.py`, CLI `python -m scripts.run_experiment`)
+
+```
+python -m scripts.run_experiment --db PATH --tier daily|live --from YYYY-MM-DD --to YYYY-MM-DD \
+       [--rules RULE_ID[@N] ...] [--equity N] [--json OUT] [--export-dir DIR]
+```
+
+- **One run = one new `experiment_run` row** (uuid4 `experiment_id`). Triggers refuse DELETE, and once a run is `completed` or `failed` no column may change. Reusing an id raises. It records:
+  - the rule versions with their content and template hashes;
+  - the code git sha (`.git` HEAD; uncommitted changes are not captured, which the config says);
+  - the data tier and result label, and the date range;
+  - the data sources with row counts in range;
+  - the cost schedule id and file hash;
+  - the forecaster model refs, the authorisation registry row and the event-calendar source;
+  - the starting equity and its source;
+  - the config JSON, the status and a summary JSON.
+- **`experiment_session`** (append-only) holds one row per exchange session iterated, with `data_present` and the reason when data is missing.
+- **Rules:** the default is every registered primary and ablation (12 in version 1).
+  - Each variant gets an **independent** `shadow_ledger`. All ledgers start from the same equity, with the same recorded source.
+  - Each variant gets exactly one `rule_evaluation` per session (mode `backtest`, `experiment_id` = the run id), including on sessions with missing data.
+- **Starting equity:** `--equity N`, or `[experiment].starting_equity_inr` in the rules toml (version 1 ships without one). Otherwise the run is refused. `config.toml [risk].capital` is never used silently.
+- **Sessions:**
+  - Daily tier: the bhavcopy trade dates, plus `feed.calendar` trading days in years with a complete holiday list (2025, 2026).
+  - Live tier: days with ok snapshots, plus calendar trading days.
+  - A calendar trading day with no data is evaluated. Gate 2 records "listed expiries unavailable: <reason>" and the result is **`REJECTED_DATA_QUALITY`**. This is an evaluator interpretation: missing listings are a data problem, not a DTE verdict, and the hashed config is unchanged.
+  - Before 2025 a missing file cannot be told apart from a holiday, and the session source says so.
+- **Daily tier (TIER_B_DAILY, every result DERIVED-EOD):**
+  - The decision for session d uses d's bhavcopy closes (S2 `BhavcopyAdapter`). IV comes from d−1 closes and RV from bars dated before d (S4).
+  - An APPROVED entry executes at the **next session's traded closes of the same four contracts**. This is the daily analogue of "next executable quote", so a decision is never filled on the bar it was made from.
+  - If a leg has no traded close that session, the entry is refused (`EXECUTION_UNAVAILABLE`, no substitution, no later day). The entry is also refused if the next session is the time-exit session or later.
+  - The approved-but-unfilled entry counts as open at the next decision.
+  - Marks are each later session's closes.
+  - **Under version 1 no daily evaluation can be APPROVED:** gate 3 needs an exchange quote stamp and gate 5 needs bid/ask. The daily tier is therefore a rejection-funnel study. The execution path is tested with a test-double evaluator.
+- **Live tier (TIER_B_SNAPSHOT):**
+  - The 10:00 snapshot rule. An APPROVED entry fills at that snapshot's quotes (sell bid, buy ask), stamped with the snapshot's `data_ts_ist`.
+  - Marks are every later ok snapshot of the position's expiry: before the decision, then after it.
+- **Entry timing (Review-A, enforced in `Ledger.open` by `check_entry_timing`):** the entry is never before the candidate's decision instant (which must equal the evaluation row's `decision_ts_ist`). TIER_B_SNAPSHOT entries must be on the decision session; TIER_B_DAILY (DERIVED-EOD) entries must be on the next exchange session after it (the supplied session list, else `feed.calendar.next_trading_day`). Any other tier is refused.
+- **Live marks (Review-A):** `live_mark_from_snapshot` requires the position's expiry (and checks the symbol) and raises `SnapshotMismatch` for a snapshot of another expiry; each leg is read only at its own strike/type, and a strike the snapshot does not list leaves the mark incomplete (named in the mark source).
+- **Order within a session:**
+  - Daily: decision → execute the previous session's approval at the close → mark earlier positions at the close.
+  - Live: pre-decision marks → decision → fill → post-decision marks.
+  - A position still open on or after its expiry date is marked `unresolved`, never closed at a made-up price.
+  - Ledger refusals (risk budget, costs) are listed in the summary.
+- **No look-ahead:**
+  - The decision for d reads no bhavcopy row dated after d. A spy test checks every query, and a perturbation test changes every row after a cut-off and checks that nothing up to the cut-off changes.
+  - The only rows after d that are read are the next session's closes of an approved entry's contracts.
+  - The exchange **session list** (dates only, used for the holding horizon and the event window) is treated as known in advance, because NSE publishes its holiday calendar ahead of the year.
+
+### 9.2 Reports (`backend/rules/reports.py`, read-only)
+
+- **Funnel:** sessions → evaluations → sessions with data → gates 1–14 in evaluator order (a session survives while every gate so far is `passed` or `disabled`) → APPROVED → entered. It also gives status counts, first-failed-gate counts and per-gate state counts. Every gate is recorded, including gates after the first failure.
+- **Frequency:**
+  - sessions, evaluations, approvals, entries, completed trades, unresolved and open-at-end positions;
+  - % of sessions with an entry;
+  - average and median trades per month over every month of the range (zero months included);
+  - active months, the longest gap (in sessions) and the average holding time (in sessions and calendar days);
+  - the `REJECTED_ALREADY_OPEN` count.
+- **Monthly** breakdown and **trades** list. **Evaluations** are paginated.
+- **Performance:**
+  - total return, net expectancy, profit factor, win rate, average win and loss;
+  - Sharpe, Sortino, CAGR and Calmar on the realised-equity session curve;
+  - maximum drawdown and its duration;
+  - historical 95 % VaR and ES per trade, the worst trade and the longest losing streak;
+  - cost totals and return on allocated risk;
+  - a circular block bootstrap 95 % CI of expectancy (block length ⌈n^(1/3)⌉, B = 10 000, seed 12345);
+  - a regime breakdown from the `feature_snapshot.regime` label at entry, or "regime unavailable";
+  - Deflated Sharpe (Bailey & López de Prado 2014; trials = variants with ≥ 2 trades) and PBO (CSCV, 16 blocks, months × variants). Each says explicitly when it was not computed.
+  - The formulas are in the module docstring.
+- **Evidence:** fewer than 30 completed trades gives **insufficient evidence**.
+- **Selection** (advisory, `promoted: false` always): best risk-adjusted (highest Sharpe), capital preservation (smallest drawdown with positive expectancy) and most active, all drawn from variants with at least 30 trades. It also lists the variants with insufficient evidence.
+  - **Overall:** a variant is a "CANDIDATE FOR REVIEW" only if it is eligible, its bootstrap CI lower bound is above 0, its DSR is at least 0.95, its PBO is below 0.5 (when computed) and the result is not DERIVED-EOD. Otherwise the overall result is **NO VALIDATED STRATEGY YET**. These criteria are a PROPOSED_IMPLEMENTATION_CHOICE.
+- **Export:** CSV (performance, frequency, funnel, trades) and XLSX (openpyxl).
+
+### 9.3 API (`backend/api/routes/experiments.py`)
+
+- `GET /api/experiments` lists runs.
+- `GET /api/experiments/{id}` returns one run, with `/funnel`, `/frequency`, `/monthly`, `/performance` (which includes the selection), `/trades`, `/evaluations?page&page_size&rule_id&status`, `/export.csv?kind=` and `/export.xlsx`.
+- `POST /api/experiments` takes `{tier, from, to, rules?, equity?, equity_source?}` (the CLI has `--equity-source`; both are recorded on `experiment_run.equity_source` and every `shadow_ledger` row) and returns `202 {experiment_id}`. The run happens in a background thread under one in-process run lock; a second POST while it is running gets 409. A body with no equity gets 400.
+
+### 9.4 Daily paper job (`backend/rules/paper.py`; scheduler ids `v1paper_eval`, `v1paper_mark_HHMM`)
+
+- **`v1paper_eval`** runs at the template decision time (10:00 IST, Mon–Fri) and skips exchange holidays.
+  - It waits up to 10 min for the 10:00 capture pass to settle (90 s with no new snapshot).
+  - It then evaluates every registered primary and ablation on today's 10:00 snapshot through the same `LiveProvider` as the live tier, in mode `paper`, with one ledger per variant (`experiment_id` NULL).
+  - An approval opens a **shadow** position. No order is placed; no feed, broker or legacy `position` table is touched.
+  - It logs one line per variant.
+  - A rerun on the same day is a no-op, because the variant already has today's row and the UNIQUE key refuses a second one.
+- **`v1paper_mark_HHMM`** runs at every 15-minute grid time (09:30–15:15). It applies the S3 exits to open paper positions from the snapshots of their expiry captured since the last mark.
+- **New paper ledgers** take their starting equity from `[experiment].starting_equity_inr`, or else from `config.toml [risk].capital`. The source is recorded on `shadow_ledger.equity_source`. At ₹5,00,000, 0.5 % (₹2,500) cannot carry one lot of a 1 %-of-spot-wing condor (about ₹12,000 max loss per lot), so an approval would be `REJECTED_RISK_BUDGET` at entry. This is a test; the user decides the paper equity.
+
+### 9.5 First runs (dev DB copy, daily tier, all 12 rule versions, equity ₹5,00,000 passed with `--equity`)
+
+| Run | Sessions | Evaluations | Status (each of the 12 variants) | Approved / entered |
+|---|---|---|---|---|
+| 2025-11-01 → 2026-10-31 (`6930641c-…`) | 245 (0 missing) | 2,940 | REJECTED_DATA_QUALITY 241, REJECTED_DTE 4 | 0 / 0 |
+| 2021-01-01 → 2026-11-10 (`e22d5950-…`) | 1,443 (0 missing) | 17,316 | REJECTED_DATA_QUALITY 1,438, REJECTED_DTE 5 | 0 / 0 |
+
+- **Every DTE-valid session stops at gate 3.**
+  - All of them fail because the bhavcopy has no exchange quote stamp.
+  - On sessions before 2026-01-01 the gate also fails because config.toml has no dated lot size or strike step (41 of the 245 sessions; 1,233 of the 1,443).
+- **The primaries are not REJECTED_FORECAST_UNAVAILABLE on daily data,** because gate 3 comes first.
+- **Gates after the first failure are still recorded.** For BALANCED over the full range:
+  - iv_premium: passed 111, failed 748, unavailable 579, not evaluated 5;
+  - stress_probability: unavailable on 1,443;
+  - event_risk: unavailable on 1,443.
+- **Selection:** NO VALIDATED STRATEGY YET (DERIVED-EOD; no variant has 30 trades). PBO and DSR were not computed (no trades).
+
+### 9.6 S5-finish runs (dev DB copy, all 12 rule versions, after the Review-A fixes)
+
+Research equity runs record `equity_source = "research equity — config capital ₹5,00,000 cannot size one V1 lot at 0.5% risk; user decision pending"`; the ₹5,00,000 runs record `"config.toml [risk].capital ₹5,00,000 (honest config outcome), passed explicitly via --equity"`.
+
+| Run | Equity | Sessions | Status totals (12 variants) | Approved / entered |
+|---|---|---|---|---|
+| daily 2021-01-01 → 2026-11-10 (`517b2712-…`) | ₹30,00,000 | 1,443 (0 missing) | REJECTED_DATA_QUALITY 17,256, REJECTED_DTE 60 | 0 / 0 |
+| daily 2021-01-01 → 2026-11-10 (`53ac5ecb-…`) | ₹5,00,000 | 1,443 (0 missing) | REJECTED_DATA_QUALITY 17,256, REJECTED_DTE 60 | 0 / 0 |
+| live 2026-07-27 → 2026-11-10 (`5e41a638-…`) | ₹30,00,000 | 73 (16 missing) | REJECTED_DATA_QUALITY 876 | 0 / 0 |
+| live 2026-07-27 → 2026-11-10 (`17e9bb75-…`) | ₹5,00,000 | 73 (16 missing) | REJECTED_DATA_QUALITY 876 | 0 / 0 |
+
+- Equity makes no difference to these results: every session stops at gate 3 (data quality), before gate 8 (risk budget), which is `not_evaluated` on every evaluation in all four runs.
+- Live tier: on the 57 days with snapshots, gate 3 fails because the stored quotes have no exchange `data_ts_ist` and the listed strike interval is unavailable (`strike interval: dated spec 50.0 vs listed None`). The 16 other days have no ok snapshot.
+- Selection for all four runs: **NO VALIDATED STRATEGY YET** (`promoted: false`). PBO and DSR were not computed because there were no trades.
+
+## 10. Dated contract-spec history (step D1)
+
+`config.toml` now carries `[[contracts.NIFTY.history]]` records from 2021-01-01 (appended; the 2026-01-01 record is unchanged). Each record has a `note` and `sources` (NSE circular URLs); every value was cross-checked with the stored bhavcopy.
+
+| From | Lot | Strike step | Expiry weekday | Circular(s) |
+|---|---|---|---|---|
+| 2021-01-01 | 75 | 50 | Thursday | NSE/FAOP/30449, 30450, 34531, 39012, 47854; consolidated 44482 (strike interval, expiry day) |
+| 2021-04-30 | per contract: expiries ≤ 2021-07-22 → 75, later → 50 | 50 | Thursday | NSE/FAOP/47854 |
+| 2021-07-23 | 50 | 50 | Thursday | NSE/FAOP/47854, 56233, 61415 |
+| 2024-04-26 | 25 (all contracts) | 50 | Thursday | NSE/FAOP/61415 |
+| 2024-11-20 | per contract (exchange-printed lot only) | 50 | Thursday | NSE/FAOP/64625 |
+| 2025-01-31 | 75 | 50 | Thursday | NSE/FAOP/64625 |
+| 2025-09-01 | 75 | 50 | Tuesday (expiries on/after 2025-09-01) | NSE/FAOP/68589, 68747 |
+| 2025-10-29 | per contract: expiries ≤ 2025-12-30 → 75, later → 65 | 50 | Tuesday | NSE/FAOP/70616 |
+| 2025-12-31 | 65 | 50 | Tuesday | NSE/FAOP/70616; consolidated 67775 (strike interval) |
+
+- **Lot-size transitions.** NSE re-lots new contracts first, so during a transition the date does not determine the lot. Those records set `lot_size_mixed = true` and `spec.lot_size` is None. `contracts.contract_lot_size(spec, expiry, printed)` resolves the lot of one expiry: the exchange-printed lot (UDiFF `NewBrdLotQty`) if present, else the record's old/new rule (weekly and near-month expiries only, ≤ 60 days out), else unknown. Outside a transition the dated spec decides and a printed lot is a cross-check.
+- **Selector.** After the A3 strike check, the selector resolves the lot of the selected expiry. A printed lot that disagrees with the dated spec → `REJECTED_DATA_QUALITY`. The candidate records `lot_size` and `lot_size_source`. The experiment passes this per-contract lot to gate 3, the cost estimate and the ledger.
+- **Execution.** A daily approval is refused if the exchange-printed lot of its contracts on the execution session differs from the decision's lot (e.g. the 2024-04-26 re-lot).
+- **S2 strict E2E, dev DB copy, bhavcopy 2021-01-01 → 2026-11-11 (1,444 sessions, no A3 bypass):** before D1, REJECTED_DATA_QUALITY 1,232 (1,202 of them "strike interval: dated contract spec None"), SELECTED 185, REJECTED_NO_VALID_STRIKES 22, REJECTED_DTE 5. After D1, SELECTED 1,185, REJECTED_NO_VALID_STRIKES 224, REJECTED_DATA_QUALITY 30 (spot unavailable), REJECTED_DTE 5. No lot mismatch and no selected session with an unknown lot.
+

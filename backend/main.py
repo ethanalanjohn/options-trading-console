@@ -83,6 +83,7 @@ from backend.api.routes import contracts as contracts_routes
 from backend.api.routes import expiries as expiries_routes
 from backend.api.routes import history as history_routes
 from backend.api.routes import rules as rules_routes
+from backend.api.routes import experiments as experiments_routes
 from backend.quant.pipeline import compute_quant_for_snapshot
 from backend.quant.playbook import mark_position
 from backend.db.models import DailyOHLC, Position, PositionMark
@@ -1041,6 +1042,29 @@ def _build_scheduler(settings) -> BackgroundScheduler:
         **_CHAIN_JOB_OPTS,
     )
 
+    # S5: IRON_CONDOR_V1 PAPER evaluation at the template decision time (10:00
+    # IST, Mon–Fri; the job itself skips exchange holidays and waits for the
+    # 10:00 capture), and a paper MARK job on every 15-min grid time.  Paper
+    # only: shadow tables, never an order.  Ids avoid the snap_/mark_ prefixes
+    # of the capture jobs.
+    from backend.rules import paper as _paper
+    ph, pm = _paper.decision_hm()
+    scheduler.add_job(
+        v1_paper_eval_job,
+        CronTrigger(hour=ph, minute=pm, timezone=tz, day_of_week="mon-fri"),
+        id="v1paper_eval",
+        **_CHAIN_JOB_OPTS,
+    )
+    for time_str in settings.schedule.mark_times():
+        h, m = (int(x) for x in time_str.split(":"))
+        scheduler.add_job(
+            v1_paper_mark_job,
+            CronTrigger(hour=h, minute=m, timezone=tz, day_of_week="mon-fri"),
+            kwargs={"grid_time": time_str},
+            id=f"v1paper_mark_{h:02d}{m:02d}",
+            **_CHAIN_JOB_OPTS,
+        )
+
     # Weekly Sunday refit (10:00 IST)
     wkly_h, wkly_m = (int(x) for x in settings.schedule.weekly_refit_time.split(":"))
     scheduler.add_job(
@@ -1172,6 +1196,34 @@ def history_eod_job() -> dict:
     return out
 
 
+def v1_paper_eval_job() -> dict:
+    """S5: evaluate every V1 rule version on today's 10:00 snapshot (paper mode,
+    one shadow ledger per variant).  Never places an order; never raises."""
+    try:
+        from backend.db.session import _engine
+        from backend.rules.paper import run_paper_evaluation
+        return run_paper_evaluation(_engine)
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("V1 paper evaluation failed: %s", exc)
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
+def v1_paper_mark_job(grid_time: str | None = None) -> dict:
+    """S5: apply the V1 exits to open paper shadow positions from the snapshots
+    captured on this 15-min grid tick.  Never places an order; never raises."""
+    try:
+        from backend.db.session import _engine
+        from backend.rules.paper import run_paper_marks
+        g = None
+        if grid_time:
+            h, m = (int(x) for x in grid_time.split(":"))
+            g = _now_ist().replace(hour=h, minute=m, second=0, microsecond=0)
+        return run_paper_marks(_engine, grid_ts=g)          # live clock: marks up to when the wait ends
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("V1 paper mark failed: %s", exc)
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
 def _weekly_refit() -> None:
     """Sunday 10:00: WEEKEND_WEIGHT refit + backtest regeneration — added in M9."""
     log.info("Weekly refit job triggered")
@@ -1260,6 +1312,7 @@ app.include_router(contracts_routes.router,  prefix="/api", tags=["contracts"])
 app.include_router(expiries_routes.router,   prefix="/api", tags=["expiries"])
 app.include_router(history_routes.router,    prefix="/api", tags=["history"])
 app.include_router(rules_routes.router,      prefix="/api", tags=["rules"])
+app.include_router(experiments_routes.router, prefix="/api", tags=["experiments"])
 
 
 _FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")
