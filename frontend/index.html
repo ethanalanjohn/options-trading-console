@@ -2857,12 +2857,14 @@ async function trLoadToday(){
     const rows = vs.map(v=>{
       const pos = v.open_position ? `open #${v.open_position.id} · ${trDash(v.open_position.expiry)} · ${trDash(v.open_position.lots)} lot(s)` : '—';
       const ver = `v${trDash(v.version)}${v.paper_active===false ? ' <span class="tr-st na">not on paper</span>' : ''}`;
+      const sg = v.signals || {};
       return `<tr><td>${escHtml(v.rule_id)}</td><td>${ver}</td><td>${trDash(v.session_date)}</td><td>${trDash(fmtTs(v.decision_ts_ist))}</td>
+        <td>${trSignal(sg.iv_premium_volpts)}${trIvNote(sg)}</td>
         <td>${trStatusPill(v.status)}</td><td>${trDash(v.first_failed_gate)}</td>
         <td class="tr-reason">${trDash(v.reason)}</td><td>${pos}</td></tr>`;
     }).join('');
     box.innerHTML = `<div class="muted" style="font-size:11px;margin-bottom:6px">${escHtml(d.decision_rule||'')} ${toggle}</div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>variant</th><th>v</th><th>session</th><th>decision ts</th><th>status</th><th>first failed gate</th><th>reason</th><th>shadow position</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>variant</th><th>v</th><th>session</th><th>decision ts</th><th title="the value the iv_premium gate decided on (vol points): ATM IV − RV forecast for v1–v3; mean short-strike IV − RV forecast for v4 (K), with the ATM premium beside it for information">IV premium</th><th>status</th><th>first failed gate</th><th>reason</th><th>shadow position</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }catch(e){ box.innerHTML = `<div class="alert warn">Could not load /api/paper/latest: ${escHtml(e.message)}</div>`; }
 }
 
@@ -2907,7 +2909,7 @@ function trRenderConfig(){
     || '<tr><td colspan="4" class="empty">No assumptions listed</td></tr>';
   el('tr-a-approvals-note').textContent = r.approvals_note || '';
   if(c){
-    el('tr-a-tmpl-id').textContent = `v${c.version} · ${c.template_id||'—'} · decision ${String(c.decision_time||'—').slice(0,8)} · template ${c.template_identical ? 'identical' : 'DIFFERS'} · ${String(c.template_hash||'').slice(0,12)}…`;
+    el('tr-a-tmpl-id').textContent = `v${c.version} · ${c.template_id||'—'} · decision ${String(c.decision_time||'—').slice(0,8)}${c.iv_premium_measure ? ' · IV premium measured '+(c.iv_premium_measure==='short_strikes_mean' ? 'at the short strikes' : 'at the money') : ''} · template ${c.template_identical ? 'identical' : 'DIFFERS'} · ${String(c.template_hash||'').slice(0,12)}…`;
     const diff = (c.template_diff_vs_previous||[]).map(x=>`${x.field}: ${JSON.stringify(x.previous)} → ${JSON.stringify(x.this)}`).join('; ');
     el('tr-a-note').textContent = (c.note || '') + (diff ? ` Version ${c.version} vs version ${c.previous_version}: ${diff}.` : '');
     const ids = trSortVariants(c.rule_ids||[], x=>x);
@@ -3040,6 +3042,13 @@ function trSignal(s){
   const tip = [s.gate+': '+s.state, s.metric ? `${s.metric} ${s.comparator||''} ${JSON.stringify(s.threshold)}` : '', s.reason||''].filter(Boolean).join('\n');
   return `<span title="${escHtml(tip)}">${escHtml(val || s.state)}</span> <span class="tr-gp ${escHtml(s.state)}"></span>`;
 }
+// version 4 (A16): the iv_premium gate measures the SHORT-STRIKE IV; the ATM premium is informational
+function trIvNote(s){
+  const m = s && s.iv_premium_measure, a = s && s.iv_premium_atm_volpts;
+  if(!m || m.value==null) return '';
+  const atm = a && a.value!=null ? `ATM ${fmt(a.value, 2)}` : 'ATM n/a';
+  return ` <span class="tr-hash" title="iv_premium measured at the short strikes (${escHtml(String(m.value))}, A16); ATM premium shown for information only (not gating)">K · ${escHtml(atm)}</span>`;
+}
 function trGatePills(gates, order){
   return (order||Object.keys(gates||{})).map((g,i)=>`<span class="tr-gp ${escHtml(gates[g])}" title="${i+1} ${escHtml(g)}: ${escHtml(gates[g])}"></span>`).join('');
 }
@@ -3059,7 +3068,7 @@ async function trEntryLog(page){
     body.innerHTML = (d.evaluations||[]).map(e=>{
       const s = e.signals || {}, ev = e.event_status || {};
       return `<tr><td>${trDash(e.session_date)}</td><td>${trDash(fmtTs(e.decision_ts_ist))}</td><td>${trDash(e.selected_dte)}</td>
-        <td>${trSignal(s.iv_premium_volpts)}</td><td>${trSignal(s.adx15)}</td><td>${trSignal(s.stress_prob)}</td><td>${trSignal(s.touch_prob)}</td>
+        <td>${trSignal(s.iv_premium_volpts)}${trIvNote(s)}</td><td>${trSignal(s.adx15)}</td><td>${trSignal(s.stress_prob)}</td><td>${trSignal(s.touch_prob)}</td>
         <td title="${escHtml(ev.reason||'')}">${trDash(ev.state)}</td>
         <td style="white-space:nowrap">${trGatePills(e.gates, d.gate_order)}</td>
         <td>${trStatusPill(e.status)}</td><td class="tr-reason">${trDash(e.reason)}</td></tr>`;

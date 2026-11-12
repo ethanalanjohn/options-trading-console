@@ -321,6 +321,17 @@ class DataQualityRule:
         _frac(self.max_spread_frac_of_mid, "max_spread_frac_of_mid")
 
 
+IV_MEASURE_ATM = "atm"
+IV_MEASURE_SHORT_STRIKES_MEAN = "short_strikes_mean"
+IV_PREMIUM_MEASURES: tuple[str, ...] = (IV_MEASURE_ATM, IV_MEASURE_SHORT_STRIKES_MEAN)
+
+# Field metadata for a field ADDED after versions were registered: the
+# canonical JSON (and so every hash) omits the field while it holds this
+# legacy default, so the versions defined before it existed keep their
+# byte-identical canonical JSON and pinned hashes.  Any other value is hashed.
+OMIT_IF_LEGACY_DEFAULT = "omit_from_canonical_json_if_legacy_default"
+
+
 @dataclass(frozen=True)
 class ForecastQualityRule:
     require_calibrated: bool
@@ -329,6 +340,19 @@ class ForecastQualityRule:
     range_check: bool
     unavailable_status: str               # "REJECTED_FORECAST_UNAVAILABLE"
     feature_unavailable_status: str       # "REJECTED_FEATURE_UNAVAILABLE"
+    # Which implied vol the iv_premium gate compares with the RV forecast
+    # (version 4, A16, 2026-11-12):
+    #   "atm"                 ATM IV of the selected expiry (versions 1-3; the
+    #                         legacy default, omitted from their canonical JSON)
+    #   "short_strikes_mean"  mean IV of the two SELECTED short strikes (the
+    #                         ~16-delta wings the condor sells), from the same
+    #                         decision snapshot / session the legs came from;
+    #                         needs the strikes gate to have passed
+    iv_premium_measure: str = field(default=IV_MEASURE_ATM, metadata={OMIT_IF_LEGACY_DEFAULT: True})
+
+    def __post_init__(self):
+        _need(self.iv_premium_measure in IV_PREMIUM_MEASURES,
+              f"iv_premium_measure must be one of {IV_PREMIUM_MEASURES}, got {self.iv_premium_measure!r}")
 
 
 @dataclass(frozen=True)
@@ -519,13 +543,24 @@ class DailyResearchRegime:
 
 # ── canonical JSON / hashing ───────────────────────────────────────────────────
 
-def to_plain(obj: Any) -> Any:
+def _omitted(f: dataclasses.Field, value: Any) -> bool:
+    """A field added after registration, still at its legacy default (see
+    OMIT_IF_LEGACY_DEFAULT): left out of the canonical JSON."""
+    return bool(f.metadata.get(OMIT_IF_LEGACY_DEFAULT)) and value == f.default
+
+
+def to_plain(obj: Any, *, include_defaults: bool = False) -> Any:
+    """Plain dicts / lists of a definition — what is hashed.  Fields marked
+    OMIT_IF_LEGACY_DEFAULT are left out while at their legacy default, unless
+    `include_defaults` (display / diff only; never for hashing)."""
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
-        return {f.name: to_plain(getattr(obj, f.name)) for f in dataclasses.fields(obj)}
+        return {f.name: to_plain(getattr(obj, f.name), include_defaults=include_defaults)
+                for f in dataclasses.fields(obj)
+                if include_defaults or not _omitted(f, getattr(obj, f.name))}
     if isinstance(obj, (list, tuple)):
-        return [to_plain(x) for x in obj]
+        return [to_plain(x, include_defaults=include_defaults) for x in obj]
     if isinstance(obj, dict):
-        return {str(k): to_plain(v) for k, v in obj.items()}
+        return {str(k): to_plain(v, include_defaults=include_defaults) for k, v in obj.items()}
     if isinstance(obj, float):
         if not math.isfinite(obj):
             raise RuleDefinitionError("non-finite float in a rule definition")

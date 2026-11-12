@@ -345,10 +345,16 @@ class _GateInputsMixin:
         return out
 
     def _iv_premium(self, d: dt.date, dts: dt.datetime, expiry: Optional[dt.date], iv_obs, sessions):
+        ivf, _rvf, info = self._iv_inputs(d, dts, expiry, iv_obs, sessions)
+        return ivf, info
+
+    def _iv_inputs(self, d: dt.date, dts: dt.datetime, expiry: Optional[dt.date], iv_obs, sessions):
+        """(ATM premium input, RV-forecast-only input (version 4, A16), info):
+        ONE forecast / authorisation feeds both measures."""
         from . import gate_inputs as GI
         from .evaluate import ForecastInput
         if expiry is None or iv_obs is None:
-            return None, {}
+            return None, None, {}
         h, hdesc = GI.holding_horizon_sessions(d, expiry, sessions)
         auth = self.FR.authorise_point_forecast(self.auth_row, d, self.min_oos)
         fc = self.prim.forecast(self.bars, d, h) if h else None
@@ -358,9 +364,18 @@ class _GateInputsMixin:
             ivf = ForecastInput(None, False, dts, model_id=self.prim.model_id,
                                 source=f"iv_premium[{iv_obs.source}]",
                                 unavailable_reason=f"holding horizon unavailable: {hdesc}")
+            rvf = ForecastInput(None, False, dts, model_id=self.prim.model_id, source="rv",
+                                unavailable_reason=f"holding horizon unavailable: {hdesc}")
         else:
             ivf = GI.iv_premium_input(dts, iv_obs, fc, auth, horizon_desc=hdesc)
-        return ivf, info
+            rvf = GI.rv_forecast_input(dts, fc, auth, horizon_desc=hdesc)
+        return ivf, rvf, info
+
+    def _short_strike_measure(self) -> bool:
+        """Version 4 (A16): does this run's template gate on the short-strike IV?"""
+        from .schema import IV_MEASURE_SHORT_STRIKES_MEAN
+        fq = getattr(getattr(self, "T", None), "forecast_quality", None)
+        return getattr(fq, "iv_premium_measure", None) == IV_MEASURE_SHORT_STRIKES_MEAN
 
     def _common_inputs(self, dts: dt.datetime, sessions, max_n: int) -> dict:
         from . import gate_inputs as GI
@@ -446,7 +461,14 @@ class DailyProvider(_GateInputsMixin):
         chain = self.bh.load(d, dts, template=self.T)
         ch = select_expiry(d, chain.listed_expiries, self.T.dte)
         iv_obs = GI.daily_atm_iv(self.bh, d, ch.expiry, self.all_sessions) if ch.expiry else None
-        ivf, ivinfo = self._iv_premium(d, dts, ch.expiry, iv_obs, self.all_sessions)
+        ivf, rvf, ivinfo = self._iv_inputs(d, dts, ch.expiry, iv_obs, self.all_sessions)
+        # version 4 (A16): the IVs of the PREVIOUS session's own target-|delta|
+        # wings, from the SAME closes the daily ATM IV uses (no look-ahead into
+        # d's closes; not d's strikes looked up on d-1's chain)
+        strike_iv = (GI.daily_strike_ivs(self.bh, d, ch.expiry, self.all_sessions, rvf,
+                                         target_abs_delta=self.T.strikes.short_abs_delta_target,
+                                         max_abs_delta_deviation=self.T.strikes.short_abs_delta_max_deviation)
+                     if self._short_strike_measure() and ch.expiry else None)
         spec = spec_for(self.symbol, d)
         sel = select_condor(chain, dts, None, self.T, spec)
         est, est_why = (None, "no selected structure")
@@ -461,7 +483,7 @@ class DailyProvider(_GateInputsMixin):
             contract_strike_step=spec.strike_step, lot_size=lot,
             multiplier=float(getattr(spec, "multiplier", None) or 1.0),
             spot_at_decision=chain.spot, iv_minus_forecast_rv_volpts=ivf, adx15=adx, chain=chain,
-            est_round_trip_costs_inr_per_lot=est,
+            est_round_trip_costs_inr_per_lot=est, iv_premium_short_strikes=strike_iv,
             **self._common_inputs(dts, self.all_sessions, self.max_n))
         return Prepared(d, dts, base, candidate=sel, chain=chain,
                         notes={"selector": sel.outcome, "cost_estimate": est_why, **ivinfo})
@@ -661,7 +683,11 @@ class LiveProvider(_GateInputsMixin):
         ec = chain.chains.get(ch.expiry) if ch.expiry else None
         sessions = self._session_list(d + dt.timedelta(days=60))
         iv_obs = GI.live_atm_iv(chain, ch.expiry) if ch.expiry else None
-        ivf, ivinfo = self._iv_premium(d, dts, ch.expiry, iv_obs, sessions)
+        ivf, rvf, ivinfo = self._iv_inputs(d, dts, ch.expiry, iv_obs, sessions)
+        # version 4 (A16): the short strikes' IVs from the SAME decision snapshot
+        # of the selected expiry that the evaluator selects the legs from
+        strike_iv = (GI.live_strike_ivs(chain, ch.expiry, dts, rvf, max_quote_age_s=self.T.data_quality.max_quote_age_s)
+                     if self._short_strike_measure() and ch.expiry else None)
         adx = GI.adx15_input(BARS.adx_at_decision(self.samples, self.live_sessions, dts, self.adx_cfg))
         spec = spec_for(self.symbol, d)
         sel = select_condor(chain, dts, None, self.T, spec)
@@ -676,7 +702,8 @@ class LiveProvider(_GateInputsMixin):
             contract_strike_step=spec.strike_step, lot_size=lot,
             multiplier=float(getattr(spec, "multiplier", None) or 1.0),
             spot_at_decision=chain.spot, iv_minus_forecast_rv_volpts=ivf, adx15=adx, chain=chain,
-            est_round_trip_costs_inr_per_lot=est, **self._common_inputs(dts, sessions, self.max_n))
+            est_round_trip_costs_inr_per_lot=est, iv_premium_short_strikes=strike_iv,
+            **self._common_inputs(dts, sessions, self.max_n))
         return Prepared(d, dts, base, candidate=sel, chain=chain,
                         notes={"selector": sel.outcome, "cost_estimate": est_why, **ivinfo})
 

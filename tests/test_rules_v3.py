@@ -13,8 +13,9 @@ Pins:
   2. template IC_V1_T3 differs from IC_V1_T2 ONLY in template_id and the two
      sizing fractions (deep compare); profiles identical; assumptions =
      version 2's base + A14 (restated for v3) + A15; A15 only on version 3;
-  3. paper: paper_rule_version() == 3, paper_equity() == ₹2,00,000 from the
-     rules toml (named as its source);
+  3. paper: with the toml at paper_rule_version = 3 (the shipped value until
+     version 4, 2026-11-12) the job runs version 3; paper_equity() == ₹2,00,000
+     from the rules toml (named as its source);
   4. sizing on ₹2,00,000 through the evaluator's sizing function and through
      evaluate_session: ₹15,691/lot → 3 lots; ₹4,400 → 11; ₹60,000 → rejected;
      ₹40,000 already open leaves ₹10,000 → a ₹15,691 lot is refused
@@ -22,8 +23,8 @@ Pins:
   5. registration of version 3 into a DB holding versions 1 + 2 is additive
      (INSERT only; superseded_by links v2 → v3), for the primaries and for the
      DAILY_RESEARCH_V1_1500 research family (register_research default);
-  6. API: /api/rules/compare defaults to v3 with a diff of exactly the two
-     sizing fields + template_id; /api/rules top-level assumptions carry A14 + A15;
+  6. API: /api/rules/compare?version=3 has a diff of exactly the two sizing
+     fields + template_id; /api/rules top-level assumptions carry A14 + A15;
   7. paper end to end on the shipped config: ledgers record ₹2,00,000 from the
      rules toml and a forced approval opens a multi-lot position within 25 %.
 """
@@ -116,8 +117,8 @@ class TestOnlyTheSizingChanges:
     def test_a14_a15_on_the_right_versions_only(self):
         for r in registry.RULE_VERSIONS + registry.RESEARCH_VERSIONS:
             ids = {x.id for x in r.assumptions}
-            assert ("A14" in ids) == (r.version in (2, 3)), (r.rule_id, r.version)
-            assert ("A15" in ids) == (r.version == 3), (r.rule_id, r.version)
+            assert ("A14" in ids) == (r.version >= 2), (r.rule_id, r.version)    # v4 restates it (A16 test_rules_v4)
+            assert ("A15" in ids) == (r.version >= 3), (r.rule_id, r.version)
         a15 = next(x for x in registry.get_rule("IRON_CONDOR_V1_STRICT", 3).assumptions if x.id == "A15")
         assert "25 %" in a15.decision and "2026-11-12" in a15.decision
         assert "not performance-driven" in a15.decision and "Margin is NOT modelled" in a15.decision
@@ -135,9 +136,14 @@ class TestOnlyTheSizingChanges:
 # ── 3. paper ──────────────────────────────────────────────────────────────────
 
 class TestPaperOnVersion3:
+    """Version 3 was the paper version until 2026-11-12, when the user moved
+    paper to version 4 (A16; pinned in tests/test_rules_v4.py).  With the toml
+    pointed at 3 the job still runs exactly version 3."""
 
-    def test_paper_version_and_equity(self):
+    def test_paper_version_and_equity(self, monkeypatch):
         from backend.rules import paper as P
+        from tests.test_s5_experiment import set_experiment_cfg
+        set_experiment_cfg(monkeypatch, paper_rule_version=3)
         assert P.paper_rule_version() == 3
         assert {r.version for r in P.paper_rules()} == {3} and len(P.paper_rules()) == 12
         assert P.decision_hm() == (15, 0)
@@ -257,7 +263,8 @@ class TestRegistration:
                       for r in s.query(RuleVersionRow) if r.rule_id in v3_research}
             assert len(before) == 6
         with S() as s:
-            res = register_research(s)                                # the default: all RESEARCH_VERSIONS
+            # the registry as of version 3 (v4's research rows: tests/test_rules_v4.py)
+            res = register_research(s, [r for r in registry.RESEARCH_VERSIONS if r.version <= 3])
             s.commit()
             assert res["inserted"] == 3 and res["superseded_linked"] == 3
             rows = {(r.rule_id, r.version): r for r in s.query(RuleVersionRow) if r.rule_id in v3_research}
@@ -272,7 +279,7 @@ class TestRegistration:
                 assert cj["research"]["regime_id"] == "DAILY_RESEARCH_V1_1500"
                 assert cj["template"]["template_id"] == "IC_V1_T3"
         with S() as s:
-            again = register_research(s)
+            again = register_research(s, [r for r in registry.RESEARCH_VERSIONS if r.version <= 3])
             assert again["inserted"] == 0 and again["superseded_linked"] == 0
 
 
@@ -292,8 +299,9 @@ class TestAPIVersion3:
         app.dependency_overrides[get_db] = lambda: iter([sessionmaker(bind=eng)()])
         return TestClient(app)          # no lifespan: no scheduler / background jobs
 
-    def test_compare_default_is_v3_with_only_the_sizing_diff(self, c):
-        body = c.get("/api/rules/compare").json()
+    def test_compare_v3_has_only_the_sizing_diff(self, c):
+        # the default is the latest version (4 since 2026-11-12: tests/test_rules_v4.py)
+        body = c.get("/api/rules/compare", params={"version": 3}).json()
         assert body["version"] == 3 and body["previous_version"] == 2
         assert body["template_id"] == "IC_V1_T3" and body["template_hash"] == PINNED_V3_TEMPLATE_HASH
         assert {d["field"] for d in body["template_diff_vs_previous"]} == set(SIZING_FIELDS) | {"template_id"}
@@ -301,7 +309,7 @@ class TestAPIVersion3:
 
     def test_rules_list_latest_assumptions_include_a14_a15(self, c):
         lst = c.get("/api/rules").json()
-        assert lst["paper_rule_version"] == 3
+        assert lst["paper_rule_version"] == 4                     # moved to v4 on 2026-11-12
         top = {a["id"] for a in lst["assumptions"]}
         assert {"A14", "A15"} <= top
         assert {a["id"] for a in lst["assumptions_by_version"]["3"]} >= {"A14", "A15"}
@@ -322,8 +330,11 @@ class TestPaperJobShippedConfig:
         eng = _engine(tmp_path, "paper_v3.db")
         day = dt.date(2026, 11, 11)
         TestPaperJob()._live_day(eng, day, at=dt.time(15, 0))
+        # version 3 named explicitly (the shipped paper version is 4 since 2026-11-12; the
+        # equity still comes from the shipped toml — no monkeypatch)
+        v3 = [r for r in registry.RULE_VERSIONS if r.version == 3]
         out = run_paper_evaluation(eng, now=IST.localize(dt.datetime(2026, 11, 11, 15, 2)), wait_s=0,
-                                   evaluator=ForceApprove({"IRON_CONDOR_V1_BALANCED"}))
+                                   rules=v3, evaluator=ForceApprove({"IRON_CONDOR_V1_BALANCED"}))
         assert out["rule_version"] == 3 and len(out["variants"]) == 12
         assert "SHADOW position" in out["variants"]["IRON_CONDOR_V1_BALANCED"], out
         led = _q(eng, "SELECT DISTINCT version, initial_equity_inr, equity_source FROM shadow_ledger "

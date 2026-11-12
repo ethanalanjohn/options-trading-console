@@ -283,6 +283,19 @@ template_id = "IC_V1_T3"
 max_loss_per_trade_frac_equity      = 0.25
 max_aggregate_open_risk_frac_equity = 0.25
 
+# Version 4 (2026-11-12): IC_V1_T3 with the iv_premium gate measured at the
+# SHORT STRIKES — mean IV of the selected short put and short call, minus the
+# same RV forecast — instead of at the money.  See A16.  The field is new in
+# the schema: versions 1-3 carry its legacy default "atm", which their
+# canonical JSON omits (schema.OMIT_IF_LEGACY_DEFAULT), so their hashes are
+# unchanged; here it is set, so it is hashed.
+[templates.IC_V1_T4]
+extends     = "IC_V1_T3"
+template_id = "IC_V1_T4"
+
+[templates.IC_V1_T4.forecast_quality]
+iv_premium_measure = "short_strikes_mean"
+
 # ── entry profiles ──────────────────────────────────────────────────────────
 # Primary profiles enable every entry gate.  Ablation profiles copy a primary's
 # thresholds exactly and only switch gates off.
@@ -424,6 +437,53 @@ title    = "Risk sizing: 25 % of equity per trade and 25 % aggregate (version 3)
 decision = "Version 3 sizes each condor to at most 25 % of equity at entry in contractual max loss (₹50,000 on the user's ₹2,00,000 paper equity), whole lots floored, min 1 lot, and caps the variant ledger's total open contractual risk at the same 25 % (I2 per-variant-ledger scope unchanged). Replaces the spec defaults of 0.5 % per trade / 2 % aggregate, which could not size a single NIFTY lot (₹4.4k–19.8k max loss per lot) on any realistic equity. Source: the user's instruction of 2026-11-12 (experienced trader; the capital is surplus they accept losing; choice made from the offered options, 25 % per trade and aggregate = per trade). Risk preference, not performance-driven: no backtest or paper result was consulted. Margin is NOT modelled: on ₹2,00,000 about 3 lots of a hedged condor fit typical NSE SPAN+exposure margin, which this rule does not check."
 status   = "ACCEPTED_DEFAULT"
 
+# ── version 4 (2026-11-12): same rule_ids and profiles, template IC_V1_T4 ──
+# Versions 1-3 are untouched.
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_RELAXED"
+version     = 4
+template    = "IC_V1_T4"
+profile     = "RELAXED_P1"
+description = "IRON_CONDOR_V1, RELAXED entry profile, decision at 15:00:00 IST, 25 % of equity max loss per trade, IV premium measured at the short strikes"
+created_at  = "2026-11-12"
+
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_BALANCED"
+version     = 4
+template    = "IC_V1_T4"
+profile     = "BALANCED_P1"
+description = "IRON_CONDOR_V1, BALANCED entry profile, decision at 15:00:00 IST, 25 % of equity max loss per trade, IV premium measured at the short strikes"
+created_at  = "2026-11-12"
+
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_STRICT"
+version     = 4
+template    = "IC_V1_T4"
+profile     = "STRICT_P1"
+description = "IRON_CONDOR_V1, STRICT entry profile, decision at 15:00:00 IST, 25 % of equity max loss per trade, IV premium measured at the short strikes"
+created_at  = "2026-11-12"
+
+[[version_assumptions]]
+version  = 4
+id       = "A14"
+title    = "Decision time 15:00:00 IST (versions 2, 3 and 4)"
+decision = "Version 4 keeps version 2's decision time: 15:00:00 IST (template IC_V1_T4 extends IC_V1_T3, which extends IC_V1_T2). Source: the user's instruction of 2026-11-12 ('move it from 10 to 3pm'), operational (the laptop is usually not open at 10:00 IST), not performance-driven. For version 4 this supersedes every '10:00' / '10:00:00' in the shared assumption texts (I6 reads: quotes stamped at or after the 15:00:00 IST decision instant, within 60 s)."
+status   = "ACCEPTED_DEFAULT"
+
+[[version_assumptions]]
+version  = 4
+id       = "A15"
+title    = "Risk sizing: 25 % of equity per trade and 25 % aggregate (versions 3 and 4)"
+decision = "Version 4 keeps version 3's sizing: each condor at most 25 % of equity at entry in contractual max loss (₹50,000 on the user's ₹2,00,000 paper equity), whole lots floored, min 1 lot, and the variant ledger's total open contractual risk capped at the same 25 % (I2 per-variant-ledger scope unchanged). Source: the user's instruction of 2026-11-12. Risk preference, not performance-driven: no backtest or paper result was consulted. Margin is NOT modelled."
+status   = "ACCEPTED_DEFAULT"
+
+[[version_assumptions]]
+version  = 4
+id       = "A16"
+title    = "IV premium measured at the short strikes (version 4)"
+decision = "Version 4 measures the iv_premium gate as mean(IV(short put), IV(short call)) - forecast RV, in vol points, instead of ATM IV - forecast RV (template IC_V1_T4: forecast_quality.iv_premium_measure = short_strikes_mean). The short strikes are the ones the strikes gate selected and validated (nearest OTM to |delta| 0.16); their IVs come from the same decision snapshot / session the legs were selected from, under the tier's existing point-in-time convention: live (TIER_B_SNAPSHOT) the selected expiry's decision snapshot (chain_row.iv_own, Black-76; stamped at/after 15:00:00 and within 60 s, I6); daily (TIER_B_DAILY, DERIVED-EOD) pricing.implied_vol on the PREVIOUS session's traded closes (the decision day's closes would be look-ahead), exactly as the daily ATM IV, measured at THAT session's own short wings: the template's short rule (traded OTM, |delta| nearest 0.16, within 0.03) applied to the previous session's chain of the selected expiry, just as the daily ATM IV is taken at the previous session's own forward; the strikes selected on the decision day's closes are not looked up there, because after a large overnight move their delta on the previous session can be far from 0.16; no such wing on the previous session makes the gate unavailable. The RV forecast is unchanged: the same forecaster (RV_HAR_V1), the same holding horizon (decision session to the time-exit session) and the same authorisation. Thresholds are unchanged (RELAXED >= 0, BALANCED >= 0.5, STRICT >= 1 vol point). The gate now needs the strikes gate to have passed: if strikes failed it is not_evaluated. If either short leg's IV is missing or invalid the gate is unavailable (REJECTED_FORECAST_UNAVAILABLE); it never falls back to ATM IV. The ATM premium is still computed and recorded on the gate as an informational metric (atm_iv_minus_forecast_rv), not gating. Everything else is version 3 unchanged. Source: the user's instruction of 2026-11-12 ('go with option 1': measure at the short strikes, because a condor sells the ~16-delta wings, which carry put skew). Reason: measurement correctness for the structure traded (the premium the condor actually sells is at its short strikes, not at the money). It is NOT tuned on any backtest: no backtest or paper result was used to choose the measure, and the thresholds are not changed."
+status   = "ACCEPTED_DEFAULT"
+
 [[ablations]]
 suffix         = "NOEV"
 disabled_gates = ["expected_value"]
@@ -516,18 +576,19 @@ result_note = "DERIVED-EOD research family: not execution-grade (EOD traded clos
 [[research_families]]
 suffix      = "DAILYRESEARCH"
 regime      = "DAILY_RESEARCH_V1_1500"
-versions    = [2, 3]
+versions    = [2, 3, 4]   # not hashed; 4 added 2026-11-12 (same regime, template IC_V1_T4)
 created_at  = "2026-11-12"
 description = "DAILYRESEARCH research family (daily tier only, DERIVED-EOD, not execution-grade): R1 traded-leg data quality with traded closes and a per-leg spread haircut against us, R2 adx15/stress/touch/EV gates off, R3 year-complete event coverage for UNION_BUDGET and IN_ELECTION_RESULT; thresholds and template as the primary"
 
 # ── paper / experiment settings (NOT part of any rule hash) ──────────────────
 # paper_rule_version: the ONE rule version the daily paper job evaluates (its
-# template's decision_time is when the job is scheduled).  2026-11-12: version 3
-# (15:00:00 decision, 25 % sizing), the user's instructions.  Earlier versions'
+# template's decision_time is when the job is scheduled).  2026-11-12: version 4
+# (15:00:00 decision, 25 % sizing, IV premium at the short strikes — A16), the
+# user's instructions; version 3 ran on paper before it.  Earlier versions'
 # paper ledgers and evaluations stay in the database untouched; open paper
 # positions of any version keep being marked with their own version's exits.
 [experiment]
-paper_rule_version = 3
+paper_rule_version = 4
 # The user's paper equity (2026-11-12): ₹2,00,000 surplus capital.  Used for a
 # NEW paper ledger and as the experiment default (--equity overrides).
 starting_equity_inr = 200000

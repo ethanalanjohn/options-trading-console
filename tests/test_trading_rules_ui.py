@@ -314,7 +314,7 @@ class TestPaperLatest:
         job = TestPaperJob()
         # the configured paper rule version (15:00 decision since version 2, 2026-11-12)
         pv = paper_rule_version()
-        assert pv == 3                       # the shipped value; pinned with its equity in test_rules_v3
+        assert pv == 4                       # the shipped value (2026-11-12); pinned in test_rules_v4
         hh, mm, _ = (int(x) for x in paper_rules()[0].template.entry.decision_time.split(":"))
         at = dt.time(hh, mm)
         assert at == dt.time(15, 0)

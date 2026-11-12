@@ -125,7 +125,7 @@ class TestHashes:
         # the shipped paper version is a registered version (3 since 2026-11-12, pinned in test_rules_v3)
         assert raw["experiment"]["paper_rule_version"] in {r.version for r in registry.RULE_VERSIONS}
         from backend.rules.paper import paper_rule_version
-        assert raw["experiment"]["paper_rule_version"] == paper_rule_version()   # == 3: test_rules_v3
+        assert raw["experiment"]["paper_rule_version"] == paper_rule_version()   # == 4: test_rules_v4
         alt = copy.deepcopy(raw)
         alt["experiment"]["paper_rule_version"] = 1
         alt["experiment"]["starting_equity_inr"] = 123.0

@@ -4,7 +4,8 @@ rules/paper.py — the daily IRON_CONDOR_V1 PAPER job and its 15-min mark job (s
     run_paper_evaluation(engine)   at the PAPER rule version's template decision
                                    time (rules toml [experiment].paper_rule_version;
                                    version 2 = 15:00:00 IST since 2026-11-12,
-                                   version 1 was 10:00:00), trading days only:
+                                   version 1 was 10:00:00; version 4 since
+                                   2026-11-12, 15:00:00), trading days only:
                                    evaluates that version's primaries + ablations
                                    on today's decision-time live snapshot
                                    (rules.experiment.LiveProvider, the same

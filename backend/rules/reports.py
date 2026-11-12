@@ -631,7 +631,11 @@ def evaluations(bind, eid: str, *, page: int = 1, page_size: int = 100, rule_id:
 
 # signal → (gate, metric name stored by evaluate.py on that gate)
 SIGNAL_METRICS = {
-    "iv_premium_volpts": ("iv_premium", "iv_minus_forecast_rv"),
+    "iv_premium_volpts": ("iv_premium", "iv_minus_forecast_rv"),      # the GATING value (ATM v1-v3, short strikes v4)
+    # version 4 (A16) only: which IV the gate measured, and the ATM premium it
+    # records as an informational (non-gating) metric; None on v1-v3 rows
+    "iv_premium_measure": ("iv_premium", "iv_premium_measure"),
+    "iv_premium_atm_volpts": ("iv_premium", "atm_iv_minus_forecast_rv"),
     "adx15": ("adx15", "adx14_15min"),
     "stress_prob": ("stress_probability", "stress_transition_prob_*"),   # suffix = template horizon
     "touch_prob": ("touch_probability", "short_strike_touch_prob"),
@@ -642,7 +646,10 @@ SIGNAL_DEFINITIONS = {
     "gates": "state of every gate in evaluator order (passed / failed / unavailable / disabled / not_evaluated), "
              "read from rule_evaluation.metrics_json",
     "signals": "the stored value, threshold and comparator of the signal gate's metric (None when the gate "
-               "recorded no value); the gate state says whether it was available",
+               "recorded no value); the gate state says whether it was available. iv_premium_volpts is the value "
+               "the iv_premium gate decided on: ATM IV - RV forecast for versions 1-3, mean short-strike IV - RV "
+               "forecast for version 4 (A16; iv_premium_measure = short_strikes_mean, with the ATM premium as the "
+               "informational iv_premium_atm_volpts)",
     "event_status": "the event_risk gate state and its first stored reason",
     "reason": "'<gate>: <first reason>' of first_failed_gate, read from rule_evaluation.reasons_json",
 }

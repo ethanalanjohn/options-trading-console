@@ -149,7 +149,8 @@ class TestReasonNamesTheEvaluatedVersion:
     def test_default_names_the_version_checked(self):
         from backend.forecast import registry as FR
         why = FR.StressTransitionModel().why
-        assert "APPROVED" in why and " v3" in why
+        latest = max(r.version for r in registry.ALL_RULE_VERSIONS)            # 4 since 2026-11-12
+        assert "APPROVED" in why and f" v{latest}" in why
 
     def test_template_scope_names_every_variant_on_the_template(self):
         from backend.forecast import registry as FR
@@ -162,19 +163,21 @@ class TestReasonNamesTheEvaluatedVersion:
         assert "APPROVED" in FR.StressTransitionModel(template=rv.template).why
 
     def test_a_later_version_with_edited_a6_does_not_change_the_v3_reason(self, monkeypatch):
-        """A hypothetical v4 whose A6 text differs: v3 runs still read APPROVED, v4 reads STALE."""
+        """A hypothetical later version (latest + 1; v4 is real since 2026-11-12)
+        whose A6 text differs: v3 runs still read APPROVED, it reads STALE."""
         from backend.forecast import registry as FR
         rv3 = _v3()
         a6 = next(a for a in rv3.assumptions if a.id == "A6")
         edited = tuple(dataclasses.replace(a, decision=a.decision + " (edited)") if a.id == "A6" else a
                        for a in rv3.assumptions)
-        v4 = dataclasses.replace(rv3, version=4, assumptions=edited)
+        nxt = max(r.version for r in registry.ALL_RULE_VERSIONS) + 1
+        v4 = dataclasses.replace(rv3, version=nxt, assumptions=edited)
         monkeypatch.setattr(registry, "ALL_RULE_VERSIONS", tuple(registry.ALL_RULE_VERSIONS) + (v4,))
-        assert AP.current_status("A6") == "STALE"                               # highest version: v4
+        assert AP.current_status("A6") == "STALE"                               # highest version: the edited one
         assert AP.current_status("A6", rule_version=rv3) == "APPROVED"
         assert "APPROVED" in FR.StressTransitionModel(rule_version=rv3).why
         why4 = FR.StressTransitionModel(rule_version=v4).why
-        assert f"STALE for {rv3.rule_id} v4" in why4 and "assumption text changed" in why4
+        assert f"STALE for {rv3.rule_id} v{nxt}" in why4 and "assumption text changed" in why4
         assert not a6.decision.endswith("(edited)")                            # the registered v3 is untouched
 
     def test_parameter_only_change_is_reported_as_a_parameter_change(self):

@@ -940,8 +940,9 @@ class TestRulesAPI:
             # version N is superseded by version N+1 of the same rule_id; the latest is current
             nxt = registry.get_rule(v["rule_id"], v["version"] + 1)
             assert v["superseded_by"] == (nxt.content_hash if nxt else None)
-            assert ("A14" in v["assumption_ids"]) == (v["version"] in (2, 3))   # 15:00 decision
-            assert ("A15" in v["assumption_ids"]) == (v["version"] == 3)        # 25 % sizing
+            assert ("A14" in v["assumption_ids"]) == (v["version"] >= 2)        # 15:00 decision (v2+)
+            assert ("A15" in v["assumption_ids"]) == (v["version"] >= 3)        # 25 % sizing (v3+)
+            assert ("A16" in v["assumption_ids"]) == (v["version"] >= 4)        # short-strike IV (v4+)
         assert "REJECTED_FEATURE_UNAVAILABLE" in body["extension_statuses"]
         assert {a["id"] for a in body["assumptions"]} >= {"A1", "A13"}
 

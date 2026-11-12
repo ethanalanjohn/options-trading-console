@@ -24,7 +24,11 @@ Invariants checked at load (RuleDefinitionError otherwise):
 
 Versions (2026-11-12): version 1 decides at 10:00:00 (template IC_V1_T1);
 version 2 at 15:00:00 (IC_V1_T2 = IC_V1_T1 + that one override, assumption
-A14), on the user's operational instruction.  RULE_VERSIONS holds both; the
+A14), on the user's operational instruction; version 3 (IC_V1_T3) sizes at
+25 % of equity (A15); version 4 (IC_V1_T4) measures the iv_premium gate at the
+short strikes (forecast_quality.iv_premium_measure, A16 — a schema field
+omitted from the canonical JSON at its legacy default "atm", so versions 1-3
+hash as before).  RULE_VERSIONS holds every version; the
 paper job runs only rules toml [experiment].paper_rule_version (paper.py) and
 an experiment's default set is the latest version (experiment.default_rules).
 """

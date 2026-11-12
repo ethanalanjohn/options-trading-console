@@ -21,6 +21,18 @@ Every input says honestly whether it is available, and why not:
                  before the decision (forecast/registry.authorise_point_forecast).
                * model_id = <model_id>@v<version>#<config hash>, recorded on the
                  gate metric of every evaluation.
+  iv_premium, version 4 (A16, template iv_premium_measure "short_strikes_mean")
+               mean IV of the two SELECTED short strikes − the same RV
+               forecast (rv_forecast_input: same model, horizon, authorisation).
+               Per-strike IVs (live_strike_ivs / daily_strike_ivs) come from the
+               same source as the ATM IV above — live: the selected expiry's
+               decision snapshot (the one the legs are selected from), looked
+               up at the selected shorts after the strikes gate; daily: the
+               PREVIOUS session's traded closes at THAT session's own
+               target-|delta| wings (template short rule applied to the D−1
+               chain, as the daily ATM IV uses D−1's own forward), because
+               D-selected strikes can sit at a very different delta on D−1.  The ATM premium is
+               still built and recorded as an informational metric.
   adx15        forecast/bars.adx_at_decision on 15-min bars of live spot
                samples; otherwise REJECTED_FEATURE_UNAVAILABLE with the gap
                reason.  Bhavcopy era: always unavailable (no intraday bars;
@@ -153,6 +165,108 @@ def iv_premium_input(decision_ts: dt.datetime, iv: IVObservation, rv_fc, auth, *
     return ForecastInput(value, True, as_of, model_id=model_ref, source=src)
 
 
+def rv_forecast_input(decision_ts: dt.datetime, rv_fc, auth, *, horizon_desc: str) -> ForecastInput:
+    """Version 4 (A16): the RV forecast alone, in vol points (annualised × 100),
+    with exactly the availability / look-ahead / authorisation checks of
+    iv_premium_input (the ATM premium), so both measures use one forecast."""
+    model_ref = rv_fc.model_ref if rv_fc is not None else "none"
+    src = f"rv[{model_ref}; {horizon_desc}]"
+
+    def un(reason):
+        return ForecastInput(None, False, decision_ts, model_id=model_ref, source=src, unavailable_reason=reason)
+
+    if rv_fc is None or not rv_fc.available:
+        return un(f"RV forecast unavailable: {rv_fc.reason if rv_fc else 'no forecaster'}")
+    if rv_fc.trained_until is not None and rv_fc.trained_until >= decision_ts.astimezone(IST).date():
+        return un(f"RV forecast used data through {rv_fc.trained_until} (look-ahead)")
+    if not auth.authorised:
+        return un(auth.reason)
+    return ForecastInput(rv_fc.vol_ann * 100.0, True, decision_ts, model_id=model_ref, source=src)
+
+
+IV_SOURCE_LIVE_STRIKES = "snapshot iv_own of the selected expiry at the short strikes (TIER_B_SNAPSHOT)"
+IV_SOURCE_DAILY_STRIKES = ("pricing.implied_vol on the previous session's traded EOD closes at that session's "
+                           "target-|delta| short wings (TIER_B_DAILY, DERIVED-EOD; one overnight stale)")
+
+
+def _iv_tuple(rows) -> tuple:
+    return tuple((float(r.strike), r.opt_type, r.iv) for r in rows if r.iv is not None)
+
+
+def live_strike_ivs(chain, expiry: Optional[dt.date], decision_ts: dt.datetime, rv_forecast: ForecastInput, *,
+                    max_quote_age_s: int = 60):
+    """Version 4: per-strike IVs of the selected expiry's DECISION snapshot —
+    the same ExpiryChain the evaluator selects the legs from (and the same
+    snapshot live_atm_iv reads).  No look-ahead: a snapshot captured more than
+    max_quote_age_s after the decision is unavailable."""
+    from .evaluate import StrikeIVInput
+    ec = chain.chains.get(expiry) if (chain is not None and expiry is not None) else None
+    if ec is None:
+        return StrikeIVInput(rv_forecast, expiry, (), None, IV_SOURCE_LIVE_STRIKES,
+                             unavailable_reason=f"no stored snapshot for {expiry} in the decision window")
+    src = f"{IV_SOURCE_LIVE_STRIKES}, snapshot {ec.snapshot_id}"
+    why = None
+    if ec.captured_ts_ist is None:
+        why = f"snapshot {ec.snapshot_id} has no capture timestamp: look-ahead cannot be excluded"
+    elif (ec.captured_ts_ist - decision_ts).total_seconds() > max_quote_age_s:
+        why = (f"snapshot {ec.snapshot_id} captured {(ec.captured_ts_ist - decision_ts).total_seconds():.0f}s after "
+               f"the decision (> {max_quote_age_s}s): look-ahead")
+    return StrikeIVInput(rv_forecast, expiry, _iv_tuple(ec.rows), ec.captured_ts_ist, src,
+                         snapshot_id=ec.snapshot_id, unavailable_reason=why)
+
+
+def daily_strike_ivs(bhav_adapter, session_date: dt.date, expiry: Optional[dt.date], sessions: Sequence[dt.date],
+                     rv_forecast: ForecastInput, *, target_abs_delta: float, max_abs_delta_deviation: float):
+    """Version 4: the short-strike IVs from the PREVIOUS session's traded
+    closes for `expiry` (the daily tier's existing point-in-time convention
+    for IV, as daily_atm_iv: the decision day's own closes would be
+    look-ahead).
+
+    Measured at that session's OWN target-|delta| wings, exactly as the daily
+    ATM IV is measured at that session's own forward: the template's short
+    rule (select.nearest_otm_short — OTM, traded, |delta| nearest
+    `target_abs_delta`, within `max_abs_delta_deviation`) is applied to the
+    previous session's chain.  The strikes selected on D's closes are NOT
+    looked up there: after a large overnight move their moneyness on D−1 is
+    different (a D-16-delta put can be a 2-delta put on D−1), and the measure
+    would no longer be the IV of 16-delta wings.  No such wing on D−1 (or one
+    outside the tolerance) → unavailable, never ATM."""
+    from .evaluate import STRIKE_BASIS_IV_SESSION_WINGS, StrikeIVInput
+    from .select import nearest_otm_short
+
+    def un(exp, why, **kw):
+        return StrikeIVInput(rv_forecast, exp, (), None, IV_SOURCE_DAILY_STRIKES, unavailable_reason=why,
+                             strike_basis=STRIKE_BASIS_IV_SESSION_WINGS, **kw)
+
+    if expiry is None:
+        return un(None, "no selected expiry")
+    prior = [s for s in sessions if s < session_date]
+    if not prior:
+        return un(expiry, "no previous session in the bhavcopy")
+    prev = max(prior)
+    if expiry not in bhav_adapter.listed_expiries(prev):
+        return un(expiry, f"expiry {expiry} not listed on the previous session {prev}")
+    spot, _, _ = bhav_adapter._underlying(prev)
+    ec = bhav_adapter.expiry_chain(prev, expiry, spot)
+    measured, why = [], []
+    detail = [("iv_session", prev.isoformat()), ("forward", ec.forward)]
+    for role, ot in (("short_put", "PE"), ("short_call", "CE")):
+        row, dev, _ = nearest_otm_short(ec.rows, ot, spot, ec.forward, target_abs_delta, require_daily_price=True)
+        if row is None:
+            why.append(f"{role}: no traded OTM {ot} with a computable delta on the IV session {prev}")
+            continue
+        detail.append((f"{role}_iv_session_delta", row.delta))
+        if dev > max_abs_delta_deviation + 1e-9:
+            why.append(f"{role}: nearest OTM {ot} {row.strike:g} on the IV session {prev} has |delta| "
+                       f"{abs(row.delta):.4f}, {dev:.4f} from {target_abs_delta} (max {max_abs_delta_deviation})")
+            continue
+        measured.append((role, float(row.strike), ot))
+    return StrikeIVInput(rv_forecast, expiry, _iv_tuple(r for r in ec.rows if r.traded), ec.captured_ts_ist,
+                         f"{IV_SOURCE_DAILY_STRIKES}, session {prev}",
+                         unavailable_reason="; ".join(why) or None, detail=tuple(detail),
+                         strike_basis=STRIKE_BASIS_IV_SESSION_WINGS, measured_strikes=tuple(measured))
+
+
 def adx15_input(reading) -> FeatureInput:
     if reading.available:
         return FeatureInput(reading.value, reading.as_of, source=reading.source)
@@ -171,4 +285,4 @@ def unbuilt_forecast_input(model, decision_ts: dt.datetime) -> ForecastInput:
 
 
 __all__ = ["IVObservation", "atm_iv_from_rows", "live_atm_iv", "daily_atm_iv", "holding_horizon_sessions",
-           "iv_premium_input", "adx15_input", "unbuilt_forecast_input", "ADX_BHAVCOPY_REASON", "ATM_MAX_DIST_FRAC"]
+           "iv_premium_input", "rv_forecast_input", "live_strike_ivs", "daily_strike_ivs", "adx15_input", "unbuilt_forecast_input", "ADX_BHAVCOPY_REASON", "ATM_MAX_DIST_FRAC"]

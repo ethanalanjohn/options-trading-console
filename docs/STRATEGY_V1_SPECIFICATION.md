@@ -34,6 +34,26 @@
 
 **Paper.** `[experiment].paper_rule_version = 3` and `[experiment].starting_equity_inr = 200000` (both not hashed). New paper ledgers of version 3 start at ₹2,00,000 with `equity_source = "rules toml [experiment].starting_equity_inr"`; ledgers of versions 1 and 2 keep their own starting equity, and their open positions keep their own version's exits. Experiments without `--equity` now default to the same ₹2,00,000 (recorded with the same source); `config.toml [risk].capital` is still never used silently.
 
+## 0b. Version 4 — IV premium measured at the short strikes (2026-11-12)
+
+**What changed.** Version 4 of every IRON_CONDOR_V1 rule_id uses template `IC_V1_T4` = `extends = "IC_V1_T3"` (15:00:00 decision and 25 % sizing kept) with **one** override: `forecast_quality.iv_premium_measure = "short_strikes_mean"`. The iv_premium gate (gate 9) then compares **mean(IV(short put), IV(short call)) − forecast RV** (vol points) with the unchanged thresholds (RELAXED ≥ 0, BALANCED ≥ 0.5, STRICT ≥ 1), instead of ATM IV − forecast RV. `tests/test_rules_v4.py` deep-compares `IC_V1_T4` with `IC_V1_T3`: the only differing fields are `forecast_quality.iv_premium_measure` and `template_id`; profiles (thresholds) are identical. `IC_V1_T4` hashes to `b95eab68fa9227ee258d3019cf48478c69cb6b4214436012c1246184bee667c4`; primary hashes RELAXED `c052056a…`, BALANCED `4e570b76…`, STRICT `15dc6087…` (full values pinned in `tests/test_rules_v4.py`). Version 4 carries A14 and A15 (restated) and **A16** (this decision), via `[[version_assumptions]]` with `version = 4`. Its DAILYRESEARCH rules use regime `DAILY_RESEARCH_V1_1500` (`research_families.versions = [2, 3, 4]`, not hashed).
+
+**Why.** The user's instruction of 2026-11-12, *"go with option 1"*: measure the IV premium at the short strikes, because a condor sells the ~16-delta wings, which carry put skew and are usually richer than ATM. The reason is **measurement correctness for the structure traded** — the premium the condor sells is at its short strikes. It is **not tuned on any backtest**: no backtest or paper result was used to choose the measure, and no threshold moved. (The 2023–2026 pass-rate figures quoted in the chat that led to the decision describe the version-3 ATM gate; they were not used to set anything in version 4.)
+
+**How the measure is computed (A16).**
+- The short strikes are the ones gate 4 (strikes) selected and validated. Gate 9 therefore now **depends on gate 4** for version 4 (`evaluate.IV_PREMIUM_PREREQUISITES["short_strikes_mean"] = ("dte", "strikes")`): if the strikes gate did not pass, iv_premium is `not_evaluated` (as touch_probability). Versions 1–3 keep `("dte",)`.
+- **Live (TIER_B_SNAPSHOT):** `chain_row.iv_own` (Black-76, `pricing.py`) of the two short strikes in the selected expiry's **decision snapshot** — the same `ExpiryChain` the legs are selected from (the evaluator checks the snapshot id) and the one the ATM IV reads; a snapshot captured more than 60 s after 15:00:00 is look-ahead and unavailable (I6).
+- **Daily (TIER_B_DAILY, DERIVED-EOD):** `pricing.implied_vol` on the **previous session's** traded closes — the daily tier's existing convention for IV (the decision day's closes would be look-ahead) — measured at **that session's own short wings**: the template's short rule (traded OTM, |delta| nearest 0.16, within 0.03) applied to the previous session's chain of the selected expiry, just as the daily ATM IV is taken at the previous session's own forward. The strikes selected on D's closes are *not* looked up on D−1: after a large overnight move their D−1 delta can be far from 0.16 (2025-04-07: the D-selected 20650 PE was a ~2-delta put on 2025-04-04), so the measure would no longer be a 16-delta wing IV. No qualifying wing on D−1 → `unavailable`, never ATM. (2026-11-12 review correction, before version 4 was registered.)
+- **RV forecast:** unchanged — the same forecaster (`RV_HAR_V1`), the same holding horizon (D → time-exit session), the same authorisation; one forecast feeds both measures (`gate_inputs.rv_forecast_input`). `[forecasters.IV_PREMIUM]` (not hashed) is NOT changed: the measure is hashed rule content.
+- **Missing / invalid short-leg IV** (absent, ≤ 0, > 500 %, non-finite) → gate `unavailable` → `REJECTED_FORECAST_UNAVAILABLE`. **Never an ATM fallback.**
+- **Informational ATM premium:** the gate also records `atm_iv_minus_forecast_rv` (passed = null, not gating), plus `short_put_iv`, `short_call_iv`, `short_strikes_mean_iv`, `forecast_rv` and `iv_premium_measure`. The gating metric keeps its name `iv_minus_forecast_rv`, so the decision log's IV-premium column shows the value that decided; the UI marks version-4 rows "K" with the ATM value beside it.
+
+**Schema / hash mechanics.** `ForecastQualityRule.iv_premium_measure` is a NEW field with default `"atm"` and the `OMIT_IF_LEGACY_DEFAULT` marker: `schema.to_plain` leaves it out of the canonical JSON while it equals `"atm"`, so the 45 version-1–3 rule versions keep byte-identical canonical JSON and hashes (pinned in `tests/test_rules_v1/v2/v3.py`, re-checked in v4). Versions 1–3 also evaluate exactly as before: 540 evaluations made with the pre-version-4 code are stored in `tests/fixtures/rules_v1_v3_eval_golden.json` and re-checked.
+
+**2026-11-12 15:00 (verified on a copy of the live DB).** Selected 2026-11-23 expiry, shorts 24,550 PE / 26,000 CE (snapshot 15204). IV(short put) 15.309 %, IV(short call) 15.205 %, mean 15.257 %; forecast RV 16.223 vol pts; **short-strike premium −0.966 vol pts** (ATM premium −1.563, informational). All three version-4 profiles: `REJECTED_IV_PREMIUM`. On this day the wings were only ~0.6 vol pts richer than ATM, not enough to clear 0.
+
+**Paper.** `[experiment].paper_rule_version = 4` (not hashed). Version 4 gets fresh paper ledgers at ₹2,00,000; version-1–3 ledgers, evaluations and open positions stay as stored and keep their own version's exits.
+
 ## 1. Rule versions
 
 | rule_id (version 1) | kind | profile |
@@ -189,7 +209,7 @@ Defined in `backend/rules/status.py`. There is exactly one status per (rule vers
 | 6 | liquidity (spread, depth) | REJECTED_LIQUIDITY | 5 |
 | 7 | net_credit (I1) | REJECTED_NO_VALID_STRIKES | 5 |
 | 8 | risk_budget | REJECTED_RISK_BUDGET | 7 |
-| 9 | iv_premium | REJECTED_IV_PREMIUM / _FORECAST_UNAVAILABLE | 2 |
+| 9 | iv_premium (ATM v1–v3; short strikes v4, §0b) | REJECTED_IV_PREMIUM / _FORECAST_UNAVAILABLE | 2 (v1–v3); 2, 4 (v4) |
 | 10 | adx15 | REJECTED_ADX / _FEATURE_UNAVAILABLE | — |
 | 11 | stress_probability | REJECTED_STRESS_PROBABILITY / _FORECAST_UNAVAILABLE | — |
 | 12 | touch_probability | REJECTED_TOUCH_PROBABILITY / _FORECAST_UNAVAILABLE | 4 |
@@ -290,7 +310,7 @@ Gate inputs are built by `backend/rules/gate_inputs.py`. Each one is either a us
 
 ### 8.1 IV premium (gate 9)
 
-- **Value:** (ATM IV of the selected expiry − forecast RV over the holding horizon) × 100, in vol points.
+- **Value:** (ATM IV of the selected expiry − forecast RV over the holding horizon) × 100, in vol points (versions 1–3). **Version 4 (2026-11-12, A16, §0b):** (mean IV of the selected short put and short call − the same forecast RV) × 100, from the same snapshot / previous-session closes as below; the ATM value is kept as an informational metric.
 - **ATM IV, live:** the snapshot `iv_own` of the selected expiry, linear in strike between the nearest OTM put below and the nearest OTM call above the forward. Both strikes must be within 1 % of the forward (`ATM_MAX_DIST_FRAC`). An IV observed more than `max_quote_age_s` (60 s) after the decision is look-ahead and unavailable.
 - **ATM IV, daily (bhavcopy):** `pricing.implied_vol` on the **previous session's** traded closes for the same expiry, with the same bracketing rule. The decision day's own closes would be look-ahead at 10:00. The input is labelled TIER_B_DAILY / DERIVED-EOD, one overnight stale.
 - **Holding horizon:** h = sessions in [D, E], where E is the time-exit session (last session before expiry). The realised target Σ r² over D..E spans C(D−1)→C(E), which approximates 10:00 D → 15:00 E on daily bars.

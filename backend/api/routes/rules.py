@@ -152,6 +152,8 @@ def list_rules(db: Session = Depends(get_db)):
         "paper_rule_version": paper_v,
         "decision_time_by_version": {str(v): rv.template.entry.decision_time for v, rv in by_version.items()},
         "template_id_by_version": {str(v): rv.template.template_id for v, rv in by_version.items()},
+        "iv_premium_measure_by_version": {str(v): rv.template.forecast_quality.iv_premium_measure
+                                          for v, rv in by_version.items()},
         "versions": versions,
         # the LATEST version's assumptions (shared ones + its own, e.g. A14 for v2)
         # each with `approval_status` (APPROVED / STALE / NONE) from definitions/approvals.toml — not hashed
@@ -198,6 +200,8 @@ def compare_rules(version: Optional[int] = Query(None, ge=1), include_ablations:
         "template_hashes": template_hashes,
         "template_id": t.template_id,
         "decision_time": t.entry.decision_time,
+        # version 4 (A16): what the iv_premium gate measures ("atm" for 1-3)
+        "iv_premium_measure": t.forecast_quality.iv_premium_measure,
         "previous_version": version - 1 if prev else None,
         "template_diff_vs_previous": template_diff,
         "comparators": to_plain(t.comparators),
@@ -209,7 +213,9 @@ def compare_rules(version: Optional[int] = Query(None, ge=1), include_ablations:
 
 
 def _template_diff(a, b) -> list[dict]:
-    """Leaf fields that differ between two templates (dotted paths)."""
+    """Leaf fields that differ between two templates (dotted paths).  Fields
+    left out of the canonical JSON at their legacy default (e.g. v1-v3's
+    forecast_quality.iv_premium_measure = "atm") are compared by their value."""
     out: list[dict] = []
 
     def walk(x, y, path):
@@ -219,7 +225,7 @@ def _template_diff(a, b) -> list[dict]:
         elif x != y:
             out.append({"field": path, "previous": x, "this": y})
 
-    walk(to_plain(a), to_plain(b), "")
+    walk(to_plain(a, include_defaults=True), to_plain(b, include_defaults=True), "")
     return out
 
 
