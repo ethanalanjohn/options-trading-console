@@ -188,6 +188,12 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
 /* ── Trading Rules tab (IRON_CONDOR_V1) ── */
 .tabs{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .tab{white-space:nowrap}
+
+/* ── G · Trading Calendar ── */
+.cal-badge{display:inline-block;padding:0 5px;border-radius:8px;font-size:10px;background:#001a3d;color:var(--accent);border:1px solid #003380;margin-left:4px}
+.cal-badge.warn{background:#2d2000;color:var(--yellow);border-color:#5a4000}
+.tbl tr.cal-ok td:first-child{border-left:3px solid var(--green)}
+.tbl tr.cal-no td{color:var(--dim)}
 .tr-sub{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .tr-expbar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
 .tr-expbar label{margin:0}
@@ -735,6 +741,7 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
     <button class="pill" data-sub="D" onclick="trSub('D')">D · Exit Decision Log</button>
     <button class="pill" data-sub="E" onclick="trSub('E')">E · Monthly Report</button>
     <button class="pill" data-sub="F" onclick="trSub('F')">F · Experiment Manager</button>
+    <button class="pill" data-sub="G" onclick="trSub('G')">G · Trading Calendar</button>
   </div>
 
   <div class="tr-expbar" id="tr-expbar">
@@ -848,6 +855,25 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
           <tbody id="tr-f-runs"><tr><td colspan="11" class="empty">Loading…</td></tr></tbody></table></div>
       </div>
     </div>
+  </div>
+
+  <!-- G -->
+  <div class="tr-sec" id="tr-sec-G" style="display:none">
+    <div class="grid4" style="margin-bottom:12px">
+      <div class="stat" id="tr-g-t-relaxed"><div class="sl">Expected entries / month · RELAXED <span class="info">ⓘ</span></div><div class="sv g" id="tr-g-relaxed">—</div><div class="ss">NOFORECAST ablation · measured 2026-11-13</div></div>
+      <div class="stat" id="tr-g-t-balanced"><div class="sl">Expected entries / month · BALANCED <span class="info">ⓘ</span></div><div class="sv g" id="tr-g-balanced">—</div><div class="ss">NOFORECAST ablation · measured 2026-11-13</div></div>
+      <div class="stat" id="tr-g-t-strict"><div class="sl">Expected entries / month · STRICT <span class="info">ⓘ</span></div><div class="sv y" id="tr-g-strict">—</div><div class="ss">NOFORECAST ablation · measured 2026-11-13</div></div>
+      <div class="stat"><div class="sl">DTE-eligible days / month</div><div class="sv a" id="tr-g-dte">—</div><div class="ss" id="tr-g-horizon">of ~21 sessions · measured 2026-11-13</div></div>
+    </div>
+    <div class="alert warn" id="tr-g-note" style="display:none"></div>
+    <div class="card">
+      <div class="card-title">Upcoming sessions — hard calendar screen only <span class="badge-sm" id="tr-g-gen">—</span></div>
+      <div class="muted" style="font-size:11px;margin-bottom:8px">A row is "possible" when the exchange is open and some NIFTY expiry sits at 11–17 calendar DTE — necessary, never sufficient. Expiries beyond the exchange's listed horizon are a projected weekly ladder (weekday derived from the listed expiries, holiday → previous trading day) and carry a <span class="cal-badge">projected</span> badge.</div>
+      <div class="tbl-wrap"><table class="tbl">
+        <thead><tr><th>date</th><th>weekday</th><th>candidate expiry · DTE</th><th>expiries in 11–17d window</th><th>entry possible (gates decide at 15:00)</th></tr></thead>
+        <tbody id="tr-g-rows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody></table></div>
+    </div>
+    <div class="disclaimer" id="tr-g-prov" style="display:none"></div>
   </div>
 </div>
 
@@ -2786,7 +2812,7 @@ async function resetKS(){
 // response; this code formats and lays out, it computes no statistic.
 const TR = {sub:'A', rules:null, compare:null, template:null, exps:[], inProcess:{}, running:false,
             eid:null, exp:null, funnel:null, freq:null, perf:null, monthly:null,
-            cPage:1, dPage:1, pageSize:50, poll:null};
+            cPage:1, dPage:1, pageSize:50, poll:null, cal:null};
 const TR_PROFILE_ORDER = ['RELAXED','BALANCED','STRICT'];
 
 function trDash(v){ return v==null || v==='' ? '—' : escHtml(v); }
@@ -2878,14 +2904,72 @@ function trRenderModels(){
 function trSub(name){
   TR.sub = name;
   document.querySelectorAll('#tr-subtabs .pill').forEach(b=>b.classList.toggle('active', b.dataset.sub===name));
-  ['A','B','C','D','E','F'].forEach(k=>{ const s=el('tr-sec-'+k); if(s) s.style.display = k===name ? 'block' : 'none'; });
-  el('tr-expbar').style.display = name==='A' ? 'none' : 'flex';
-  el('tr-tier-banner').style.display = name==='A' ? 'none' : 'block';
+  ['A','B','C','D','E','F','G'].forEach(k=>{ const s=el('tr-sec-'+k); if(s) s.style.display = k===name ? 'block' : 'none'; });
+  // A and G are not experiment-scoped: no experiment picker, no tier banner
+  el('tr-expbar').style.display = (name==='A'||name==='G') ? 'none' : 'flex';
+  el('tr-tier-banner').style.display = (name==='A'||name==='G') ? 'none' : 'block';
   if(name==='B') trRenderCompare();
   if(name==='C') trEntryLog(TR.cPage);
   if(name==='D') trExitLog(TR.dPage);
   if(name==='E') trRenderMonthly();
   if(name==='F') trRenderRuns();
+  if(name==='G') trLoadCalendar();
+}
+
+// ── G: Trading Calendar — GET /api/calendar/upcoming (hard calendar screen;
+// listed expiries from the newest snapshot tick + projected weekly ladder) ──
+function istToday(){
+  // YYYY-MM-DD of the current IST date
+  return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+}
+async function trLoadCalendar(){
+  // cache for 10 min and never across an IST date change (a dashboard left
+  // open overnight must not keep showing yesterday's ladder)
+  const now = Date.now();
+  if(TR.cal && TR.calAt && (now - TR.calAt) < 600000 &&
+     TR.cal.generated_at_ist && TR.cal.generated_at_ist.slice(0,10) === istToday())
+    return trRenderCalendar();
+  try{ TR.cal = await api('/api/calendar/upcoming?days=45'); TR.calAt = now; }
+  catch(e){
+    el('tr-g-rows').innerHTML = `<tr><td colspan="5" class="empty">Could not load /api/calendar/upcoming: ${escHtml(e.message)}</td></tr>`;
+    return;
+  }
+  trRenderCalendar();
+}
+function trCalRange(t){
+  // "1-2 (2-4 qualifying signal days …)" → headline "1-2", full text in tooltip
+  const m = String(t||'').match(/^[\d.]+(?:-[\d.]+)?/);
+  return m ? m[0] : '—';
+}
+function trRenderCalendar(){
+  const d = TR.cal; if(!d) return;
+  const s = d.summary || {};
+  const ee = s.expected_entries_per_month || {};
+  [['relaxed','tr-g-relaxed','tr-g-t-relaxed'],
+   ['balanced','tr-g-balanced','tr-g-t-balanced'],
+   ['strict','tr-g-strict','tr-g-t-strict']].forEach(([k, vid, tid])=>{
+    el(vid).textContent = trCalRange(ee[k]);
+    const tile = el(tid); if(tile && ee[k]) tile.title = ee[k];
+  });
+  el('tr-g-dte').textContent = s.dte_eligible_days_per_month==null ? '—' : String(s.dte_eligible_days_per_month);
+  el('tr-g-horizon').textContent = `of ~21 sessions · ${trDash(s.eligible_sessions_in_horizon)}/${trDash(s.sessions_in_horizon)} possible in the next ${trDash(d.days)}d`;
+  el('tr-g-gen').textContent = `${trDash(d.start)} → ${trDash(d.end)} · generated ${trDash(fmtTs(d.generated_at_ist))}`;
+  const note = el('tr-g-note');
+  if(s.primaries_blocked_note){ note.style.display='flex'; note.textContent = s.primaries_blocked_note; }
+  const prov = el('tr-g-prov');
+  if(d.provenance){ prov.style.display='block'; prov.textContent = d.provenance; }
+  const rows = (d.sessions||[]).map(x=>{
+    const cand = x.candidate;
+    const projBadge = cand && cand.projected ? ' <span class="cal-badge" title="beyond the exchange-listed horizon: projected weekly ladder">projected</span>' : '';
+    const unv = x.calendar_unverified ? ' <span class="cal-badge warn" title="NSE holiday list not yet verified for this date — session and expiry may shift">unverified</span>' : '';
+    const candTxt = cand
+      ? `${escHtml(cand.expiry)} <span class="tr-hash">· ${trDash(cand.dte)}d</span>${projBadge}`
+      : '<span class="muted">no expiry in 11–17d window</span>';
+    const win = (x.dtes||[]).map(w=>`${escHtml(w.expiry)} (${w.dte}d${w.projected?' · proj':''})`).join(', ') || '—';
+    const ok = x.eligible ? '<span class="tr-st ok">POSSIBLE</span>' : '<span class="tr-st na">—</span>';
+    return `<tr class="${x.eligible?'cal-ok':'cal-no'}"><td>${escHtml(x.date)}${unv}</td><td>${escHtml(x.weekday)}</td><td>${candTxt}</td><td class="tr-hash">${win}</td><td>${ok}</td></tr>`;
+  }).join('');
+  el('tr-g-rows').innerHTML = rows || '<tr><td colspan="5" class="empty">No upcoming sessions in the horizon</td></tr>';
 }
 
 // ── Today card: GET /api/paper/latest ──

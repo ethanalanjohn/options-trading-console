@@ -85,6 +85,7 @@ from backend.api.routes import expiries as expiries_routes
 from backend.api.routes import history as history_routes
 from backend.api.routes import rules as rules_routes
 from backend.api.routes import experiments as experiments_routes
+from backend.api.routes import trading_calendar as trading_calendar_routes
 from backend.quant.pipeline import compute_quant_for_snapshot
 from backend.quant.playbook import mark_position
 from backend.db.models import DailyOHLC, Position, PositionMark
@@ -1567,6 +1568,7 @@ app.include_router(expiries_routes.router,   prefix="/api", tags=["expiries"])
 app.include_router(history_routes.router,    prefix="/api", tags=["history"])
 app.include_router(rules_routes.router,      prefix="/api", tags=["rules"])
 app.include_router(experiments_routes.router, prefix="/api", tags=["experiments"])
+app.include_router(trading_calendar_routes.router, prefix="/api", tags=["calendar"])
 
 
 _FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")
