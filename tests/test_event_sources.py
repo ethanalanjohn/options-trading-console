@@ -41,13 +41,13 @@ def _nodue():
 
 def test_repo_sources_match_the_manifest():
     man = _manifest()
-    files = sorted(str(p.relative_to(SRC)) for d in ("nodue", "muhurat") for p in (SRC / d).rglob("*")
-                   if p.is_file() and p.name != ".DS_Store")
+    files = sorted(str(p.relative_to(SRC)) for d in ("nodue", "muhurat", "bls/direct", "fomc/direct")
+                   for p in (SRC / d).rglob("*") if p.is_file() and p.name != ".DS_Store")
     assert files, "saved sources missing from research/event_sources/"
     for f in files:
         assert f in man, f"{f} not listed in SOURCES.sha256"
         assert hashlib.sha256((SRC / f).read_bytes()).hexdigest() == man[f], f
-    assert {p for p in man if p.startswith(("nodue/", "muhurat/"))} == set(files)
+    assert {p for p in man if p.startswith(("nodue/", "muhurat/", "bls/direct/", "fomc/direct/"))} == set(files)
 
 
 def test_no_event_due_rows_are_reproduced_from_the_saved_pages():

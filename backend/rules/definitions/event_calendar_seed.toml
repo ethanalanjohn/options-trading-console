@@ -2,7 +2,7 @@
 # Every [[events]] row names the URL it was read from; every [[schedule_docs]] row is the published
 # schedule that makes events known (known_at) and says which calendar span it covers.  A day that no
 # schedule document covers is UNCOVERED (gate unavailable there), never filled from memory.
-generated_at = "2026-11-12"
+generated_at = "2026-11-13"
 
 [[schedule_docs]]
 doc_id = "FOMC_SCHEDULE_2021"
@@ -2231,6 +2231,28 @@ covers_from = "2026-02-02"
 covers_to = "2027-01-31"
 title = "NO-EVENT-DUE: Union Budget 2026-27 presented 2026-02-01; no Union Budget due 2026-02-02..2027-01-31"
 
+[[schedule_docs]]
+doc_id = "US_CPI_SCHEDULE_DIRECT_20261113105459"
+event_type = "US_CPI"
+source_url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+published_at = "2026-11-13T10:54:59"
+published_tz = "UTC"
+known_at_basis = "fetch time of a direct capture of the BLS schedule page, saved verbatim as research/event_sources/bls/direct/cpi_20261113105459.html (sha256 in SOURCES.sha256): an upper bound on the true publication time; conservative (the rule of the Wayback captures)"
+covers_from = "2026-11-10"
+covers_to = "2027-12-10"
+title = "BLS schedule of releases (US_CPI) as fetched directly 2026-11-13"
+
+[[schedule_docs]]
+doc_id = "FOMC_SCHEDULE_2027_DIRECT_20261113105503"
+event_type = "US_FOMC"
+source_url = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+published_at = "2026-11-13T10:55:03"
+published_tz = "UTC"
+known_at_basis = "fetch time of a direct capture of the FOMC calendar page, saved verbatim as research/event_sources/fomc/direct/fomccalendars_20261113105503.html (sha256 in SOURCES.sha256); no press release announcing the 2027 schedule is saved, so no earlier publication is claimed; conservative"
+covers_from = "2027-01-01"
+covers_to = "2027-12-31"
+title = "FOMC tentative meeting schedule for 2027 (FOMC calendar page as fetched directly 2026-11-13; 'each meeting date is tentative until confirmed at the meeting immediately preceding it')"
+
 [[events]]
 event_type = "IN_CPI"
 event_date = "2020-11-12"
@@ -4392,6 +4414,138 @@ confirm_url = "https://www.bls.gov/bls/news-release/cpi.htm"
 title = "CPI for November 2026"
 
 [[events]]
+event_type = "US_CPI"
+event_date = "2027-01-13"
+event_time = "08:30:00"
+event_tz = "America/New_York"
+time_source = "BLS schedule table release time '08:30 AM'"
+doc_id = "US_CPI_SCHEDULE_DIRECT_20261113105459"
+source_url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+confirm_url = "https://www.bls.gov/bls/news-release/cpi.htm"
+title = "CPI for December 2026"
+
+[[events]]
+event_type = "US_CPI"
+event_date = "2027-02-11"
+event_time = "08:30:00"
+event_tz = "America/New_York"
+time_source = "BLS schedule table release time '08:30 AM'"
+doc_id = "US_CPI_SCHEDULE_DIRECT_20261113105459"
+source_url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+confirm_url = "https://www.bls.gov/bls/news-release/cpi.htm"
+title = "CPI for January 2027"
+
+[[events]]
+event_type = "US_CPI"
+event_date = "2027-03-10"
+event_time = "08:30:00"
+event_tz = "America/New_York"
+time_source = "BLS schedule table release time '08:30 AM'"
+doc_id = "US_CPI_SCHEDULE_DIRECT_20261113105459"
+source_url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+confirm_url = "https://www.bls.gov/bls/news-release/cpi.htm"
+title = "CPI for February 2027"
+
+[[events]]
+event_type = "US_CPI"
+event_date = "2027-04-13"
+event_time = "08:30:00"
+event_tz = "America/New_York"
+time_source = "BLS schedule table release time '08:30 AM'"
+doc_id = "US_CPI_SCHEDULE_DIRECT_20261113105459"
+source_url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+confirm_url = "https://www.bls.gov/bls/news-release/cpi.htm"
+title = "CPI for March 2027"
+
+[[events]]
+event_type = "US_CPI"
+event_date = "2027-05-12"
+event_time = "08:30:00"
+event_tz = "America/New_York"
+time_source = "BLS schedule table release time '08:30 AM'"
+doc_id = "US_CPI_SCHEDULE_DIRECT_20261113105459"
+source_url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+confirm_url = "https://www.bls.gov/bls/news-release/cpi.htm"
+title = "CPI for April 2027"
+
+[[events]]
+event_type = "US_CPI"
+event_date = "2027-06-10"
+event_time = "08:30:00"
+event_tz = "America/New_York"
+time_source = "BLS schedule table release time '08:30 AM'"
+doc_id = "US_CPI_SCHEDULE_DIRECT_20261113105459"
+source_url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+confirm_url = "https://www.bls.gov/bls/news-release/cpi.htm"
+title = "CPI for May 2027"
+
+[[events]]
+event_type = "US_CPI"
+event_date = "2027-07-14"
+event_time = "08:30:00"
+event_tz = "America/New_York"
+time_source = "BLS schedule table release time '08:30 AM'"
+doc_id = "US_CPI_SCHEDULE_DIRECT_20261113105459"
+source_url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+confirm_url = "https://www.bls.gov/bls/news-release/cpi.htm"
+title = "CPI for June 2027"
+
+[[events]]
+event_type = "US_CPI"
+event_date = "2027-08-11"
+event_time = "08:30:00"
+event_tz = "America/New_York"
+time_source = "BLS schedule table release time '08:30 AM'"
+doc_id = "US_CPI_SCHEDULE_DIRECT_20261113105459"
+source_url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+confirm_url = "https://www.bls.gov/bls/news-release/cpi.htm"
+title = "CPI for July 2027"
+
+[[events]]
+event_type = "US_CPI"
+event_date = "2027-09-14"
+event_time = "08:30:00"
+event_tz = "America/New_York"
+time_source = "BLS schedule table release time '08:30 AM'"
+doc_id = "US_CPI_SCHEDULE_DIRECT_20261113105459"
+source_url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+confirm_url = "https://www.bls.gov/bls/news-release/cpi.htm"
+title = "CPI for August 2027"
+
+[[events]]
+event_type = "US_CPI"
+event_date = "2027-10-14"
+event_time = "08:30:00"
+event_tz = "America/New_York"
+time_source = "BLS schedule table release time '08:30 AM'"
+doc_id = "US_CPI_SCHEDULE_DIRECT_20261113105459"
+source_url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+confirm_url = "https://www.bls.gov/bls/news-release/cpi.htm"
+title = "CPI for September 2027"
+
+[[events]]
+event_type = "US_CPI"
+event_date = "2027-11-10"
+event_time = "08:30:00"
+event_tz = "America/New_York"
+time_source = "BLS schedule table release time '08:30 AM'"
+doc_id = "US_CPI_SCHEDULE_DIRECT_20261113105459"
+source_url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+confirm_url = "https://www.bls.gov/bls/news-release/cpi.htm"
+title = "CPI for October 2027"
+
+[[events]]
+event_type = "US_CPI"
+event_date = "2027-12-10"
+event_time = "08:30:00"
+event_tz = "America/New_York"
+time_source = "BLS schedule table release time '08:30 AM'"
+doc_id = "US_CPI_SCHEDULE_DIRECT_20261113105459"
+source_url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+confirm_url = "https://www.bls.gov/bls/news-release/cpi.htm"
+title = "CPI for November 2027"
+
+[[events]]
 event_type = "US_FOMC"
 event_date = "2021-01-27"
 event_time = "14:00:00"
@@ -4917,6 +5071,86 @@ time_source = "https://www.federalreserve.gov/newsevents/pressreleases/monetary2
 doc_id = "FOMC_SCHEDULE_2026"
 source_url = "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240809a.htm"
 confirm_url = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+title = "FOMC policy statement (final day of scheduled meeting)"
+
+[[events]]
+event_type = "US_FOMC"
+event_date = "2027-01-27"
+event_time = "14:00:00"
+event_tz = "America/New_York"
+time_source = "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240809a.htm (policy statement at 2 p.m. ET on the second day of each scheduled meeting)"
+doc_id = "FOMC_SCHEDULE_2027_DIRECT_20261113105503"
+source_url = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+title = "FOMC policy statement (final day of scheduled meeting)"
+
+[[events]]
+event_type = "US_FOMC"
+event_date = "2027-03-17"
+event_time = "14:00:00"
+event_tz = "America/New_York"
+time_source = "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240809a.htm (policy statement at 2 p.m. ET on the second day of each scheduled meeting)"
+doc_id = "FOMC_SCHEDULE_2027_DIRECT_20261113105503"
+source_url = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+title = "FOMC policy statement (final day of scheduled meeting)"
+
+[[events]]
+event_type = "US_FOMC"
+event_date = "2027-04-28"
+event_time = "14:00:00"
+event_tz = "America/New_York"
+time_source = "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240809a.htm (policy statement at 2 p.m. ET on the second day of each scheduled meeting)"
+doc_id = "FOMC_SCHEDULE_2027_DIRECT_20261113105503"
+source_url = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+title = "FOMC policy statement (final day of scheduled meeting)"
+
+[[events]]
+event_type = "US_FOMC"
+event_date = "2027-06-09"
+event_time = "14:00:00"
+event_tz = "America/New_York"
+time_source = "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240809a.htm (policy statement at 2 p.m. ET on the second day of each scheduled meeting)"
+doc_id = "FOMC_SCHEDULE_2027_DIRECT_20261113105503"
+source_url = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+title = "FOMC policy statement (final day of scheduled meeting)"
+
+[[events]]
+event_type = "US_FOMC"
+event_date = "2027-07-28"
+event_time = "14:00:00"
+event_tz = "America/New_York"
+time_source = "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240809a.htm (policy statement at 2 p.m. ET on the second day of each scheduled meeting)"
+doc_id = "FOMC_SCHEDULE_2027_DIRECT_20261113105503"
+source_url = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+title = "FOMC policy statement (final day of scheduled meeting)"
+
+[[events]]
+event_type = "US_FOMC"
+event_date = "2027-09-15"
+event_time = "14:00:00"
+event_tz = "America/New_York"
+time_source = "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240809a.htm (policy statement at 2 p.m. ET on the second day of each scheduled meeting)"
+doc_id = "FOMC_SCHEDULE_2027_DIRECT_20261113105503"
+source_url = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+title = "FOMC policy statement (final day of scheduled meeting)"
+
+[[events]]
+event_type = "US_FOMC"
+event_date = "2027-10-27"
+event_time = "14:00:00"
+event_tz = "America/New_York"
+time_source = "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240809a.htm (policy statement at 2 p.m. ET on the second day of each scheduled meeting)"
+doc_id = "FOMC_SCHEDULE_2027_DIRECT_20261113105503"
+source_url = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+title = "FOMC policy statement (final day of scheduled meeting)"
+
+[[events]]
+event_type = "US_FOMC"
+event_date = "2027-11-17"
+event_time = "14:00:00"
+event_tz = "America/New_York"
+time_source = "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240809a.htm (policy statement at 2 p.m. ET on the second day of each scheduled meeting)"
+doc_id = "FOMC_SCHEDULE_2027_DIRECT_20261113105503"
+source_url = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 title = "FOMC policy statement (final day of scheduled meeting)"
 
 [[events]]

@@ -1,7 +1,8 @@
 # sha256 of every saved source page used by research/event_sources/build_seed.py (paths relative to the
 # events_src tree it was run on) and of the Muhurat circulars (muhurat/). Generated 2026-11-12.
-# In the repo: nodue/ and muhurat/ (tests/test_event_sources.py checks them against this list).
-# Not in the repo (kept in the session scratchpad only; large): bls/ budget/ eci/ fomc/ in_cpi/ rbi/.
+# In the repo: nodue/, muhurat/, bls/direct/ and fomc/direct/ (tests/test_event_sources.py checks them against this list).
+# Not in the repo (kept in the session scratchpad only; large): the rest of bls/, budget/, eci/, fomc/, in_cpi/, rbi/.
+# bls/direct/ and fomc/direct/ added 2026-11-13: direct fetches of the BLS CPI schedule page and the FOMC calendar page (file name = fetch time UTC, as in bls/caps/), byte-identical to tests/fixtures/eventcal/{bls_cpi_schedule,fomc_calendar}.html (MANIFEST.toml fetched_at_utc).
 36c36d453eaf21bb3330fa3fd65997d59e24ef3b579bc1437e69e1d6e7c9af96  bls/bls_events.json
 20968e44ce5fc379990077dead6697da393110680c37b5a50294881e5b5e1801  bls/bls_news-release_cpi.htm
 a6c6595103212f19425d454b5fa4b58f63eb4e037a5da6659b9f787c8e449b2b  bls/bls_news-release_cpi.html
@@ -161,6 +162,7 @@ e5ecff0d7bcc5c52ac5385f6051ffffa36b357fe1c47c7fd4e664624ecd705ec  bls/caps/empsi
 939d7d01d2d4e136e54f7fec49ea3108e73dfcf9f50dba383fc7c723e21a556e  bls/caps/empsit_20261101024507.html
 6b646e25e921a0cd383760bdce66bfe16498990f16b4fce3aa471ed0a29ce167  bls/cdx_cpi.json
 690996101e5f72b2226face43430e77922b448a1befee4a39cd76a3b5892fab7  bls/cdx_empsit.json
+cece37b1f964eed1cd51215764a55fb26e310da31b441ab9c65758989c9afc17  bls/direct/cpi_20261113105459.html
 cfc5b32c9f4728d3413f5dc6176ab81900d9a2a6512ba8c3233b78367084a5bb  budget/air2026.html
 f8f4c26e7e9747119184439be126460389dc7cb8872c8e5a843cf617e86b805a  budget/pib/pib1691577.html
 d6dfad36ce5c24d946f975e869f4bb61a5a799e8cb21810808f393e82503f2f7  budget/pib/pib1693556.html
@@ -179,6 +181,7 @@ eb11a59a7f83c184454f0bcb1598984ef10d067464f07bd175d1c3de6b58fa77  budget/pib2000
 86f6c6bb2c35539b8555e49115675e07ee9c089d348073839de5eca1531aac17  budget/pib2098353.html
 bc7ebaaba9f6fafa7edffc0969d9ac5aa9b22dd46f3fca7777d2e4b9522fa721  eci/pib2015237.html
 d8163fe1d11b00089be29ae833209c53e2a816037caee2784afbe7f4b998accc  fomc/fomccalendars.html
+0048b3bad9e4d0844da12a7e388f0c34e2dd9c270e8f46d5e7152cac871daaa3  fomc/direct/fomccalendars_20261113105503.html
 d01153efd8ae7a5e792b9f6129ce471a94f7bbb3f5d11c77aa662111581b0718  fomc/monetary20200702a.html
 324b961712b329b7058fab98c5d1e2e5ac9304702dfd8c10504a331cb66fbf0b  fomc/monetary20210604a.html
 337b7ac47d5d27e3b9118c59c59a93788851ad3af671200436eb227f7934ae57  fomc/monetary20220624a.html
