@@ -829,6 +829,10 @@ class TestDecisionLog:
 RULE_TABLE_NAMES = {t.name for t in RULE_TABLES}
 # S4: the event calendar and the forecast-model registry (NEW tables, also additive)
 S4_TABLE_NAMES = {"event_calendar_v1", "event_schedule_doc_v1", "forecast_model_registry"}
+# Stage 2 (CALENDAR_EVENT_RISK_SPECIFICATION.md §7): the event_v2 ingestion
+# family — NEW tables created additively by the same create_all_tables path
+from backend.eventcal.models import EVENTCAL_TABLES  # noqa: E402
+EVENTCAL_TABLE_NAMES = {t.name for t in EVENTCAL_TABLES}
 
 
 class TestAdditiveCreation:
@@ -837,7 +841,8 @@ class TestAdditiveCreation:
         import backend.db.session as session_mod
         path = tmp_path / "old_live.db"
         eng = create_engine(f"sqlite:///{path}")
-        legacy = [t for t in Base.metadata.sorted_tables if t.name not in RULE_TABLE_NAMES]
+        legacy = [t for t in Base.metadata.sorted_tables
+                  if t.name not in RULE_TABLE_NAMES | EVENTCAL_TABLE_NAMES]
         Base.metadata.create_all(eng, tables=legacy)            # what an older build created
         with eng.begin() as c:
             c.execute(text("INSERT INTO chain_snapshot (id, ts_utc, ts_ist, symbol, expiry, spot, status) "
@@ -856,7 +861,7 @@ class TestAdditiveCreation:
 
         insp = inspect(eng)
         after = set(insp.get_table_names())
-        assert after == before_tables | RULE_TABLE_NAMES | S4_TABLE_NAMES
+        assert after == before_tables | RULE_TABLE_NAMES | S4_TABLE_NAMES | EVENTCAL_TABLE_NAMES
         assert {t: [c["name"] for c in insp.get_columns(t)] for t in before_tables} == before_cols
         with eng.connect() as c:
             assert c.execute(text("SELECT spot FROM chain_snapshot WHERE id = 1")).scalar() == 25500.0

@@ -1,0 +1,181 @@
+# Stage-2 eventcal fetcher test fixtures.
+# Raw bytes saved verbatim from live fetches on 2026-11-13 (one polite fetch per
+# URL, generic client identity "eventcal-fixture-client/1.0"). These are TEST
+# DATA: nothing in them is executed. sha256 computed over the saved bytes.
+# Dates listed under upcoming_dates_seen were read out of the fixture content
+# itself after saving, so test assertions can use them as known-real values.
+
+[bea_release_dates]
+file = "bea_release_dates.json"
+url = "https://apps.bea.gov/API/signup/release_dates.json"
+fetched_at_utc = "2026-11-13T10:54:59Z"
+http_status = 200
+content_type = "application/json"
+size_bytes = 12096
+sha256 = "5774525c10ec63520b36b7647a11fad4d192f5d1d609074109f692acd29ce721"
+upcoming_dates_seen = [
+  # Gross Domestic Product (14 future stamps from 2026-11-13; last 2027-12-22T13:30:00+00:00)
+  "GDP: 2026-11-25T13:30:00+00:00",
+  "GDP: 2026-12-23T13:30:00+00:00",
+  "GDP: 2027-01-28T13:30:00+00:00",
+  "GDP: 2027-02-25T13:30:00+00:00",
+  "GDP: 2027-03-31T12:30:00+00:00",
+  # Personal Income and Outlays (PCE deflator) — identical upcoming stamps to GDP
+  "Personal Income and Outlays: 2026-11-25T13:30:00+00:00",
+  "Personal Income and Outlays: 2026-12-23T13:30:00+00:00",
+  "Personal Income and Outlays: 2027-01-28T13:30:00+00:00",
+  # U.S. International Trade in Goods and Services (13 future stamps; last 2027-12-07T13:30:00+00:00)
+  "Trade: 2026-12-08T13:30:00+00:00",
+  "Trade: 2027-01-07T13:30:00+00:00",
+  "Trade: 2027-02-04T13:30:00+00:00",
+]
+notes = "Top-level JSON object keyed by release name, each value {release_dates: [ISO-8601 datetimes with +00:00 offset]}. Carries stale satellite-account entries exactly as the register warns; filter to GDP / Personal Income and Outlays / Trade."
+
+[bls_cpi_schedule]
+file = "bls_cpi_schedule.html"
+url = "https://www.bls.gov/schedule/news_release/cpi.htm"
+fetched_at_utc = "2026-11-13T10:54:59Z"
+http_status = 200
+content_type = "text/html"
+size_bytes = 55389
+sha256 = "cece37b1f964eed1cd51215764a55fb26e310da31b441ab9c65758989c9afc17"
+upcoming_dates_seen = [
+  "Dec. 10, 2026", "Jan. 13, 2027", "Feb. 11, 2027", "Mar. 10, 2027",
+  "Apr. 13, 2027", "May 12, 2027", "Jun. 10, 2027", "Jul. 14, 2027",
+  "Aug. 11, 2027", "Sep. 14, 2027", "Oct. 14, 2027", "Nov. 10, 2027",
+  "Dec. 10, 2027",
+]
+notes = "Title 'Schedule of Releases for the Consumer Price Index'. Dates in <td> cells, abbreviated month with trailing period except May/June style varies ('May 12, 2027' unabbreviated). Table also carries the already-passed Nov. 10, 2026 row. All releases 08:30 AM ET per table."
+
+[bls_empsit_schedule]
+file = "bls_empsit_schedule.html"
+url = "https://www.bls.gov/schedule/news_release/empsit.htm"
+fetched_at_utc = "2026-11-13T10:55:01Z"
+http_status = 200
+content_type = "text/html"
+size_bytes = 55395
+sha256 = "939d7d01d2d4e136e54f7fec49ea3108e73dfcf9f50dba383fc7c723e21a556e"
+upcoming_dates_seen = [
+  "Dec. 04, 2026", "Jan. 08, 2027", "Feb. 05, 2027", "Mar. 05, 2027",
+  "Apr. 02, 2027", "May 07, 2027", "Jun. 04, 2027", "Jul. 02, 2027",
+  "Aug. 06, 2027", "Sep. 03, 2027", "Oct. 08, 2027", "Nov. 05, 2027",
+  "Dec. 03, 2027",
+]
+notes = "Title 'Schedule of Releases for the Employment Situation'. Same table layout as CPI page; first row Nov. 06, 2026 already passed. All releases 08:30 AM ET."
+
+[fomc_calendar]
+file = "fomc_calendar.html"
+url = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+fetched_at_utc = "2026-11-13T10:55:03Z"
+http_status = 200
+content_type = "text/html"
+size_bytes = 166065
+sha256 = "0048b3bad9e4d0844da12a7e388f0c34e2dd9c270e8f46d5e7152cac871daaa3"
+upcoming_dates_seen = [
+  "2026: December 8-9 (SEP meeting, starred)",
+  "2027: January 26-27", "2027: March 16-17", "2027: April 27-28",
+  "2027: June 8-9", "2027: July 27-28", "2027: September 14-15",
+  "2027: October 26-27", "2027: November 16-17",
+]
+notes = "Panels '<year> FOMC Meetings' back to 2021; month in div.fomc-meeting__month <strong>, day range in div.fomc-meeting__date; '*' marks SEP meetings. Page states meeting dates are tentative until confirmed at the preceding meeting (one 2028 mention in that boilerplate)."
+
+[mospi_arc]
+file = "mospi_arc.pdf"
+url = "https://www.mospi.gov.in/uploads/documents/releaseCalender/1791356248513-ARC_2026_27_Sept_2026.pdf"
+fetched_at_utc = "2026-11-13T10:55:22Z"
+http_status = 200
+content_type = "application/pdf"
+size_bytes = 647565
+sha256 = "3f053ae4692e07b7725679784dbddaa6beacd305e787d1e23141a899a84e0e99"
+discovery_path = "URL taken from docs/EVENT_SOURCE_REGISTER.md source #4 (register verified live 2026-11-13, same day as this fetch); direct download still 200 with a generic UA. The filename's numeric prefix churns per revision, so production fetchers must re-discover via the MoSPI release-calendar listing (the mospi.gov.in homepage is a JS SPA that renders empty to simple fetchers; the uploads/documents/releaseCalender/ PDF itself downloads fine). This is the Sept-2026 revision of the FY 2026-27 ARC."
+upcoming_dates_seen = [
+  "CPI: 12th Nov 2026", "IIP: 28th Nov 2026", "ISP: 29th Nov 2026",
+  "Quarterly Estimates of GDP Q2 FY 2026-27: 30th Nov 2026",
+  "CPI: 12th Dec 2026", "IIP: 28th Dec 2026", "ISP: 29th Dec 2026",
+  "First Advance Estimates of GDP FY 2026-27: 7th Jan 2027",
+  "CPI: 12th Jan 2027", "IIP: 28th Jan 2027", "ISP: 29th Jan 2027",
+  "CPI: 12th Feb 2027",
+  "Second AE GDP FY 2026-27 + Q3 GDP + First Revised Estimates FY 2025-26: 26th Feb 2027",
+  "IIP: 28th Feb 2027", "ISP: 1st March 2027",
+  "CPI: 12th March 2027",
+]
+notes = "PDF 1.7, 8 pages, 'Microsoft: Print To PDF' producer, CID-keyed subset fonts (CIDFont+F1..F6) with ToUnicode CMaps — text extraction requires CMap decoding, plain string scraping yields garbage. Title 'ADVANCE RELEASE CALENDAR (2026-27)'. Past rows carry actual-release annotations with PIB links (e.g. April CPI scheduled 12th, 'Released on 13th April, 2026'), confirming the 1-2 day slippage the register documents."
+
+[rbi_mpc_schedule]
+file = "rbi_mpc_schedule.html"
+url = "https://www.rbi.org.in/Scripts/Annualpolicy.aspx"
+fetched_at_utc = "2026-11-13T10:55:24Z"
+http_status = 200
+content_type = "text/html; charset=utf-8"
+size_bytes = 76063
+sha256 = "777e14f9b4a9d87dc0942c29b709128013553c0db826d18962e20c9290306c44"
+upcoming_dates_seen = [
+  "December 2, 3 and 4, 2026",
+  "February 3, 4 and 5, 2027",
+]
+notes = "Heading 'Meeting Schedule of the Monetary Policy Committee for 2026-2027'; free-form 'Month D, D and D, YYYY' lines. Full FY list on page: Apr 6-8, Jun 3-5, Aug 3-5, Oct 5-7 2026 (passed), then the two upcoming above. FY 2027-28 schedule not yet published (expected ~Mar-Apr 2027), matching the register's Jan-Mar coverage gap."
+
+[rbi_press_rss]
+file = "rbi_press_rss.xml"
+url = "https://www.rbi.org.in/pressreleases_rss.xml"
+fetched_at_utc = "2026-11-13T10:55:27Z"
+http_status = 200
+content_type = "text/xml"
+size_bytes = 64452
+sha256 = "da59f6f81920b88ed5f7e05579ffb3355859cdc8b09d4016ce9970a99304c016"
+upcoming_dates_seen = [
+  "detection channel, no forward calendar dates; feed is same-day fresh: newest pubDate 'Fri, 13 Nov 2026 14:55:00' (fetch day)",
+]
+notes = "RSS 2.0, single-line XML with UTF-8 BOM, channel title 'PRESS RELEASES FROM RBI', 10 <item> entries, titles in CDATA (e.g. 'Scheduled Banks' Statement of Position in India as on October 31, 2026', VRRR auction results dated November 13, 2026). pubDate values lack a timezone suffix (IST implied) — the register's 'minor entity-encoding glitches' (&#8377; inside CDATA) are present."
+
+[ecb_gc_calendar]
+file = "ecb_gc_calendar.html"
+url = "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"
+fetched_at_utc = "2026-11-13T10:55:29Z"
+http_status = 200
+content_type = "text/html; charset=UTF-8"
+size_bytes = 106176
+sha256 = "9b8ac544240373f9f7fb80cc16d0169c78c21b592111b962969d8a1b9c826417"
+upcoming_dates_seen = [
+  # monetary policy meetings, Day 2 = decision + press conference (dd/mm/yyyy in <dt>)
+  "16-17/12/2026", "03-04/02/2027", "17-18/03/2027", "28-29/04/2027",
+  "09-10/06/2027", "21-22/07/2027", "08-09/09/2027", "27-28/10/2027",
+  "15-16/12/2027",
+  "02-03/02/2028", "22-23/03/2028", "03-04/05/2028",
+  "last monetary-policy Day 2 on page: 07/12/2028",
+]
+notes = "Title 'Meetings of the Governing Council and the General Council'. Definition list (<dl> class 'definition-list -zebra'): <dt>dd/mm/yyyy</dt><dd>description</dd>; monetary policy meetings labelled 'Governing Council of the ECB: monetary policy meeting in Frankfurt (Day 1/Day 2), followed by press conference'; non-monetary-policy and General Council rows interleaved and must be filtered out. 34 monetary-policy day-rows (17 meetings) from Dec 2026 through Dec 2028 — the longest horizon in the register, as documented."
+
+[boe_calendar]
+file = "boe_calendar.html"
+url = "https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates"
+fetched_at_utc = "2026-11-13T10:55:30Z"
+http_status = 200
+content_type = "text/html; charset=utf-8"
+size_bytes = 79176
+sha256 = "454d3a8e91606296e3666e05d834a2f8d18fdae0c9cf34a4e5829fc8faccaca1"
+upcoming_dates_seen = [
+  "2026 confirmed dates: Thursday 17 December (remaining upcoming entry)",
+  "2027 confirmed dates: Thursday 4 February", "2027: Thursday 18 March",
+  "2027: Thursday 29 April", "2027: Thursday 17 June",
+  "2027: Thursday 29 July", "2027: Thursday 16 September",
+  "2027: Thursday 4 November", "2027: Thursday 16 December",
+]
+notes = "Title 'Monetary Policy Committee dates for 2026 and 2027'. Dates listed as 'Thursday D Month' WITHOUT the year under '2026 confirmed dates' / '2027 confirmed dates' headings — the year must come from the heading. Page also shows 'Current Bank Rate 4% Next due: 17 December 2026' and a news list of past announcements (e.g. 05 November 2026 'Bank rate increased to 4%')."
+
+[boj_calendar]
+file = "boj_calendar.html"
+url = "https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm"
+fetched_at_utc = "2026-11-13T10:55:30Z"
+http_status = 200
+content_type = "text/html; charset=UTF-8"
+size_bytes = 42437
+sha256 = "3db0003b2421795baeb5ca90f48e433350cc46e4e068d8a346b29f53ea4ab824"
+upcoming_dates_seen = [
+  "2026: Dec. 17 (Thurs.), 18 (Fri.)",
+  "2027: Jan. 21 (Thurs.), 22 (Fri.)", "2027: Mar. 17 (Wed.), 18 (Thurs.)",
+  "2027: Apr. 27 (Tues.), 28 (Wed.)", "2027: June 10 (Thurs.), 11 (Fri.)",
+  "2027: July 21 (Wed.), 22 (Thurs.)", "2027: Sept. 21 (Tues.), 22 (Wed.)",
+  "2027: Oct. 28 (Thurs.), 29 (Fri.)", "2027: Dec. 16 (Thurs.), 17 (Fri.)",
+]
+notes = "Title 'Monetary Policy Meetings'. Per-year tables ('Table : 2026', 'Table : 2027') with columns Date of MPM / Outlook Report / Summary of Opinions / MPM Minutes; dates as 'Mon. D (Day.), D (Day.)' with no year in the cell (year from table heading); month abbreviations inconsistent ('June'/'July' unabbreviated, 'Sept.'). No decision time anywhere on the page — matches the register's 'time unfixed' note. Register also notes the brief's old mpmsche_minutes path 404s; this mpmsche_minu URL is the live one."

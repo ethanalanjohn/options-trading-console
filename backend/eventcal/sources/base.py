@@ -1,0 +1,121 @@
+"""
+eventcal/sources/base.py — the Fetcher protocol + fetch driver.
+
+General rules binding every fetcher (EVENT_SOURCE_REGISTER.md):
+  * Identified, polite client where the publisher's policy asks for it (BLS);
+    generic UA elsewhere; the identification contact is a generic client name,
+    never the trader's personal details.
+  * Parse failure ⇒ RAISE ParseError.  run_fetch logs outcome=parse_failed and
+    re-raises — NEVER a silent empty success on a layout change.
+  * Every fetched document's sha256 travels as content_sha256 so unchanged
+    content short-circuits to an 'unchanged' fetch-log row (store.ingest).
+"""
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass, field
+from typing import Optional, Protocol, Sequence, runtime_checkable
+
+from sqlalchemy.orm import Session
+
+from .. import store
+from ..normalize import NormalizedEvent
+
+# Generic, privacy-preserving client identification (no personal details).
+GENERIC_UA = "irondesk-eventcal/1.0 (+automated economic-calendar client)"
+
+CADENCES = ("daily", "weekly", "quarterly", "manual")
+
+
+class ParseError(RuntimeError):
+    """A source's content could not be parsed to the normal form.  Fetchers
+    raise this (or let any exception escape) instead of returning [] — an
+    empty result from a layout change is the failure mode the register bans."""
+
+
+@dataclass(frozen=True)
+class FetchResult:
+    """What one fetch produced: the normalized events plus transport metadata
+    for the fetch log."""
+    events: tuple[NormalizedEvent, ...]
+    url: str
+    http_status: Optional[int] = 200
+    content_sha256: Optional[str] = None
+    latency_ms: Optional[int] = None
+
+
+@runtime_checkable
+class Fetcher(Protocol):
+    """One register entry's fetcher.  Implementations declare:
+      source_id        the register key ("BEA_JSON", "BLS_SCHEDULE", ...)
+      url              the canonical fetch URL
+      cadence          declared refresh cadence, one of CADENCES
+      identified_ua    True where the publisher's policy asks for an
+                       identified client (BLS); False → generic UA
+    and implement fetch(), which returns the parsed, normalized events or
+    RAISES (ParseError for content/layout problems) — never an empty success."""
+    source_id: str
+    url: str
+    cadence: str
+
+    def user_agent(self) -> str:
+        """UA policy hook: the string sent with every request."""
+        ...
+
+    def fetch(self) -> FetchResult:
+        ...
+
+
+class BaseFetcher:
+    """Convenience base: generic UA by default; subclasses set identified_ua
+    True (and may extend user_agent()) where the publisher's policy asks for
+    an identified client.  parse() raising is the contract; fetch() must call
+    self._no_silent_empty(events) before returning."""
+    source_id: str = "UNSET"
+    url: str = ""
+    cadence: str = "weekly"
+    identified_ua: bool = False
+
+    def user_agent(self) -> str:
+        return GENERIC_UA
+
+    def _no_silent_empty(self, events: Sequence[NormalizedEvent]) -> None:
+        if not events:
+            raise ParseError(f"{self.source_id}: parsed zero events from {self.url} — "
+                             "treating as a layout change, not an empty calendar")
+
+    def fetch(self) -> FetchResult:            # pragma: no cover - abstract
+        raise NotImplementedError
+
+
+def run_fetch(db: Session, fetcher, *, fetched_at: Optional[dt.datetime | str] = None):
+    """Drive one fetch through the store under the parse-failure contract
+    (Stage-2 acceptance f): success → store.ingest (idempotent); ParseError →
+    an event_fetch_log_v2 row with outcome=parse_failed, then RE-RAISED so no
+    caller can mistake it for an empty success.  Returns the fetch-log row."""
+    if fetcher.cadence not in CADENCES:
+        raise ValueError(f"{fetcher.source_id}: undeclared cadence {fetcher.cadence!r}")
+    try:
+        res = fetcher.fetch()
+    except ParseError as exc:
+        store.record_fetch_failure(db, source_id=fetcher.source_id, url=fetcher.url,
+                                   outcome="parse_failed", error=str(exc), fetched_at=fetched_at)
+        raise
+    except (TimeoutError, OSError) as exc:
+        store.record_fetch_failure(db, source_id=fetcher.source_id, url=fetcher.url,
+                                   outcome="timeout", error=f"{type(exc).__name__}: {exc}",
+                                   fetched_at=fetched_at)
+        raise
+    if not res.events:
+        store.record_fetch_failure(db, source_id=fetcher.source_id, url=res.url,
+                                   outcome="parse_failed", fetched_at=fetched_at,
+                                   error=f"{fetcher.source_id}: fetch returned zero events — "
+                                         "an empty success is never written")
+        raise ParseError(f"{fetcher.source_id}: fetch returned zero events")
+    return store.ingest(db, source_id=fetcher.source_id, url=res.url, events=res.events,
+                        fetched_at=fetched_at, http_status=res.http_status,
+                        content_sha256=res.content_sha256, latency_ms=res.latency_ms)
+
+
+__all__ = ["Fetcher", "BaseFetcher", "FetchResult", "ParseError", "run_fetch",
+           "GENERIC_UA", "CADENCES"]

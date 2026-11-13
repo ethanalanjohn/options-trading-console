@@ -30,6 +30,11 @@ def _set_sqlite_pragma(dbapi_conn, _):
     cursor = dbapi_conn.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
     cursor.execute("PRAGMA foreign_keys=ON")
+    # REPLACE's implicit DELETE must fire the append-only BEFORE DELETE
+    # triggers (event_revision_v2 / event_fetch_log_v2 / rules tables): SQLite
+    # ships with recursive_triggers OFF, which lets INSERT OR REPLACE bypass
+    # them silently.
+    cursor.execute("PRAGMA recursive_triggers=ON")
     cursor.close()
 
 
@@ -57,10 +62,14 @@ def create_all_tables() -> list[str]:
     # (NEW tables only; create_all never alters an existing table)
     import backend.rules.events  # noqa: F401
     import backend.forecast.registry  # noqa: F401
+    # Stage 2 CALENDAR & EVENT RISK: event_v2 family (NEW tables only, same Base)
+    import backend.eventcal.models  # noqa: F401
     _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=_engine)
     from backend.rules.models import ensure_rule_triggers
     ensure_rule_triggers(_engine)          # additive: triggers added after S1 reach existing DBs
+    from backend.eventcal.models import ensure_eventcal_triggers
+    ensure_eventcal_triggers(_engine)      # additive: append-only triggers reach existing DBs
     return ensure_additive_columns(_engine)
 
 
