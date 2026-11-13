@@ -46,7 +46,7 @@ import zlib
 from typing import Optional
 
 from ..normalize import NormalizedEvent, normalize_event
-from .base import BaseFetcher, FetchResult, ParseError
+from .base import BaseFetcher, FetchResult, ParseError, tls_context
 
 SOURCE_ID = "MOSPI_ARC"
 # Last-verified document URL (register, 2026-11-13).  The numeric prefix churns
@@ -346,7 +346,7 @@ class MospiArcFetcher(BaseFetcher):
         last-verified URL."""
         try:
             req = urllib.request.Request(self.listing_url, headers={"User-Agent": self.user_agent()})
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, context=tls_context(), timeout=30) as resp:
                 html = resp.read().decode("utf-8", errors="replace")
         except OSError:
             return None
@@ -361,7 +361,7 @@ class MospiArcFetcher(BaseFetcher):
         url = self.discover_url() or self.url
         req = urllib.request.Request(url, headers={"User-Agent": self.user_agent()})
         t0 = time.monotonic()
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with urllib.request.urlopen(req, context=tls_context(), timeout=60) as resp:
             raw = resp.read()
             http_status = resp.status
         latency_ms = int((time.monotonic() - t0) * 1000)

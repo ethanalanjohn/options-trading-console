@@ -221,6 +221,79 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
 .tbl tr.tr-click{cursor:pointer}
 .tbl tr.tr-sel td{background:rgba(88,166,255,.10)}
 @media(max-width:700px){.page{padding:12px 16px}.tr-filters>div{min-width:0;flex:1 1 140px}.tr-reason{max-width:240px}}
+/* ── CALENDAR & EVENT RISK (top-level tab; Stage 3 = display only, no scores) ── */
+.cal-strip{display:flex;flex-direction:column;gap:6px;margin-bottom:10px;padding:10px 14px}
+.cal-strip-row{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;font-size:11px}
+.cal-strip-k{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--muted);min-width:110px}
+.cal-src{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border:1px solid var(--border);border-radius:10px;font-size:10px;color:var(--text);cursor:help;white-space:nowrap}
+.cal-src .dot{width:7px;height:7px}
+.dot.never{background:transparent;border:1px solid var(--muted)}
+.dot.off{background:transparent;border:1px dashed var(--dim)}
+.cal-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.cal-nav{display:flex;gap:6px;align-items:center;font-size:12px;font-weight:700}
+.cal-nav .btn{padding:3px 10px}
+.cal-legend{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:10px;color:var(--muted)}
+.cal-layout{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px;align-items:start}
+.cal-detail{position:sticky;top:60px;max-height:calc(100vh - 80px);overflow:auto}
+@media(max-width:1100px){.cal-layout{grid-template-columns:minmax(0,1fr)}.cal-detail{position:static;max-height:none}}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.cal-dow{font-size:10px;color:var(--muted);text-align:center;padding:2px 0;font-weight:700}
+.cal-cell{background:var(--surface2);border:1px solid var(--border);border-radius:5px;min-height:96px;padding:4px 5px;cursor:pointer;display:flex;flex-direction:column;gap:3px;overflow:hidden;min-width:0}
+.cal-cell:hover{border-color:var(--accent)}
+.cal-cell.out{opacity:.45}
+.cal-cell.closed{background:var(--bg);color:var(--dim)}
+.cal-cell.today{outline:2px solid var(--accent);outline-offset:-2px}
+.cal-cell.sel{box-shadow:inset 0 0 0 2px var(--yellow)}
+.cal-dn{font-size:12px;font-weight:700;display:flex;justify-content:space-between;gap:3px;align-items:baseline}
+.cal-tag{font-size:9px;color:var(--dim);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-tag.warn{color:var(--yellow)}
+.cal-dots{display:flex;gap:3px;flex-wrap:wrap}
+.reg-IN{color:var(--orange)}.reg-US{color:var(--accent)}.reg-EU{color:var(--r6)}.reg-GLOBAL{color:var(--muted)}
+.cal-ev-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:currentColor;border:1px solid currentColor;cursor:pointer;flex-shrink:0}
+.cal-ev-dot.prov{background:transparent}
+.cal-exp{font-size:9px;padding:0 4px;border-radius:6px;border:1px solid var(--accent);color:var(--accent);align-self:flex-start;white-space:nowrap}
+.cal-exp.proj{border-style:dashed;color:var(--muted);border-color:var(--muted)}
+.cal-gmini{font-size:9px;white-space:nowrap}
+.cal-gmini.blk{color:var(--red)}
+.cal-gmini.na{color:var(--yellow)}
+.cal-risk{margin-top:auto;align-self:flex-start;font-size:9px;padding:0 5px;border-radius:6px;border:1px dashed var(--dim);color:var(--muted);background:transparent;letter-spacing:.04em;white-space:nowrap;cursor:help}
+.cal-st{display:inline-block;padding:0 6px;border-radius:8px;font-size:9px;font-weight:700;border:1px solid currentColor;white-space:nowrap}
+.cal-st.CONFIRMED,.cal-st.REVISED{color:var(--accent)}
+.cal-st.COMPLETED{color:var(--muted)}
+.cal-st.PROVISIONAL{color:var(--yellow)}
+.cal-st.ESTIMATED{color:var(--orange);border-style:dashed}
+.cal-st.TBA{color:var(--dim);border-style:dashed}
+.cal-st.CANCELLED{color:var(--red);text-decoration:line-through}
+.cal-st.MANUAL{color:var(--r6)}
+.cal-gate{display:inline-block;padding:0 6px;border-radius:8px;font-size:9px;font-weight:700;border:1px solid currentColor;white-space:nowrap}
+.cal-gate.CLEAR{color:var(--muted)}
+.cal-gate.BLOCKED{color:var(--red)}
+.cal-gate.UNAVAILABLE{color:var(--yellow);border-style:dashed}
+.cal-err{display:inline-block;padding:2px 8px;border-radius:10px;font-size:10px;background:#3d0000;border:1px solid #7a0000;color:var(--red);margin:0 6px 6px 0;white-space:normal}
+.cal-warn{display:inline-block;padding:2px 8px;border-radius:10px;font-size:10px;background:#2d2000;border:1px solid #5a4000;color:var(--yellow);margin:0 6px 6px 0;white-space:normal}
+.cal-load{display:inline-block;font-size:10px;color:var(--muted);margin:0 6px 6px 0}
+.cal-week-wrap{overflow-x:auto}
+.cal-week{display:grid;grid-template-columns:repeat(7,minmax(135px,1fr));gap:6px}
+.cal-wcol{background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:6px;min-height:220px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.cal-wcol.closed{background:var(--bg)}
+.cal-wcol.today{outline:2px solid var(--accent);outline-offset:-2px}
+.cal-whead{display:flex;justify-content:space-between;gap:4px;align-items:baseline;font-weight:700;font-size:12px;cursor:pointer}
+.cal-ev{border-left:3px solid var(--muted);padding:4px 6px;background:var(--surface);border-radius:3px;cursor:pointer;font-size:11px;line-height:1.5}
+.cal-ev:hover{background:var(--bg)}
+.cal-ev.r-IN{border-left-color:var(--orange)}.cal-ev.r-US{border-left-color:var(--accent)}.cal-ev.r-EU{border-left-color:var(--r6)}
+.cal-ev.cancel .cal-ev-t{text-decoration:line-through;color:var(--muted)}
+.cal-ev-t{font-weight:600;word-break:break-word}
+.cal-ts{font-size:10px;color:var(--muted)}
+.cal-ts b{color:var(--text);font-weight:600}
+.cal-sub{font-size:10px;color:var(--muted);font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin:8px 0 4px}
+.cal-pending{border:1px dashed var(--dim);border-radius:6px;padding:8px 10px;color:var(--muted);font-size:11px;line-height:1.6}
+.cal-dkv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:11px;align-items:baseline}
+.cal-dkv .k{color:var(--muted);white-space:nowrap}
+.cal-dkv .v{word-break:break-word}
+.cal-ctbl{font-size:10px}.cal-ctbl td,.cal-ctbl th{padding:2px 4px}
+.tbl tr.cal-cancel td{color:var(--muted);text-decoration:line-through}
+.tbl td.cal-l,.tbl th.cal-l{text-align:left}
+@media(max-width:700px){.cal-cell{min-height:70px;padding:3px}.cal-cell .cal-tag,.cal-gmini{display:none}.cal-dn{font-size:11px}.cal-risk{font-size:8px;padding:0 2px}.cal-strip-k{min-width:0}}
 </style>
 </head>
 <body>
@@ -250,6 +323,7 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
   <div class="tab" onclick="switchTab('backtest')">Backtest</div>
   <div class="tab" onclick="switchTab('risk')">Risk</div>
   <div class="tab" onclick="switchTab('rules')">Trading Rules</div>
+  <div class="tab" onclick="switchTab('calendar')">CALENDAR &amp; EVENT RISK</div>
 </div>
 
 <!-- ══════════════════════════════════════════════════
@@ -722,6 +796,71 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
 </div>
 
 <!-- ══════════════════════════════════════════════════
+     TAB: CALENDAR & EVENT RISK (Stage 3 — display only)
+     Reads /api/calendar/{upcoming,events,events/{uid}/revisions,coverage,health}.
+     Each pane fetches on its own and shows its own error chip.  Risk scores
+     do not exist until Stage 4: every risk cell is PENDING, never a number,
+     never LOW.  Gate 13 and the v1 event tables stay the sole trade arbiter.
+══════════════════════════════════════════════════ -->
+<div class="page" id="page-calendar">
+  <div class="alert info"><span>Display only. Event-risk scores do not exist yet — every risk cell reads <b>PENDING</b> (scoring not yet built, Stage 4), never a number and never LOW. The entry decision is still made by gate 13 against the v1 event tables at 15:00 IST.</span></div>
+
+  <div class="card cal-strip" id="cal-strip">
+    <div class="cal-strip-row"><span class="cal-strip-k">FEED HEALTH</span><span id="cal-health" style="display:contents"><span class="cal-load"><span class="spin"></span> loading /api/calendar/health…</span></span></div>
+    <div class="cal-strip-row"><span class="cal-strip-k">GATE COVERAGE</span><span id="cal-cov" style="display:contents"><span class="cal-load"><span class="spin"></span> loading /api/calendar/coverage…</span></span></div>
+  </div>
+  <div id="cal-cov-banner"></div>
+
+  <div class="cal-bar">
+    <div class="tr-sub" id="cal-views" style="margin:0">
+      <button class="pill active" data-view="month" onclick="calView('month')">MONTHLY</button>
+      <button class="pill" data-view="week" onclick="calView('week')">WEEKLY</button>
+      <button class="pill" data-view="agenda" onclick="calView('agenda')">AGENDA</button>
+    </div>
+    <div class="cal-nav" id="cal-nav"></div>
+    <div class="spacer"></div>
+    <div class="cal-legend">
+      <span><span class="cal-ev-dot reg-IN"></span> IN</span><span><span class="cal-ev-dot reg-US"></span> US</span><span><span class="cal-ev-dot reg-EU"></span> EU</span><span><span class="cal-ev-dot reg-GLOBAL"></span> UK/JP/global</span>
+      <span><span class="cal-ev-dot reg-GLOBAL prov"></span> not confirmed</span>
+      <span class="cal-exp">EXP</span><span class="cal-exp proj">EXP proj</span>
+      <span class="cal-risk">PENDING</span>
+    </div>
+    <button class="btn sec" onclick="loadCalendar(true)" title="re-fetch every pane">↻</button>
+  </div>
+
+  <div class="cal-layout">
+    <div class="card" style="min-width:0">
+      <div id="cal-chips"></div>
+      <div id="cal-view"><div class="empty">Loading…</div></div>
+    </div>
+    <div class="card cal-detail" id="cal-detail">
+      <div class="card-title">Detail</div>
+      <div class="empty">Click a day or an event</div>
+    </div>
+  </div>
+
+  <!-- pane (a): trading mechanics — the G Trading Calendar ladder, moved here unchanged (spec §4/§5) -->
+  <div class="mt12" id="cal-ladder">
+    <div class="card-title" style="margin-top:6px">Trading mechanics — expiry ladder &amp; DTE eligibility <span class="badge-sm">GET /api/calendar/upcoming?days=45</span></div>
+    <div class="grid4" style="margin-bottom:12px">
+      <div class="stat" id="tr-g-t-relaxed"><div class="sl">Expected entries / month · RELAXED <span class="info">ⓘ</span></div><div class="sv g" id="tr-g-relaxed">—</div><div class="ss">NOFORECAST ablation · measured 2026-11-13</div></div>
+      <div class="stat" id="tr-g-t-balanced"><div class="sl">Expected entries / month · BALANCED <span class="info">ⓘ</span></div><div class="sv g" id="tr-g-balanced">—</div><div class="ss">NOFORECAST ablation · measured 2026-11-13</div></div>
+      <div class="stat" id="tr-g-t-strict"><div class="sl">Expected entries / month · STRICT <span class="info">ⓘ</span></div><div class="sv y" id="tr-g-strict">—</div><div class="ss">NOFORECAST ablation · measured 2026-11-13</div></div>
+      <div class="stat"><div class="sl">DTE-eligible days / month</div><div class="sv a" id="tr-g-dte">—</div><div class="ss" id="tr-g-horizon">of ~21 sessions · measured 2026-11-13</div></div>
+    </div>
+    <div class="alert warn" id="tr-g-note" style="display:none"></div>
+    <div class="card">
+      <div class="card-title">Upcoming sessions — hard calendar screen only <span class="badge-sm" id="tr-g-gen">—</span></div>
+      <div class="muted" style="font-size:11px;margin-bottom:8px">A row is "possible" when the exchange is open and some NIFTY expiry sits at 11–17 calendar DTE — necessary, never sufficient. Expiries beyond the exchange's listed horizon are a projected weekly ladder (weekday derived from the listed expiries, holiday → previous trading day) and carry a <span class="cal-badge">projected</span> badge.</div>
+      <div class="tbl-wrap"><table class="tbl">
+        <thead><tr><th>date</th><th>weekday</th><th>candidate expiry · DTE</th><th>expiries in 11–17d window</th><th>entry possible (gates decide at 15:00)</th></tr></thead>
+        <tbody id="tr-g-rows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody></table></div>
+    </div>
+    <div class="disclaimer" id="tr-g-prov" style="display:none"></div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════
      TAB: TRADING RULES (IRON_CONDOR_V1, read-only views + experiment runs)
      Every number on this page comes from /api/rules, /api/experiments*,
      /api/paper/*.  The JS below only formats; it computes no statistic.
@@ -741,7 +880,7 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
     <button class="pill" data-sub="D" onclick="trSub('D')">D · Exit Decision Log</button>
     <button class="pill" data-sub="E" onclick="trSub('E')">E · Monthly Report</button>
     <button class="pill" data-sub="F" onclick="trSub('F')">F · Experiment Manager</button>
-    <button class="pill" data-sub="G" onclick="trSub('G')">G · Trading Calendar</button>
+    <button class="pill" data-sub="G" onclick="trSub('G')" title="moved to the CALENDAR &amp; EVENT RISK tab">G · Trading Calendar ↗</button>
   </div>
 
   <div class="tr-expbar" id="tr-expbar">
@@ -857,24 +996,6 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
     </div>
   </div>
 
-  <!-- G -->
-  <div class="tr-sec" id="tr-sec-G" style="display:none">
-    <div class="grid4" style="margin-bottom:12px">
-      <div class="stat" id="tr-g-t-relaxed"><div class="sl">Expected entries / month · RELAXED <span class="info">ⓘ</span></div><div class="sv g" id="tr-g-relaxed">—</div><div class="ss">NOFORECAST ablation · measured 2026-11-13</div></div>
-      <div class="stat" id="tr-g-t-balanced"><div class="sl">Expected entries / month · BALANCED <span class="info">ⓘ</span></div><div class="sv g" id="tr-g-balanced">—</div><div class="ss">NOFORECAST ablation · measured 2026-11-13</div></div>
-      <div class="stat" id="tr-g-t-strict"><div class="sl">Expected entries / month · STRICT <span class="info">ⓘ</span></div><div class="sv y" id="tr-g-strict">—</div><div class="ss">NOFORECAST ablation · measured 2026-11-13</div></div>
-      <div class="stat"><div class="sl">DTE-eligible days / month</div><div class="sv a" id="tr-g-dte">—</div><div class="ss" id="tr-g-horizon">of ~21 sessions · measured 2026-11-13</div></div>
-    </div>
-    <div class="alert warn" id="tr-g-note" style="display:none"></div>
-    <div class="card">
-      <div class="card-title">Upcoming sessions — hard calendar screen only <span class="badge-sm" id="tr-g-gen">—</span></div>
-      <div class="muted" style="font-size:11px;margin-bottom:8px">A row is "possible" when the exchange is open and some NIFTY expiry sits at 11–17 calendar DTE — necessary, never sufficient. Expiries beyond the exchange's listed horizon are a projected weekly ladder (weekday derived from the listed expiries, holiday → previous trading day) and carry a <span class="cal-badge">projected</span> badge.</div>
-      <div class="tbl-wrap"><table class="tbl">
-        <thead><tr><th>date</th><th>weekday</th><th>candidate expiry · DTE</th><th>expiries in 11–17d window</th><th>entry possible (gates decide at 15:00)</th></tr></thead>
-        <tbody id="tr-g-rows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody></table></div>
-    </div>
-    <div class="disclaimer" id="tr-g-prov" style="display:none"></div>
-  </div>
 </div>
 
 <!-- ══════════════════════════════════════════════════
@@ -967,7 +1088,7 @@ function setBar(id, pct){
 // ── tabs ───────────────────────────────────────────
 function switchTab(name){
   document.querySelectorAll('.tab').forEach((t,i)=>{
-    const names=['dashboard','regime','chain','ticket','positions','backtest','risk','rules'];
+    const names=['dashboard','regime','chain','ticket','positions','backtest','risk','rules','calendar'];
     t.classList.toggle('active', names[i]===name);
   });
   document.querySelectorAll('.page').forEach(p=>{
@@ -979,6 +1100,7 @@ function switchTab(name){
   else { stopLiveRefresh(); }
   if(name==='risk'){ loadPortfolio(); loadKS(); }
   if(name==='rules') loadTradingRules();
+  if(name==='calendar') loadCalendar();
 }
 
 // ── regime metadata ────────────────────────────────
@@ -2806,6 +2928,586 @@ async function resetKS(){
   }catch(ex){alert('Error: '+(ex.message||'Confirmation string mismatch'));}
 }
 
+// ══ CALENDAR & EVENT RISK (Stage 3 — display only) ══════════════════════════
+// Top-level tab over /api/calendar/{upcoming,events,events/{uid}/revisions,
+// coverage,health}.  Every pane fetches on its own and renders its own error
+// chip, so one failed endpoint never blanks another (spec §5.3).  Risk scores
+// do not exist until Stage 4: every risk cell renders PENDING_STAGE_4 — never
+// a number, never LOW/green.  Every timestamp is shown in IST AND its origin
+// timezone (spec §7 Stage 3 (e)); the NSE session an event hits is the API's
+// impact_session (the gate's event_session rule), never re-derived here.
+const CAL = {view:'month', month:null, day:null, at:0,
+             up:null, upErr:null, health:null, healthErr:null, cov:null, covErr:null,
+             ev:{}, byUid:{}, dayCov:{}, revs:{}, sel:null, sessIdx:null,
+             filt:{region:'', type:'', status:''}};
+const CAL_HORIZON_DAYS = 120;
+const CAL_RISK_STATE = 'PENDING_STAGE_4';
+const CAL_RISK_NOTE = 'scoring not yet built (Stage 4)';
+const CAL_DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const CAL_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const CAL_TZ_SHORT = {'Asia/Kolkata':'IST','America/New_York':'ET','Europe/London':'UK','Europe/Berlin':'CET',
+                      'Europe/Frankfurt':'CET','Asia/Tokyo':'JST','UTC':'UTC'};
+const CAL_STATUSES = ['CONFIRMED','REVISED','PROVISIONAL','ESTIMATED','TBA','CANCELLED','COMPLETED'];
+
+// ── taxonomy → origin country / filter region (IN · US · EU · GLOBAL) ──
+function calCountry(t){
+  t = String(t||'');
+  if(/^(IN_|RBI_|UNION_BUDGET|NIFTY_|NSE_)/.test(t)) return 'IN';
+  if(/^(US_|FOMC|FED_)/.test(t)) return 'US';
+  if(/^(ECB_|EU_|EZ_)/.test(t)) return 'EU';
+  if(/^(BOE_|UK_)/.test(t)) return 'UK';
+  if(/^(BOJ_|JP_)/.test(t)) return 'JP';
+  return 'GLOBAL';
+}
+function calRegion(t){ const c = calCountry(t); return (c==='IN'||c==='US'||c==='EU') ? c : 'GLOBAL'; }
+
+// ── date arithmetic on YYYY-MM-DD strings (UTC midnight, no local-tz drift) ──
+function calD(iso){ return new Date(String(iso).slice(0,10)+'T00:00:00Z'); }
+function calIso(d){ return d.toISOString().slice(0,10); }
+function calAdd(iso, n){ const d = calD(iso); d.setUTCDate(d.getUTCDate()+n); return calIso(d); }
+function calDow(iso){ return (calD(iso).getUTCDay()+6)%7; }            // 0 = Mon
+function calWeekend(iso){ return calDow(iso)>=5; }
+function calLabel(iso){ const d = calD(iso); return `${CAL_DOW[calDow(iso)]} ${d.getUTCDate()} ${CAL_MON[d.getUTCMonth()]}`; }
+
+// ── timestamps: always IST + origin timezone ──
+function calTzShort(tz){ return tz ? (CAL_TZ_SHORT[tz] || tz) : ''; }
+function calOffset(iso){ const m = String(iso||'').match(/([+-]\d\d:\d\d|Z)$/); return m ? (m[1]==='Z' ? '+00:00' : m[1]) : ''; }
+function calIstOf(utc){
+  const p = {};
+  new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',
+    hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(utc).forEach(x=>{ p[x.type]=x.value; });
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+// a stored instant with no event origin (first_discovered, recorded_at, fetched_at …):
+// IST + the clock it was recorded in (UTC)
+function calStampText(s){
+  if(!s) return '—';
+  s = String(s);
+  if(/^\d{4}-\d\d-\d\d$/.test(s)) return `${s} (date only)`;
+  const d = new Date(s);
+  if(isNaN(d)) return s;
+  const u = d.toISOString();
+  return `${calIstOf(d)} IST · ${u.slice(0,10)} ${u.slice(11,16)} UTC`;
+}
+function calStamp(s){
+  const t = calStampText(s);
+  const i = t.indexOf(' · ');
+  return i<0 ? `<span class="cal-ts">${escHtml(t)}</span>` : `<span class="cal-ts"><b>${escHtml(t.slice(0,i))}</b>${escHtml(t.slice(i))}</span>`;
+}
+// an API Times object {utc, ist, origin_tz, origin_local} → [IST text, origin text]
+function calTimesParts(t){
+  if(!t) return null;
+  const ist = String(t.ist||''), loc = String(t.origin_local||''), utc = String(t.utc||'');
+  const istTxt = `${ist.slice(0,10)} ${ist.slice(11,16)} IST`;
+  const origTxt = (loc && t.origin_tz)
+    ? `${loc.slice(0,10)} ${loc.slice(11,16)} ${calTzShort(t.origin_tz)} (${t.origin_tz}, UTC${calOffset(loc)})`
+    : `${utc.slice(0,10)} ${utc.slice(11,16)} UTC (origin tz not recorded)`;
+  return [istTxt, origTxt];
+}
+function calTimesText(t){ const p = calTimesParts(t); return p ? `${p[0]} · ${p[1]}` : 'time not published (date only)'; }
+function calTimes(t){
+  const p = calTimesParts(t);
+  return p ? `<span class="cal-ts"><b>${escHtml(p[0])}</b> · ${escHtml(p[1])}</span>` : '<span class="cal-ts">time not published (date only)</span>';
+}
+// compact form for the week columns: "00:30 IST · 12-09 14:00 ET"
+function calTimesShort(t){
+  if(!t) return '<span class="cal-ts">time TBA (date only)</span>';
+  const ist = String(t.ist||''), loc = String(t.origin_local||''), utc = String(t.utc||'');
+  const o = (loc && t.origin_tz) ? loc : utc, tz = (loc && t.origin_tz) ? calTzShort(t.origin_tz) : 'UTC';
+  const od = o.slice(0,10) !== ist.slice(0,10) ? o.slice(5,10)+' ' : '';
+  return `<span class="cal-ts" title="${escHtml(calTimesText(t))}"><b>${escHtml(ist.slice(11,16))} IST</b> · ${escHtml(od+o.slice(11,16)+' '+tz)}</span>`;
+}
+
+// ── badges ──
+function calStatus(s){ return `<span class="cal-st ${escHtml(s||'')}">${trDash(s)}</span>`; }
+function calManual(e){ return e && e.provenance && e.provenance.entered_manually ? ' <span class="cal-st MANUAL" title="entered through POST /api/calendar/manual">MANUAL</span>' : ''; }
+function calRiskNote(){
+  const up = CAL.up && CAL.up.event_hits && CAL.up.event_hits.risk_scoring;
+  return (up && up.note) || CAL_RISK_NOTE;
+}
+function calRiskChip(){ return `<span class="cal-risk" title="risk state ${CAL_RISK_STATE} — ${escHtml(calRiskNote())}">PENDING</span>`; }
+function calGatePill(st, title){ return `<span class="cal-gate ${escHtml(st||'UNAVAILABLE')}"${title ? ` title="${escHtml(title)}"` : ''}>${trDash(st||'UNAVAILABLE')}</span>`; }
+function calSrcLink(url, label){
+  if(!url) return '<span class="muted">no source URL</span>';
+  // only an http(s) URL becomes a link — javascript:, data: etc. render as plain text
+  if(!/^https?:\/\//i.test(String(url))) return `<span class="muted" title="not an http(s) URL — not linked">${escHtml(url)}</span>`;
+  return `<a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer">${escHtml(label||url)}</a>`;
+}
+function calEvDay(e){ return e.event_ts && e.event_ts.ist ? String(e.event_ts.ist).slice(0,10) : e.event_date; }
+function calEvSortKey(e){ return calEvDay(e) + (e.event_ts && e.event_ts.ist ? String(e.event_ts.ist).slice(11,16) : '99:99') + (e.event_type||''); }
+function calNotConfirmed(e){ return !e.is_confirmed; }
+
+// ── loaders (independent; each writes only its own state + pane) ──
+function loadCalendar(force){
+  const today = istToday();
+  if(!CAL.month) CAL.month = today.slice(0,7);
+  const stale = force || !CAL.at || (Date.now()-CAL.at) > 600000 || CAL.day !== today;
+  if(stale){
+    CAL.at = Date.now(); CAL.day = today;
+    CAL.ev = {}; CAL.dayCov = {}; CAL.revs = {};
+    calLoadHealth(); calLoadCoverage(); calLoadUpcoming();
+    if(force) TR.calAt = 0;
+  }
+  trLoadCalendar();                    // pane (a): the expiry ladder, its own fetch + error row
+  calShow();
+}
+async function calLoadHealth(){
+  CAL.healthErr = null;
+  try{ CAL.health = await api('/api/calendar/health'); }
+  catch(e){ CAL.health = null; CAL.healthErr = e.message; }
+  calRenderHealth();
+}
+async function calLoadCoverage(){
+  CAL.covErr = null;
+  try{ CAL.cov = await api('/api/calendar/coverage'); }
+  catch(e){ CAL.cov = null; CAL.covErr = e.message; }
+  calRenderCoverage();
+  calRender();                         // today's own session is named by /coverage
+}
+async function calLoadUpcoming(){
+  CAL.upErr = null;
+  try{ CAL.up = await api(`/api/calendar/upcoming?days=${CAL_HORIZON_DAYS}`); }
+  catch(e){ CAL.up = null; CAL.upErr = e.message; }
+  CAL.sessIdx = null;
+  calRender();
+  calRenderDetail();
+}
+function calFetchEvents(from, to){
+  const key = from+'|'+to, cur = CAL.ev[key];
+  if(cur && !(cur.done && cur.err)) return cur.p;              // a failed range is retried on the next show
+  const slot = CAL.ev[key] = {data:null, err:null, done:false};
+  // /events filters on event_date (origin-local) but views place events by IST
+  // date: fetch one day wider each side, views keep filtering by IST date
+  const qFrom = calAdd(from, -1), qTo = calAdd(to, 1);
+  slot.p = (async ()=>{
+    try{
+      slot.data = await api(`/api/calendar/events?from=${qFrom}&to=${qTo}`);
+      (slot.data.events||[]).forEach(e=>{ CAL.byUid[e.event_uid] = e; });
+    }catch(e){ slot.err = e.message; }
+    slot.done = true;
+    return slot;
+  })();
+  return slot.p;
+}
+function calSlot(){ const [f, t] = calRange(); return CAL.ev[f+'|'+t] || null; }
+
+// ── view state ──
+function calView(v){
+  CAL.view = v;
+  document.querySelectorAll('#cal-views .pill').forEach(b=>b.classList.toggle('active', b.dataset.view===v));
+  calShow();
+}
+function calMonthStep(n){
+  if(n===0){ CAL.month = istToday().slice(0,7); }
+  else {
+    const d = calD(CAL.month+'-01'); d.setUTCMonth(d.getUTCMonth()+n);
+    CAL.month = calIso(d).slice(0,7);
+  }
+  calShow();
+}
+function calGridStart(){ const first = CAL.month+'-01'; return calAdd(first, -calDow(first)); }
+function calRange(){
+  const today = istToday();
+  if(CAL.view==='month'){ const s = calGridStart(); return [s, calAdd(s, 41)]; }
+  if(CAL.view==='week') return [today, calAdd(today, 6)];
+  return [today, calAdd(today, CAL_HORIZON_DAYS)];
+}
+function calShow(){
+  const [f, t] = calRange();
+  calRender();
+  calFetchEvents(f, t).then(()=>{
+    const [f2, t2] = calRange();
+    if(f2===f && t2===t) calRender();
+    calRenderDetail();
+  });
+}
+
+// ── per-day facts from /upcoming (absent → unknown, never "fine") ──
+function calDayInfo(iso){
+  const up = CAL.up;
+  const info = {iso, weekend:calWeekend(iso), known:false, session:null, closed:false,
+                listed:false, projected:false, hits:null, hitsState:null};
+  if(up && Array.isArray(up.sessions)){
+    if(!CAL.sessIdx){ CAL.sessIdx = {}; up.sessions.forEach(s=>{ CAL.sessIdx[s.date] = s; }); }
+    info.known = iso >= up.start && iso <= up.end;
+    info.session = CAL.sessIdx[iso] || null;
+    info.closed = info.known && !info.session;
+    const s = up.summary || {};
+    info.listed = (s.listed_expiries||[]).includes(iso);
+    info.projected = !info.listed && (s.projected_expiries||[]).includes(iso);
+    const eh = up.event_hits;
+    if(eh && eh.state==='UNAVAILABLE') info.hitsState = 'UNAVAILABLE';
+    else if(eh && eh.sessions) info.hits = eh.sessions[iso] || null;
+  }
+  // /upcoming starts at the next session; today's own session comes from /coverage
+  if(!info.session && CAL.cov && CAL.cov.decision_session===iso && CAL.cov.decision_date===iso) info.todaySession = true;
+  if(info.weekend) info.closed = true;          // weekends are closed whatever the horizon
+  return info;
+}
+function calDayTag(info){
+  if(info.weekend) return ['weekend', ''];
+  if(info.closed) return ['holiday', 'warn'];
+  if(info.todaySession) return ['session', ''];
+  if(!info.known) return [CAL.up && info.iso > CAL.up.end ? 'no session data' : '', ''];
+  if(info.session && info.session.calendar_unverified) return ['unverified', 'warn'];
+  return ['', ''];
+}
+function calExpBadge(info){
+  if(info.listed) return '<span class="cal-exp" title="NIFTY expiry listed by the exchange">EXP</span>';
+  if(info.projected) return '<span class="cal-exp proj" title="projected weekly expiry (beyond the exchange-listed horizon)">EXP proj</span>';
+  return '';
+}
+function calEventsOn(iso, slot){
+  return ((slot && slot.data && slot.data.events) || []).filter(e=>calEvDay(e)===iso).sort((a,b)=>calEvSortKey(a)<calEvSortKey(b)?-1:1);
+}
+function calProfiles(){
+  const eh = CAL.up && CAL.up.event_hits;
+  return eh && eh.profile_windows ? Object.keys(eh.profile_windows) : [];
+}
+function calGateMini(info){
+  if(info.hitsState==='UNAVAILABLE') return '<span class="cal-gmini na" title="gate event flags unavailable">gate n/a</span>';
+  if(!info.hits) return '';
+  const ps = Object.entries(info.hits.profiles||{});
+  const blk = ps.filter(([, p])=>p.state==='BLOCKED').map(([k])=>k.split('_')[0][0]);
+  const na = ps.filter(([, p])=>p.state!=='BLOCKED' && p.state!=='CLEAR').length;
+  if(blk.length) return `<span class="cal-gmini blk" title="event-blocked at this session's 15:00 decision: ${escHtml(blk.join(' '))}">blk ${escHtml(blk.join('·'))}</span>`;
+  if(na) return '<span class="cal-gmini na" title="gate event check UNAVAILABLE for at least one profile">gate n/a</span>';
+  return '';
+}
+
+// ── pane chips: one per failed / loading source, nothing else blanks ──
+function calChips(slot){
+  const c = [];
+  if(CAL.upErr) c.push(`<span class="cal-err">sessions / expiries / gate flags unavailable — /api/calendar/upcoming: ${escHtml(CAL.upErr)} (trading days not marked)</span>`);
+  else if(!CAL.up) c.push('<span class="cal-load"><span class="spin"></span> sessions…</span>');
+  else if(CAL.up.event_hits && CAL.up.event_hits.state==='UNAVAILABLE')
+    c.push(`<span class="cal-warn">gate event flags UNAVAILABLE: ${escHtml(CAL.up.event_hits.reason||'')}</span>`);
+  if(slot && slot.err) c.push(`<span class="cal-err">events unavailable — /api/calendar/events: ${escHtml(slot.err)}</span>`);
+  else if(!slot || !slot.done) c.push('<span class="cal-load"><span class="spin"></span> events…</span>');
+  return c.join('');
+}
+
+function calRender(){
+  const nav = el('cal-nav'), box = el('cal-view');
+  if(!box) return;
+  const slot = calSlot();
+  el('cal-chips').innerHTML = calChips(slot);
+  if(CAL.view==='month'){
+    const d = calD(CAL.month+'-01');
+    nav.innerHTML = `<button class="btn sec" onclick="calMonthStep(-1)">‹</button><span>${CAL_MON[d.getUTCMonth()]} ${d.getUTCFullYear()}</span><button class="btn sec" onclick="calMonthStep(1)">›</button><button class="btn sec" onclick="calMonthStep(0)">today</button>`;
+    box.innerHTML = calMonthHtml(slot);
+  } else if(CAL.view==='week'){
+    const [f, t] = calRange();
+    nav.innerHTML = `<span>${escHtml(calLabel(f))} → ${escHtml(calLabel(t))}</span>`;
+    box.innerHTML = calWeekHtml(slot);
+  } else {
+    const [f, t] = calRange();
+    nav.innerHTML = `<span>${escHtml(f)} → ${escHtml(t)}</span>`;
+    box.innerHTML = calAgendaHtml(slot);
+  }
+}
+
+// ── MONTHLY: 6×7 grid ──
+function calDot(e){
+  const nc = calNotConfirmed(e);
+  return `<span class="cal-ev-dot reg-${calRegion(e.event_type)}${nc ? ' prov' : ''}" data-uid="${escHtml(e.event_uid)}" onclick="event.stopPropagation();calOpenEvent(this.dataset.uid)" title="${escHtml(`${e.event_type} · ${e.status} · ${calTimesText(e.event_ts)}${e.impact_session ? ' → NSE session '+e.impact_session : ''} — ${e.title||''}`)}"></span>`;
+}
+function calMonthHtml(slot){
+  const start = calGridStart(), today = istToday();
+  let h = '<div class="cal-grid">' + CAL_DOW.map(d=>`<div class="cal-dow">${d}</div>`).join('');
+  for(let i=0;i<42;i++){
+    const iso = calAdd(start, i), info = calDayInfo(iso);
+    const [tag, tagc] = calDayTag(info);
+    const cls = ['cal-cell', iso.slice(0,7)!==CAL.month ? 'out' : '', info.closed ? 'closed' : '',
+                 iso===today ? 'today' : '', CAL.sel && CAL.sel.kind==='day' && CAL.sel.iso===iso ? 'sel' : ''].join(' ');
+    const evs = calEventsOn(iso, slot);
+    h += `<div class="${cls}" data-day="${iso}" onclick="calOpenDay('${iso}')">
+      <div class="cal-dn"><span>${calD(iso).getUTCDate()}</span><span class="cal-tag ${tagc}">${escHtml(tag)}</span></div>
+      ${calExpBadge(info)}
+      <div class="cal-dots">${evs.map(calDot).join('')}</div>
+      ${calGateMini(info)}
+      ${calRiskChip()}
+    </div>`;
+  }
+  return h + '</div><div class="muted mt8" style="font-size:10px">Dots sit on the IST calendar date of the release; the NSE session an event hits (the gate\'s 15:30-close rule) is in its detail. Days outside the /upcoming horizon carry no trading-day marking beyond weekends. Risk heat: every day PENDING until Stage 4.</div>';
+}
+
+// ── WEEKLY: next 7 calendar days ──
+function calProfileRows(info){
+  if(info.hitsState==='UNAVAILABLE')
+    return `<div>${calGatePill('UNAVAILABLE', (CAL.up.event_hits||{}).reason)} <span class="cal-ts">gate event flags unavailable</span></div>`;
+  if(!CAL.up) return `<div class="cal-ts">${CAL.upErr ? 'gate flags unavailable (fetch failed)' : 'loading gate flags…'}</div>`;
+  if(!info.hits) return `<div class="cal-ts">${info.closed ? 'no session — exchange closed' : (info.known ? 'no gate evaluation for this date' : 'outside the /upcoming horizon')}</div>`;
+  const pw = (CAL.up.event_hits||{}).profile_windows || {};
+  return calProfiles().map(pid=>{
+    const p = (info.hits.profiles||{})[pid] || {};
+    const off = (p.hit_offsets||[]).length ? ` @+${p.hit_offsets.join(',+')}` : '';
+    return `<div style="display:grid;grid-template-columns:1fr auto 44px;gap:6px;align-items:center;font-size:10px;margin-bottom:2px"><span title="event window ${escHtml(pw[pid])} session(s)">${escHtml(pid)} (${escHtml(pw[pid])})</span>${calGatePill(p.state, p.reason)}<span class="tr-hash">${escHtml(off)}</span></div>`;
+  }).join('');
+}
+function calEvCard(e, opts){
+  const reg = calRegion(e.event_type), cancel = e.status==='CANCELLED';
+  const imp = e.impact_session && e.impact_session !== calEvDay(e) ? `<div class="cal-ts">→ hits NSE session ${escHtml(e.impact_session)}</div>` : '';
+  return `<div class="cal-ev r-${reg}${cancel ? ' cancel' : ''}" data-uid="${escHtml(e.event_uid)}" onclick="event.stopPropagation();calOpenEvent(this.dataset.uid)">
+    <div class="cal-ev-t">${escHtml(e.title||e.event_type)}</div>
+    <div>${calTimesShort(e.event_ts)}</div>
+    <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span class="reg-${reg}" style="font-size:10px;font-weight:700">${calCountry(e.event_type)}</span><span class="tr-hash">${escHtml(e.event_type)}</span>${calStatus(e.status)}${calManual(e)}</div>
+    ${imp}${opts && opts.risk ? calRiskChip() : ''}
+  </div>`;
+}
+function calWeekHtml(slot){
+  const [f] = calRange(), today = istToday();
+  let h = '<div class="cal-week-wrap"><div class="cal-week">';
+  for(let i=0;i<7;i++){
+    const iso = calAdd(f, i), info = calDayInfo(iso), [tag, tagc] = calDayTag(info);
+    const evs = calEventsOn(iso, slot);
+    const gateEvs = info.hits && (info.hits.events||[]).length
+      ? `<div class="cal-sub">gate window events (v1)</div>` + info.hits.events.map(g=>`<div class="cal-ts">${escHtml(g.event_type)} ${escHtml(g.event_date)} · ${calSrcLink(g.source_url, 'source')}</div>`).join('') : '';
+    h += `<div class="cal-wcol${info.closed ? ' closed' : ''}${iso===today ? ' today' : ''}">
+      <div class="cal-whead" onclick="calOpenDay('${iso}')"><span>${escHtml(calLabel(iso))}</span><span class="cal-tag ${tagc}">${escHtml(tag)}</span></div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap">${calExpBadge(info)}${calRiskChip()}</div>
+      <div class="cal-sub">event-blocked at 15:00?</div>${calProfileRows(info)}${gateEvs}
+      <div class="cal-sub">events (${slot && slot.data ? evs.length : '—'})</div>
+      ${slot && slot.err ? '<div class="cal-ts">events unavailable</div>' : (evs.map(e=>calEvCard(e)).join('') || (slot && slot.data ? '<div class="cal-ts">none scheduled</div>' : ''))}
+    </div>`;
+  }
+  return h + '</div></div><div class="muted mt8" style="font-size:10px">Profile flags are the gate\'s own event window (RELAXED 1 · BALANCED 2 · STRICT 3 sessions) evaluated at each session\'s 15:00 IST decision against the v1 event tables. CLEAR is the gate\'s event check only — it is not a risk score.</div>';
+}
+
+// ── AGENDA: chronological list with filters ──
+function calSetFilt(k, v){ CAL.filt[k] = v; calRender(); }
+function calAgendaHtml(slot){
+  const [rf, rt] = calRange();
+  const all = ((slot && slot.data && slot.data.events) || []).filter(e=>calEvDay(e)>=rf && calEvDay(e)<=rt)
+    .sort((a,b)=>calEvSortKey(a)<calEvSortKey(b)?-1:1);
+  const types = [...new Set(all.map(e=>e.event_type))].sort();
+  const F = CAL.filt;
+  const opt = (v, cur, lab) => `<option value="${escHtml(v)}"${v===cur ? ' selected' : ''}>${escHtml(lab||v||'all')}</option>`;
+  const filters = `<div class="tr-filters">
+    <div><label for="cal-f-region">Country</label><select id="cal-f-region" onchange="calSetFilt('region', this.value)">${['', 'IN', 'US', 'EU', 'GLOBAL'].map(v=>opt(v, F.region, v==='GLOBAL' ? 'global (UK · JP · other)' : v)).join('')}</select></div>
+    <div><label for="cal-f-type">Category (event type)</label><select id="cal-f-type" onchange="calSetFilt('type', this.value)">${opt('', F.type)}${types.map(v=>opt(v, F.type)).join('')}</select></div>
+    <div><label for="cal-f-status">Status</label><select id="cal-f-status" onchange="calSetFilt('status', this.value)">${opt('', F.status)}${CAL_STATUSES.map(v=>opt(v, F.status)).join('')}${opt('MANUAL', F.status, 'MANUAL (entered by hand)')}</select></div>
+  </div>`;
+  const rows = all.filter(e=>(!F.region || calRegion(e.event_type)===F.region)
+      && (!F.type || e.event_type===F.type)
+      && (!F.status || (F.status==='MANUAL' ? !!(e.provenance||{}).entered_manually : e.status===F.status)));
+  const body = rows.map(e=>{
+    const p = calTimesParts(e.event_ts);
+    const imp = e.impact_session ? `${escHtml(e.impact_session)} <span class="tr-hash">${escHtml(CAL_DOW[calDow(e.impact_session)])}</span>` : '<span class="muted">—</span>';
+    return `<tr class="tr-click${e.status==='CANCELLED' ? ' cal-cancel' : ''}" data-uid="${escHtml(e.event_uid)}" onclick="calOpenEvent(this.dataset.uid)">
+      <td>${p ? `<b>${escHtml(p[0])}</b>` : `${escHtml(e.event_date)} <span class="tr-hash">time TBA</span>`}</td>
+      <td class="cal-l cal-ts">${p ? escHtml(p[1]) : 'date only (no origin time)'}</td>
+      <td class="cal-l tr-reason">${escHtml(e.title||'')}</td>
+      <td class="cal-l"><span class="reg-${calRegion(e.event_type)}" style="font-weight:700">${calCountry(e.event_type)}</span> <span class="tr-hash">${escHtml(e.event_type)}</span></td>
+      <td>${calStatus(e.status)}${calManual(e)}</td>
+      <td onclick="event.stopPropagation()" style="white-space:nowrap">${calSrcLink(e.source_url, 'source ↗')}</td>
+      <td>${imp}</td>
+      <td>${calRiskChip()}</td></tr>`;
+  }).join('');
+  const empty = slot && slot.err ? 'events unavailable (see chip above)' : (slot && slot.data ? 'No events match the filters' : 'Loading…');
+  return filters + `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>IST</th><th class="cal-l">origin time</th><th class="cal-l">title</th><th class="cal-l">country · type</th><th>status</th><th>source</th><th>NSE session hit</th><th>risk</th></tr></thead>
+    <tbody>${body || `<tr><td colspan="8" class="empty">${empty}</td></tr>`}</tbody></table></div>
+    <div class="muted mt8" style="font-size:10px">${rows.length} of ${all.length} event(s) · ${slot && slot.data ? `GET /api/calendar/events ${escHtml(slot.data.filters ? slot.data.filters.from+' → '+slot.data.filters.to : '')}` : ''}</div>`;
+}
+
+// ── DETAIL drawer ──
+function calSelectCells(){
+  document.querySelectorAll('#cal-view [data-day]').forEach(c=>c.classList.toggle('sel', !!(CAL.sel && CAL.sel.kind==='day' && CAL.sel.iso===c.dataset.day)));
+}
+function calOpenDay(iso){
+  CAL.sel = {kind:'day', iso};
+  calSelectCells();
+  calRenderDetail();
+  if(!CAL.dayCov[iso]){
+    const slot = CAL.dayCov[iso] = {data:null, err:null};
+    api(`/api/calendar/coverage?date=${iso}`).then(d=>{ slot.data = d; }, e=>{ slot.err = e.message; })
+      .then(()=>{ if(CAL.sel && CAL.sel.kind==='day' && CAL.sel.iso===iso) calRenderDetail(); });
+  }
+  calEnsureDayEvents(iso);
+}
+function calEnsureDayEvents(iso){
+  // a day clicked in the current view is inside a fetched (or in-flight) range already
+  if(Object.entries(CAL.ev).some(([k, s])=>!(s.done && s.err) && k.split('|')[0]<=iso && k.split('|')[1]>=iso)) return;
+  calFetchEvents(calAdd(iso, -1), calAdd(iso, 1)).then(()=>calRenderDetail());
+}
+function calOpenEvent(uid){
+  CAL.sel = {kind:'event', uid};
+  calSelectCells();
+  calRenderDetail();
+}
+function calDayEvents(iso){
+  const seen = {}, out = [];
+  Object.values(CAL.byUid).forEach(e=>{
+    if((calEvDay(e)===iso || e.impact_session===iso) && !seen[e.event_uid]){ seen[e.event_uid] = 1; out.push(e); }
+  });
+  return out.sort((a,b)=>calEvSortKey(a)<calEvSortKey(b)?-1:1);
+}
+function calPendingBox(){
+  return `<div class="cal-sub">event risk</div><div class="cal-pending"><b>Risk scores arrive in Stage 4.</b> State <span class="tr-hash">${CAL_RISK_STATE}</span> — ${escHtml(calRiskNote())}. No number is shown, and absence of a score is not LOW.</div>`;
+}
+function calRenderDetail(){
+  const box = el('cal-detail');
+  if(!box || !CAL.sel) return;
+  box.innerHTML = CAL.sel.kind==='day' ? calDayDetail(CAL.sel.iso) : calEventDetail(CAL.sel.uid);
+}
+function calDayDetail(iso){
+  const info = calDayInfo(iso), s = info.session;
+  const trading = info.weekend ? 'closed (weekend)' : info.closed ? 'closed (NSE holiday)'
+                : info.todaySession ? "today's session (from /coverage; the /upcoming ladder starts at the next session)"
+                : s ? `trading session${s.calendar_unverified ? ' — holiday list not yet verified for this date' : ''}`
+                : CAL.upErr ? 'unknown — /upcoming failed' : !CAL.up ? 'loading…' : 'unknown — outside the /upcoming horizon';
+  let h = `<div class="card-title">Day · ${escHtml(calLabel(iso))} ${iso.slice(0,4)} <span class="badge-sm">${escHtml(iso)}</span></div>
+    <div class="cal-dkv"><span class="k">exchange</span><span class="v">${escHtml(trading)}</span>
+    <span class="k">expiry today</span><span class="v">${info.listed ? '<span class="cal-exp">listed NIFTY expiry</span>' : info.projected ? '<span class="cal-exp proj">projected weekly expiry</span>' : (CAL.up ? 'none' : '—')}</span>`;
+  if(s){
+    const cand = s.candidate;
+    h += `<span class="k">candidate expiry</span><span class="v">${cand ? `${escHtml(cand.expiry)} · ${trDash(cand.dte)} DTE${cand.projected ? ' <span class="cal-badge">projected</span>' : ''}` : 'none in the 11–17d window'}</span>
+      <span class="k">expiries in window</span><span class="v">${(s.dtes||[]).map(w=>`${escHtml(w.expiry)} (${escHtml(w.dte)}d${w.projected ? ' · proj' : ''})`).join(', ') || '—'}</span>
+      <span class="k">hard calendar screen</span><span class="v">${s.eligible ? '<span class="tr-st ok">POSSIBLE</span> <span class="tr-hash">gates decide at 15:00</span>' : '<span class="tr-st na">not possible</span>'}</span>`;
+  }
+  h += '</div>';
+  h += `<div class="cal-sub">gate event window at this session's 15:00 decision</div>${calProfileRows(info)}`;
+  if(info.hits && (info.hits.events||[]).length)
+    h += info.hits.events.map(g=>`<div class="cal-ts">v1: ${escHtml(g.event_type)} ${escHtml(g.event_date)} — ${escHtml(g.title||'')} · ${calSrcLink(g.source_url, 'source ↗')}</div>`).join('');
+  const evs = calDayEvents(iso);
+  h += `<div class="cal-sub">events on / hitting this day (${evs.length})</div>`;
+  h += evs.map(e=>calEvCard(e)).join('') || '<div class="cal-ts">none known in the fetched range</div>';
+  const cv = CAL.dayCov[iso];
+  h += '<div class="cal-sub">calendar coverage for this decision date</div>';
+  if(!cv || (!cv.data && !cv.err)) h += '<div class="cal-load"><span class="spin"></span> /api/calendar/coverage…</div>';
+  else if(cv.err) h += `<span class="cal-err">coverage unavailable — ${escHtml(cv.err)} (treat as NOT covered)</span>`;
+  else h += calCoverageBlock(cv.data);
+  return h + calPendingBox();
+}
+// the honest horizon first: the end of the UNBROKEN covered() run
+// (contiguous_covered_to); covers_to (the latest doc's horizon, which may sit
+// beyond a gap) only as secondary text
+function calCovHorizon(t){
+  const main = t.contiguous_covered_to
+    ? `covered to ${escHtml(t.contiguous_covered_to)}${t.days_until_contiguous_end!=null ? ` <b>${escHtml(t.days_until_contiguous_end)}d</b>` : ''}`
+    : 'not covered now';
+  const latest = t.covers_to && t.covers_to !== t.contiguous_covered_to ? ` <span class="tr-hash">latest doc to ${escHtml(t.covers_to)}</span>` : '';
+  return main + latest;
+}
+function calCoverageBlock(c){
+  const full = c.calendar_available && c.covered_through_offset >= c.max_offset;
+  const unc = Object.entries(c.uncovered||{}).map(([t, r])=>`${escHtml(t)} ${escHtml((r||[]).join('..'))}`).join('; ');
+  const rows = (c.per_type||[]).map(t=>`<tr><td>${escHtml(t.event_type)}</td><td>${(t.offsets||[]).map(o=>`<span class="tr-gp ${o.covered ? 'passed' : 'failed'}" title="offset ${o.offset} · ${escHtml(o.session)} · ${o.covered ? 'covered' : 'NOT covered'}"></span>`).join('')}</td><td style="white-space:nowrap">${calCovHorizon(t)}</td></tr>`).join('');
+  return `<div class="cal-dkv">
+      <span class="k">decision</span><span class="v">${calStamp(c.decision_ts_utc)} <span class="tr-hash">session ${escHtml(c.decision_session)}${c.decision_session!==c.decision_date ? ' (rolled from '+escHtml(c.decision_date)+')' : ''}</span></span>
+      <span class="k">covered through</span><span class="v"><span class="tr-st ${full ? 'ok' : 'rej'}">offset ${trDash(c.covered_through_offset)} / ${trDash(c.max_offset)}</span></span>
+      <span class="k">reason</span><span class="v">${escHtml(c.reason||'')}</span>
+      ${unc ? `<span class="k">uncovered</span><span class="v">${unc}</span>` : ''}
+    </div>
+    <div class="tbl-wrap mt8"><table class="tbl cal-ctbl"><thead><tr><th>required type</th><th>offsets 0..3</th><th>covered to (unbroken)</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function calEventDetail(uid){
+  const e = CAL.byUid[uid];
+  if(!e){
+    if(!CAL.revs[uid]) calLoadRevisions(uid);
+    const r = CAL.revs[uid];
+    if(r && r.data && r.data.head){ CAL.byUid[uid] = r.data.head; return calEventDetail(uid); }
+    return r && r.err ? `<span class="cal-err">event ${escHtml(uid)} unavailable — ${escHtml(r.err)}</span>` : '<div class="cal-load"><span class="spin"></span> loading event…</div>';
+  }
+  const p = e.provenance || {}, reg = calRegion(e.event_type);
+  const meet = e.meeting_start || e.meeting_end ? `${trDash(e.meeting_start)} → ${trDash(e.meeting_end)} <span class="tr-hash">meeting dates (origin calendar)</span>` : '—';
+  let h = `<div class="card-title">Event <span class="badge-sm">${escHtml(e.event_uid)}</span></div>
+    <div style="font-weight:700;margin-bottom:6px">${escHtml(e.title||e.event_type)}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><span class="reg-${reg}" style="font-weight:700">${calCountry(e.event_type)}</span><span class="tr-hash">${escHtml(e.event_type)}</span>${calStatus(e.status)}${calManual(e)}<span class="tr-hash">${e.is_confirmed ? 'confirmed-grade' : e.is_provisional ? 'provisional-grade' : ''}</span></div>
+    <div class="cal-dkv">
+      <span class="k">event date</span><span class="v">${trDash(e.event_date)}</span>
+      <span class="k">release time</span><span class="v">${calTimes(e.event_ts)}</span>
+      <span class="k">decision published</span><span class="v">${e.decision_ts ? calTimes(e.decision_ts) : '—'}</span>
+      <span class="k">meeting</span><span class="v">${meet}</span>
+      <span class="k">NSE session hit</span><span class="v">${e.impact_session ? `${escHtml(e.impact_session)} (${escHtml(CAL_DOW[calDow(e.impact_session)])}) <span class="tr-hash">${e.event_ts ? 'first session whose 15:30 IST close ≥ the release instant' : 'date-only event — mapped by its date'}</span>` : '<span class="muted">unmapped</span>'}</span>
+      <span class="k">cluster</span><span class="v tr-hash">${trDash(e.cluster_key)}</span>
+    </div>
+    <div class="cal-sub">provenance</div>
+    <div class="cal-dkv">
+      <span class="k">source</span><span class="v">${calSrcLink(e.source_url)} <span class="tr-hash">${trDash(e.source_id)}</span></span>
+      <span class="k">first discovered</span><span class="v">${calStamp(p.first_discovered)}</span>
+      <span class="k">last verified</span><span class="v">${p.last_verified ? calStamp(p.last_verified) : '<span class="muted">never re-verified</span>'}</span>
+      <span class="k">known at</span><span class="v">${p.known_at ? calStamp(p.known_at) : '<span class="muted">not recorded</span>'}${p.known_at_basis ? ` <span class="tr-hash">${escHtml(p.known_at_basis)}</span>` : ''}</span>
+      <span class="k">flags</span><span class="v">${p.backfilled ? '<span class="cal-st ESTIMATED" title="hindsight-only: excluded from historical eligibility">BACKFILLED</span> ' : ''}${p.gate_exported ? '<span class="cal-st CONFIRMED">gate-exported</span> ' : '<span class="tr-hash">not in the gate tables</span> '}${p.entered_manually ? '<span class="cal-st MANUAL">manual</span>' : ''}</span>
+      <span class="k">source doc</span><span class="v">${trShortHash(p.source_doc_sha256)}</span>
+      <span class="k">revisions</span><span class="v">${escHtml(p.revision_count)} — <a href="#" data-uid="${escHtml(e.event_uid)}" onclick="calLoadRevisions(this.dataset.uid, true);return false">${CAL.revs[uid] && CAL.revs[uid].open ? 'refresh' : 'show'} revision list</a></span>
+    </div>
+    <div id="cal-revs">${calRevisionsHtml(uid)}</div>`;
+  return h + calPendingBox();
+}
+function calLoadRevisions(uid, open){
+  const prev = CAL.revs[uid];
+  const slot = CAL.revs[uid] = {data:null, err:null, open:!!(open || (prev && prev.open))};
+  api(`/api/calendar/events/${encodeURIComponent(uid)}/revisions`).then(d=>{ slot.data = d; }, e=>{ slot.err = e.message; })
+    .then(()=>{ if(CAL.sel && CAL.sel.kind==='event' && CAL.sel.uid===uid) calRenderDetail(); });
+  if(open) calRenderDetail();
+}
+function calChangeNote(n){
+  if(!n) return '';
+  try{
+    const j = JSON.parse(n);
+    if(j && typeof j==='object')
+      return Object.entries(j).map(([k, v])=>`<div class="tr-hash">${escHtml(k)}: ${k==='basis_url' && v ? calSrcLink(v) : escHtml(typeof v==='object' ? JSON.stringify(v) : String(v))}</div>`).join('');
+  }catch(_){ /* plain text note */ }
+  return `<div class="tr-hash">${escHtml(n)}</div>`;
+}
+function calRevisionsHtml(uid){
+  const r = CAL.revs[uid];
+  if(!r || !r.open) return '';
+  if(r.err) return `<span class="cal-err">revisions unavailable — ${escHtml(r.err)}</span>`;
+  if(!r.data) return '<div class="cal-load"><span class="spin"></span> /revisions…</div>';
+  const rows = (r.data.revisions||[]).map(v=>{
+    const sn = v.snapshot || {};
+    return `<tr><td>#${escHtml(v.revision_seq)}</td><td class="cal-l">${calStamp(v.recorded_at)}<div class="tr-hash">${escHtml(v.entered_by||'')}</div></td>
+      <td class="cal-l"><b>${escHtml(v.change_kind||'')}</b>${calChangeNote(v.change_note)}</td>
+      <td class="cal-l">${escHtml(sn.event_date||'')} ${calStatus(sn.status)}<div>${calTimes(sn.event_ts)}</div><div class="tr-hash">${calSrcLink(sn.source_url, sn.source_id||'source')}</div></td></tr>`;
+  }).join('');
+  return `<div class="cal-sub">revision chain (${escHtml(r.data.revision_count)}, oldest first — appended, never edited)</div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>seq</th><th class="cal-l">recorded</th><th class="cal-l">change</th><th class="cal-l">snapshot</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="empty">no revisions</td></tr>'}</tbody></table></div>`;
+}
+
+// ── header strip: feed health + gate coverage (each its own fetch) ──
+function calHealthDot(s){
+  return s==='OK' ? 'ok' : s==='STALE' ? 'stale' : (s==='BLOCKED' || s==='PARSE_FAILED') ? 'err' : (s==='NEVER_FETCHED' || s==='REPLAY_ONLY') ? 'never' : 'off';
+}
+function calRenderHealth(){
+  const box = el('cal-health');
+  if(!box) return;
+  if(CAL.healthErr){ box.innerHTML = `<span class="cal-err">feed health unavailable — /api/calendar/health: ${escHtml(CAL.healthErr)}</span>`; return; }
+  const h = CAL.health; if(!h) return;
+  const src = (h.sources||[]).map(s=>{
+    const lf = s.last_fetch, ls = s.last_success;
+    const tip = [`${s.name} (${s.source_id})`, `tier ${s.tier} · ${s.country} · ${s.feed_type} · ${s.refresh_cadence}${s.enabled ? '' : ' · DISABLED'}`,
+      `state ${s.state}${s.state_reason ? ' — '+s.state_reason : ''}`,
+      `last fetch: ${lf ? calStampText(lf.fetched_at)+' · '+lf.outcome+(lf.error ? ' · '+lf.error : '') : 'never'}`,
+      `last success: ${ls ? calStampText(ls.fetched_at) : 'never'}`,
+      `schedule horizon: ${s.schedule_horizon || '—'}${s.horizon_sessions_remaining!=null ? ' ('+s.horizon_sessions_remaining+' sessions)' : ''}${s.horizon_flag ? ' · '+s.horizon_flag : ''}`].join('\n');
+    return `<span class="cal-src" title="${escHtml(tip)}"><span class="dot ${calHealthDot(s.state)}"></span>${escHtml(s.source_id)} <span class="tr-hash">${escHtml(s.state)}${s.horizon_flag ? ' · '+escHtml(s.horizon_flag) : ''}</span></span>`;
+  }).join('');
+  const hw = (h.horizon_warnings||[]).map(w=>`<span class="cal-warn" title="covers to ${escHtml(w.covers_to||'—')} · ${escHtml(w.sessions_remaining==null ? '—' : w.sessions_remaining)} sessions left">${escHtml(w.event_type)} ${escHtml(w.warning)}</span>`).join('');
+  const sw = (h.source_horizon_warnings||[]).map(w=>`<span class="cal-warn">${escHtml(w.source_id)} ${escHtml(w.flag)} (${escHtml(w.schedule_horizon||'—')})</span>`).join('');
+  const oc = (h.open_conflicts||[]).length
+    ? `<span class="cal-err" title="${escHtml((h.open_conflicts||[]).map(c=>`${c.event_type} ${c.kind}: ${(c.a||{}).event_date} (${(c.a||{}).source_id}) vs ${(c.b||{}).event_date} (${(c.b||{}).source_id})`).join('\n'))}">${h.open_conflicts.length} open conflict(s)</span>` : '';
+  box.innerHTML = (src || '<span class="cal-warn">no sources registered</span>') + hw + sw + oc + `<span class="tr-hash">as of ${calStamp(h.generated_at_utc)}</span>`;
+}
+function calRenderCoverage(){
+  const box = el('cal-cov'), ban = el('cal-cov-banner');
+  if(!box) return;
+  if(CAL.covErr){
+    box.innerHTML = `<span class="cal-err">coverage unavailable — /api/calendar/coverage: ${escHtml(CAL.covErr)}</span>`;
+    ban.innerHTML = '<div class="alert warn"><span><b>CALENDAR COVERAGE UNKNOWN</b> — the coverage check could not be loaded; treat the gate window as not covered.</span></div>';
+    return;
+  }
+  const c = CAL.cov; if(!c) return;
+  const full = c.calendar_available && c.covered_through_offset >= c.max_offset;
+  const unc = Object.entries(c.uncovered||{}).map(([t, r])=>`${t} ${(r||[]).join('..')}`).join('; ');
+  const short = (c.per_type||[]).filter(t=>t.days_until_contiguous_end==null || t.covered_through_offset < c.max_offset)
+    .map(t=>`<span class="cal-warn">${escHtml(t.event_type)} ${calCovHorizon(t)}</span>`).join('');
+  box.innerHTML = `<span class="tr-st ${full ? 'ok' : 'rej'}" title="${escHtml(c.reason||'')}">${full ? 'COVERED' : 'INCOMPLETE'} · offset ${trDash(c.covered_through_offset)} / ${trDash(c.max_offset)}</span>
+    <span class="cal-ts">decision ${calStamp(c.decision_ts_utc)} · session ${escHtml(c.decision_session)} · ${escHtml((c.required_types||[]).length)} required types</span>${short}`;
+  ban.innerHTML = full ? '' : `<div class="alert danger"><span><b>CALENDAR COVERAGE INCOMPLETE</b> — ${escHtml(c.reason||'')}${unc ? ' · uncovered: '+escHtml(unc) : ''}</span></div>`;
+}
+
 // ══ TRADING RULES (IRON_CONDOR_V1) ═════════════════════════════════════════
 // Read-only views over /api/rules, /api/experiments* and /api/paper/*, plus
 // the POST that starts ONE experiment run.  Every number is a field of an API
@@ -2902,6 +3604,8 @@ function trRenderModels(){
 }
 
 function trSub(name){
+  // G is an alias: the ladder now lives in the CALENDAR & EVENT RISK tab (pane a)
+  if(name==='G'){ switchTab('calendar'); return; }
   TR.sub = name;
   document.querySelectorAll('#tr-subtabs .pill').forEach(b=>b.classList.toggle('active', b.dataset.sub===name));
   ['A','B','C','D','E','F','G'].forEach(k=>{ const s=el('tr-sec-'+k); if(s) s.style.display = k===name ? 'block' : 'none'; });
@@ -2913,7 +3617,6 @@ function trSub(name){
   if(name==='D') trExitLog(TR.dPage);
   if(name==='E') trRenderMonthly();
   if(name==='F') trRenderRuns();
-  if(name==='G') trLoadCalendar();
 }
 
 // ── G: Trading Calendar — GET /api/calendar/upcoming (hard calendar screen;
@@ -2953,7 +3656,7 @@ function trRenderCalendar(){
   });
   el('tr-g-dte').textContent = s.dte_eligible_days_per_month==null ? '—' : String(s.dte_eligible_days_per_month);
   el('tr-g-horizon').textContent = `of ~21 sessions · ${trDash(s.eligible_sessions_in_horizon)}/${trDash(s.sessions_in_horizon)} possible in the next ${trDash(d.days)}d`;
-  el('tr-g-gen').textContent = `${trDash(d.start)} → ${trDash(d.end)} · generated ${trDash(fmtTs(d.generated_at_ist))}`;
+  el('tr-g-gen').textContent = `${trDash(d.start)} → ${trDash(d.end)} · generated ${calStampText(d.generated_at_ist)}`;   // IST + its UTC clock, like every calendar stamp
   const note = el('tr-g-note');
   if(s.primaries_blocked_note){ note.style.display='flex'; note.textContent = s.primaries_blocked_note; }
   const prov = el('tr-g-prov');

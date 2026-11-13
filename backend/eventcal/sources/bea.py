@@ -25,7 +25,7 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 from ..normalize import NormalizedEvent, normalize_event
-from .base import BaseFetcher, FetchResult, ParseError
+from .base import BaseFetcher, FetchResult, ParseError, tls_context
 
 BEA_URL = "https://apps.bea.gov/API/signup/release_dates.json"
 
@@ -114,7 +114,7 @@ class BEAReleaseDatesFetcher(BaseFetcher):
     def fetch(self) -> FetchResult:
         req = urllib.request.Request(self.url, headers={"User-Agent": self.user_agent()})
         t0 = time.monotonic()
-        with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+        with urllib.request.urlopen(req, context=tls_context(), timeout=self.timeout_s) as resp:
             content = resp.read()
             status: Optional[int] = getattr(resp, "status", None)
         latency_ms = int((time.monotonic() - t0) * 1000)

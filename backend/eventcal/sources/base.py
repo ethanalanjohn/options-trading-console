@@ -19,6 +19,30 @@ from typing import Optional, Protocol, Sequence, runtime_checkable
 from sqlalchemy.orm import Session
 
 from .. import store
+
+
+# ---------------------------------------------------------------------------
+# TLS: verify certificates against certifi's CA bundle.
+# ---------------------------------------------------------------------------
+# The python.org macOS framework build ships no system CA bundle for the
+# stdlib ssl module (until "Install Certificates.command" is run), so a bare
+# urlopen() fails CERTIFICATE_VERIFY_FAILED on every https source.  certifi is
+# already installed as a dependency of `requests`.  Verification is NEVER
+# disabled: without certifi we fall back to the stdlib default context, which
+# then fails loudly, as the parse/fetch-failure contract requires.
+_TLS_CONTEXT = None
+
+
+def tls_context():
+    global _TLS_CONTEXT
+    if _TLS_CONTEXT is None:
+        import ssl
+        try:
+            import certifi
+            _TLS_CONTEXT = ssl.create_default_context(cafile=certifi.where())
+        except ImportError:                      # pragma: no cover
+            _TLS_CONTEXT = ssl.create_default_context()
+    return _TLS_CONTEXT
 from ..normalize import NormalizedEvent
 
 # Generic, privacy-preserving client identification (no personal details).

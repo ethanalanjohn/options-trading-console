@@ -29,7 +29,7 @@ import time
 import urllib.request
 
 from ..normalize import NormalizedEvent, normalize_event
-from .base import BaseFetcher, FetchResult, ParseError
+from .base import BaseFetcher, FetchResult, ParseError, tls_context
 
 SOURCE_ID = "BOE_MPC_DATES"
 URL = "https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates"
@@ -116,7 +116,7 @@ class BoeMpcFetcher(BaseFetcher):
     def fetch(self) -> FetchResult:
         req = urllib.request.Request(self.url, headers={"User-Agent": self.user_agent()})
         t0 = time.monotonic()
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, context=tls_context(), timeout=30) as resp:
             raw = resp.read()
             http_status = resp.status
         latency_ms = int((time.monotonic() - t0) * 1000)

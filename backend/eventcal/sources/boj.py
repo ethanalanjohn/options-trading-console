@@ -31,7 +31,7 @@ import time
 import urllib.request
 
 from ..normalize import NormalizedEvent, normalize_event
-from .base import BaseFetcher, FetchResult, ParseError
+from .base import BaseFetcher, FetchResult, ParseError, tls_context
 
 SOURCE_ID = "BOJ_MPM_SCHEDULE"
 URL = "https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm"
@@ -127,7 +127,7 @@ class BojMpmFetcher(BaseFetcher):
     def fetch(self) -> FetchResult:
         req = urllib.request.Request(self.url, headers={"User-Agent": self.user_agent()})
         t0 = time.monotonic()
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, context=tls_context(), timeout=30) as resp:
             raw = resp.read()
             http_status = resp.status
         latency_ms = int((time.monotonic() - t0) * 1000)

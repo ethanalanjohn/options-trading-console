@@ -57,7 +57,8 @@ class TestTabWiring:
 
     def test_switch_tab_keeps_every_other_tab(self):
         body = _fn("switchTab")
-        assert "['dashboard','regime','chain','ticket','positions','backtest','risk','rules']" in body
+        # Stage 3 (CALENDAR_EVENT_RISK_SPECIFICATION.md §5): exactly one entry appended
+        assert "['dashboard','regime','chain','ticket','positions','backtest','risk','rules','calendar']" in body
         for t in ("dashboard", "regime", "chain", "ticket", "positions", "backtest", "risk"):
             assert f"switchTab('{t}')" in HTML and f'id="page-{t}"' in HTML
         assert "if(name==='rules') loadTradingRules();" in body

@@ -296,7 +296,9 @@ def test_listed_future_expiries_empty_db(db_session):
 @pytest.fixture()
 def client(db_session):
     from fastapi import FastAPI
-    from backend.api.routes import trading_calendar as trading_calendar_routes
+    # Stage 3: the handler moved verbatim into routes/calendar.py (G-tab
+    # absorption, spec §5); same path, same shape — this suite pins it.
+    from backend.api.routes import calendar as trading_calendar_routes
 
     app = FastAPI()
     app.include_router(trading_calendar_routes.router, prefix="/api")

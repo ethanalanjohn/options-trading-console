@@ -47,7 +47,7 @@ from dataclasses import dataclass
 from typing import Optional, Sequence
 
 from ..normalize import NormalizedEvent, normalize_event, to_utc_iso
-from .base import BaseFetcher, FetchResult, ParseError
+from .base import BaseFetcher, FetchResult, ParseError, tls_context
 
 SOURCE_ID = "RBI_MPC_SCHEDULE"
 URL = "https://www.rbi.org.in/Scripts/Annualpolicy.aspx"       # canonical (new portal 301s back)
@@ -149,7 +149,7 @@ class RbiMpcScheduleFetcher(BaseFetcher):
     def fetch(self) -> FetchResult:
         req = urllib.request.Request(self.url, headers={"User-Agent": self.user_agent()})
         t0 = time.monotonic()
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, context=tls_context(), timeout=30) as resp:
             raw = resp.read()
             http_status = resp.status
         latency_ms = int((time.monotonic() - t0) * 1000)
@@ -282,7 +282,7 @@ class RbiPressRss:
         """Network step (never exercised by tests): returns (items, sha256,
         http_status); malformed feed content raises ParseError."""
         req = urllib.request.Request(self.url, headers={"User-Agent": self.user_agent()})
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, context=tls_context(), timeout=30) as resp:
             raw = resp.read()
             http_status = resp.status
         return parse_rss(raw), hashlib.sha256(raw).hexdigest(), http_status

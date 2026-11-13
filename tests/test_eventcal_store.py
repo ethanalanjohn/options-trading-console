@@ -555,3 +555,27 @@ class TestDedup:
         assert head.cluster_key == DD.cluster_key("IN_CPI", "2026-12-12")
         ST.revise_event(db, head.event_uid, {"event_date": "2026-12-14"}, entered_by="fetcher:MOSPI_ARC")
         assert head.cluster_key == DD.cluster_key("IN_CPI", "2026-12-14")
+
+
+# ── TLS: certificates are always verified (live ingest 2026-11-13 failed
+#    CERTIFICATE_VERIFY_FAILED on all 9 feeds: python.org macOS build has no
+#    stdlib CA bundle) ─────────────────────────────────────────────────────────
+
+def test_tls_context_verifies_certificates_and_hostnames():
+    import ssl
+    from backend.eventcal.sources.base import tls_context
+    ctx = tls_context()
+    assert ctx.verify_mode == ssl.CERT_REQUIRED
+    assert ctx.check_hostname is True
+    assert ctx.cert_store_stats()["x509_ca"] > 50      # a real CA bundle is loaded
+
+
+def test_every_fetcher_urlopen_passes_the_tls_context():
+    import pathlib, re
+    src = pathlib.Path(__file__).resolve().parents[1] / "backend/eventcal/sources"
+    bare = []
+    for f in src.glob("*.py"):
+        for line in f.read_text().splitlines():
+            if "urllib.request.urlopen(" in line and "context=tls_context()" not in line:
+                bare.append(f"{f.name}: {line.strip()}")
+    assert bare == []
