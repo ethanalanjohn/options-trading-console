@@ -48,6 +48,37 @@ from ..normalize import NormalizedEvent
 # Generic, privacy-preserving client identification (no personal details).
 GENERIC_UA = "irondesk-eventcal/1.0 (+automated economic-calendar client)"
 
+
+def contact_email() -> Optional[str]:
+    """Operator contact for publishers whose access policy asks automated
+    clients to identify themselves (BLS).  Never in code or config.toml:
+    env IRONDESK_EVENTCAL_CONTACT wins, else [eventcal] contact_email in the
+    git-ignored secrets.toml next to config.toml.  None when unset."""
+    import os
+    v = (os.environ.get("IRONDESK_EVENTCAL_CONTACT") or "").strip()
+    if v:
+        return v
+    try:
+        import tomllib
+        from backend.settings import _find_config
+        sec = _find_config().with_name("secrets.toml")
+        if sec.exists():
+            with open(sec, "rb") as f:
+                v = str((tomllib.load(f).get("eventcal") or {}).get("contact_email") or "").strip()
+            return v or None
+    except Exception:
+        return None
+    return None
+
+
+def identified_ua() -> str:
+    """UA for identified_ua fetchers: the generic client plus the operator
+    contact when one is configured (falls back to GENERIC_UA otherwise, which
+    such publishers may refuse - surfaced as BLOCKED in /health)."""
+    c = contact_email()
+    return (f"irondesk-eventcal/1.0 (automated economic-calendar client; contact: {c})"
+            if c else GENERIC_UA)
+
 CADENCES = ("daily", "weekly", "quarterly", "manual")
 
 
@@ -101,7 +132,8 @@ class BaseFetcher:
     identified_ua: bool = False
 
     def user_agent(self) -> str:
-        return GENERIC_UA
+        # The contact is sent ONLY to publishers whose policy asks for it.
+        return identified_ua() if self.identified_ua else GENERIC_UA
 
     def _no_silent_empty(self, events: Sequence[NormalizedEvent]) -> None:
         if not events:

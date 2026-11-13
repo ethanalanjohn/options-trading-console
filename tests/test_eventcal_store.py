@@ -579,3 +579,38 @@ def test_every_fetcher_urlopen_passes_the_tls_context():
             if "urllib.request.urlopen(" in line and "context=tls_context()" not in line:
                 bare.append(f"{f.name}: {line.strip()}")
     assert bare == []
+
+
+# ── Operator contact in the User-Agent (BLS access policy) ───────────────────
+
+def test_contact_is_sent_only_to_identified_publishers(monkeypatch):
+    from backend.eventcal.sources import base
+    from backend.eventcal.sources.bls import BLSScheduleFetcher
+    monkeypatch.setenv("IRONDESK_EVENTCAL_CONTACT", "ops@example.org")
+    bls = [c for c in vars(__import__("backend.eventcal.sources.bls", fromlist=["x"])).values()
+           if isinstance(c, type) and getattr(c, "identified_ua", False)]
+    assert bls, "BLS fetcher must declare identified_ua"
+    assert "contact: ops@example.org" in base.identified_ua()
+    assert BLSScheduleFetcher.__dict__.get("identified_ua", True) is True
+    # every non-identified fetcher keeps the generic, contact-free UA
+    from backend.eventcal.sources import bea, ecb, boe, boj, mospi, rbi, fomc
+    for mod in (bea, ecb, boe, boj, mospi, rbi, fomc):
+        for c in vars(mod).values():
+            if isinstance(c, type) and issubclass(c, base.BaseFetcher) and c is not base.BaseFetcher:
+                if not c.identified_ua:
+                    assert c.user_agent(object.__new__(c)) == base.GENERIC_UA
+
+
+def test_contact_unset_falls_back_to_generic(monkeypatch):
+    from backend.eventcal.sources import base
+    monkeypatch.delenv("IRONDESK_EVENTCAL_CONTACT", raising=False)
+    monkeypatch.setattr(base, "contact_email", lambda: None)
+    assert base.identified_ua() == base.GENERIC_UA
+
+
+def test_no_email_address_is_committed_in_source():
+    import pathlib, re
+    root = pathlib.Path(__file__).resolve().parents[1] / "backend"
+    hits = [f"{f}" for f in root.rglob("*.py")
+            if re.search(r"[A-Za-z0-9._%+-]+@(gmail|yahoo|outlook|hotmail)\.com", f.read_text())]
+    assert hits == []
