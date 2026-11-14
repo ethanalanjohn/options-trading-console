@@ -12,15 +12,21 @@ Tables register on the app's single Base (backend/db/models.py) and are
 created through the normal metadata path: backend/db/session.create_all_tables
 imports this module and calls ensure_eventcal_triggers so pre-existing DBs
 gain the triggers additively.
+
+Stage 6 phase B adds eventcal_calibration_v1 (pre-registration §6): new and
+additive, created by create_all, append-only with the
+calibration_contracts.CALIBRATION_TRIGGERS (BEFORE UPDATE / BEFORE DELETE
+abort + the BEFORE INSERT no-replace guard).
 """
 from __future__ import annotations
 
 from typing import Optional
 
-from sqlalchemy import Boolean, CheckConstraint, Index, Integer, String, Text, UniqueConstraint, event, text
+from sqlalchemy import Boolean, CheckConstraint, Index, Integer, String, Text, UniqueConstraint, event, inspect, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db.models import Base
+from backend.eventcal.calibration_contracts import CALIBRATION_TRIGGERS
 
 # Lifecycle states — CALENDAR_DATA_QUALITY.md §1
 STATUSES = ("TBA", "ESTIMATED", "PROVISIONAL", "CONFIRMED", "REVISED", "CANCELLED", "COMPLETED")
@@ -277,6 +283,46 @@ CONFLICT_KINDS = ("date_disagreement", "time_disagreement", "cancel_vs_scheduled
 JOB_RUN_OUTCOMES = ("ok", "partial", "failed", "nothing_due", "skipped")
 
 
+class EventcalCalibrationV1(Base):   # Stage 6 phase B — docs/EVENTCAL_PREREGISTRATION.md §6
+    """One row per (calibration run, indicator): every number of the frozen
+    pre-registration's measurement, the verdict (VALIDATED | PROVISIONAL) and
+    the hashes it was measured under.  APPEND-ONLY: BEFORE UPDATE / BEFORE
+    DELETE triggers RAISE(ABORT) and a BEFORE INSERT guard
+    (calibration_contracts.CALIBRATION_TRIGGERS) refuses a second row with the
+    same (calibration_id, run_id, indicator) or id, so INSERT OR REPLACE cannot
+    overwrite a row even on a raw connection.  A label is read through
+    calibration_contracts.label_for (latest row per indicator)."""
+    __tablename__ = "eventcal_calibration_v1"
+    __table_args__ = (
+        UniqueConstraint("calibration_id", "run_id", "indicator", name="uq_eventcal_calibration_v1"),
+        Index("ix_eventcal_calibration_v1_indicator", "indicator", "id"),
+        CheckConstraint("verdict IN ('VALIDATED', 'PROVISIONAL')", name="ck_eventcal_calibration_v1_verdict"),
+        CheckConstraint("indicator IN ('SER', 'SV', 'COMPOSITE', 'CC')", name="ck_eventcal_calibration_v1_indicator"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    calibration_id: Mapped[str] = mapped_column(String(40), nullable=False)     # "EVENTCAL_CALIBRATION_V1"
+    run_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    recorded_at: Mapped[str] = mapped_column(String(40), nullable=False)        # UTC
+    indicator: Mapped[str] = mapped_column(String(20), nullable=False)          # SER | SV | COMPOSITE | CC
+    verdict: Mapped[str] = mapped_column(String(12), nullable=False)            # VALIDATED | PROVISIONAL
+    prereg_path: Mapped[str] = mapped_column(Text, nullable=False)
+    prereg_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    amendments_json: Mapped[str] = mapped_column(Text, nullable=False)
+    reconstruction_run_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    config_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    config_json: Mapped[str] = mapped_column(Text, nullable=False)
+    scope: Mapped[str] = mapped_column(Text, nullable=False)
+    code_json: Mapped[str] = mapped_column(Text, nullable=False)
+    data_json: Mapped[str] = mapped_column(Text, nullable=False)
+    sample_json: Mapped[str] = mapped_column(Text, nullable=False)
+    criteria_json: Mapped[str] = mapped_column(Text, nullable=False)
+    halves_json: Mapped[str] = mapped_column(Text, nullable=False)
+    secondary_json: Mapped[str] = mapped_column(Text, nullable=False)
+    inference_json: Mapped[str] = mapped_column(Text, nullable=False)
+    leakage_audit_json: Mapped[str] = mapped_column(Text, nullable=False)
+    report_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
 # ── append-only triggers (mirroring trg_fmr_no_update / trg_fmr_no_delete) ────
 
 _REVISION_TRIGGERS = (
@@ -368,6 +414,12 @@ event.listen(EventcalAlertStateV2.__table__, "after_create", _ddl_listener(_ALER
 event.listen(EventcalAdminAuditV2.__table__, "after_create", _ddl_listener(_ADMIN_AUDIT_TRIGGERS))
 
 
+@event.listens_for(EventcalCalibrationV1.__table__, "after_create")
+def _ecal_after_create(target, connection, **kw):
+    for ddl in CALIBRATION_TRIGGERS:
+        connection.execute(text(ddl))
+
+
 EVENTCAL_TABLES = (EventSourceV2.__table__, EventV2.__table__, EventRevisionV2.__table__,
                    EventFetchLogV2.__table__, EventOutcomeV2.__table__,
                    EventConflictV2.__table__, EventcalJobRunV2.__table__,
@@ -420,6 +472,18 @@ def ensure_eventcal_triggers(bind) -> None:
             if present is None or table in present:
                 for ddl in ddls:
                     _sync_trigger(c, ddl)
+        if inspect(c).has_table(EventcalCalibrationV1.__tablename__):
+            for ddl in CALIBRATION_TRIGGERS:          # Stage 6: additive on DBs that have the table
+                c.execute(text(ddl))
+
+
+def ensure_calibration_table(bind) -> None:
+    """Create eventcal_calibration_v1 + its append-only / no-replace triggers
+    (idempotent; additive on an existing DB such as a research copy)."""
+    EventcalCalibrationV1.__table__.create(bind=bind, checkfirst=True)
+    with bind.begin() as c:
+        for ddl in CALIBRATION_TRIGGERS:
+            c.execute(text(ddl))
 
 
 def ensure_tables(bind) -> None:
@@ -436,4 +500,4 @@ __all__ = ["EventSourceV2", "EventV2", "EventRevisionV2", "EventFetchLogV2", "Ev
            "EventConflictV2", "EventcalJobRunV2", "EventcalAlertV2", "EventcalAlertStateV2",
            "EventcalAdminAuditV2", "ALERT_LEVELS", "CONFLICT_ACTIONS", "CONFLICT_KINDS", "JOB_RUN_OUTCOMES",
            "STATUSES", "CHANGE_KINDS", "FETCH_OUTCOMES", "ensure_tables", "ensure_eventcal_triggers",
-           "EVENTCAL_TABLES"]
+           "EventcalCalibrationV1", "ensure_calibration_table", "EVENTCAL_TABLES"]

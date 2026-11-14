@@ -27,6 +27,16 @@ GET  /api/calendar/risk       Stage 4: the four indicators (SER, SV, Tail Risk
                               with its state and the PROVISIONAL label).
 GET  /api/calendar/risk/range compact per-day rows for the month grid (<= 62
                               days), the same scoring functions per day.
+GET  /api/calendar/calibration Stage 6: the latest eventcal_calibration_v1 row
+                              per indicator read through calibration_contracts
+                              .label_for (VALIDATED | PROVISIONAL, criteria
+                              with observed vs required); no rows -> every
+                              label PROVISIONAL; rule 1b always PROVISIONAL.
+                              /risk/range rows carry the additive
+                              `calibration_scope` (does the day's SER rest on
+                              gate-type clusters only, pre-registration §6);
+                              the /risk drawer derives it from its own SER
+                              clusters (same rule, calSerScope in the page).
 
 Part 12 ALERTS (in-app only — no e-mail / push / external service):
 GET  /api/calendar/alerts              alert history (default: levels at/above
@@ -64,6 +74,7 @@ from sqlalchemy.orm import Session
 from backend.db.session import get_db
 from backend.eventcal import admin as cal_admin
 from backend.eventcal import alerts as cal_alerts
+from backend.eventcal import calibration_labels
 from backend.eventcal import scoring
 from backend.eventcal import service
 from backend.eventcal import store
@@ -564,6 +575,17 @@ def calendar_risk(
     return out
 
 
+@router.get("/calendar/calibration")
+def calendar_calibration(db: Session = Depends(get_db)):
+    """Stage 6 (docs/EVENTCAL_PREREGISTRATION.md §6-§7): per indicator (SER,
+    SV, COMPOSITE, CC) the label of its latest eventcal_calibration_v1 row via
+    calibration_contracts.label_for — VALIDATED only while the row's
+    pre-registration and constants hashes match the live ones — with every
+    criterion's observed vs required numbers.  No table / no rows → every
+    label PROVISIONAL.  Rule 1b (both tiers) is always PROVISIONAL."""
+    return calibration_labels.calibration_status(db)
+
+
 def _day_state(comps: dict) -> str:
     """Worst display state over the requested profiles (never OK when any
     profile is incomplete or unknown)."""
@@ -605,6 +627,7 @@ def _compact_day(db: Session, day: dt.date, pids: list[str], tr: dict,
     top = ser.get("events") or []
     return {
         "date": day.isoformat(), "decision_session": ctx.decision_session.isoformat(), "label": scoring.LABEL,
+        "calibration_scope": calibration_labels.ser_day_scope(ser),
         "state": _day_state(comps),
         "ser": ser.get("score"), "ser_band": ser.get("band"), "ser_state": ser.get("state"),
         "ser_lower_bound": ser.get("score_lower_bound"), "ser_band_floor": ser.get("band_floor"),

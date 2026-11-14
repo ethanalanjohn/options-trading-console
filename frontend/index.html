@@ -279,6 +279,7 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
 .rk.rk-hx{border-color:#ff7b72;box-shadow:inset 3px 0 0 #ff7b72}
 .cal-hx{position:absolute;top:0;right:0;width:0;height:0;border-top:13px solid #ff7b72;border-left:13px solid transparent}
 .rk-prov{display:inline-block;padding:0 4px;border-radius:4px;font-size:8px;font-weight:700;color:var(--orange);border:1px solid #5a4000;background:#2d2000;letter-spacing:.05em;vertical-align:middle;white-space:nowrap}
+.rk-val{display:inline-block;padding:0 4px;border-radius:4px;font-size:8px;font-weight:700;color:var(--green);border:1px solid #1f5a2a;background:#0f2d16;letter-spacing:.05em;vertical-align:middle;white-space:nowrap}
 .cal-cell.hm-LOW{background:rgba(63,185,80,.10)}
 .cal-cell.hm-MUTEDLOW{background:var(--surface2)}
 .cal-cell.hm-MODERATE{background:rgba(210,153,34,.12)}
@@ -3077,7 +3078,7 @@ async function resetKS(){
 const CAL = {view:'month', month:null, day:null, at:0,
              up:null, upErr:null, health:null, healthErr:null, cov:null, covErr:null,
              ev:{}, byUid:{}, dayCov:{}, revs:{}, sel:null, sessIdx:null,
-             risk:{}, riskByDay:{}, dayRisk:{}, riskProfile:'BALANCED_P1',
+             risk:{}, riskByDay:{}, dayRisk:{}, riskProfile:'BALANCED_P1', calib:null,
              filt:{region:'', type:'', status:''}};
 const CAL_HORIZON_DAYS = 120;
 const CAL_RISK_RANGE_MAX_DAYS = 62;                 // /api/calendar/risk/range bound
@@ -3181,13 +3182,20 @@ function loadCalendar(force){
     CAL.at = Date.now(); CAL.day = today;
     CAL.ev = {}; CAL.dayCov = {}; CAL.revs = {};
     CAL.risk = {}; CAL.riskByDay = {}; CAL.dayRisk = {};
-    calLoadHealth(); calLoadCoverage(); calLoadUpcoming();
+    calLoadHealth(); calLoadCoverage(); calLoadUpcoming(); calLoadCalib();
     calLoadAlerts(); calLoadAlertCount();              // Part 12: own fetches, own error chips
     if(force) TR.calAt = 0;
     if(force && calAdminOpen()) calLoadAdmin(true);
   }
   trLoadCalendar();                    // pane (a): the expiry ladder, its own fetch + error row
   calShow();
+}
+// Stage 6 calibration labels (GET /api/calendar/calibration): a failed fetch, or no
+// calibration row, leaves every badge PROVISIONAL — never VALIDATED by default
+async function calLoadCalib(){
+  try{ CAL.calib = await api('/api/calendar/calibration'); }
+  catch(e){ CAL.calib = null; }
+  calRender();
 }
 async function calLoadHealth(){
   CAL.healthErr = null;
@@ -3464,7 +3472,33 @@ function calNum(v){ return v==null || v==='' || isNaN(Number(v)) ? null : Number
 function calBand(b){ return CAL_BANDS.includes(b) ? b : null; }
 function calOffTxt(k){ return k===0 ? 'at this session' : k===1 ? 'next session' : `in ${k} sessions`; }
 function calProfName(pid){ return String(pid||'').split('_')[0]; }
-function calProv(full){ return `<span class="rk-prov" title="every score is PROVISIONAL until Stage 6 calibration">${full ? 'PROVISIONAL' : 'P'}</span>`; }
+// the indicator's display label (pre-registration §6): VALIDATED only when its latest
+// calibration row is VALIDATED under the live hashes (the API's label_for); SER and the
+// composite additionally need the day's SER to rest on gate-type clusters only, and the
+// composite needs that day's SER VALIDATED.  Rule 1b is always PROVISIONAL.
+function calCalibLabel(ind, scope){
+  const cb = CAL.calib, I = cb && cb.rows_present && cb.indicators ? cb.indicators : null;
+  const r = I && I[ind];
+  if(!r) return {label:'PROVISIONAL', why:null};
+  if(r.label!=='VALIDATED') return {label:'PROVISIONAL', why:r.reason||null};
+  if((ind==='SER' || ind==='COMPOSITE') && !(scope && scope.ser_gate_types_only===true))
+    return {label:'PROVISIONAL', why:'non-gate event weights not calibrated (Stage 6 validated gate-type events only)'};
+  if(ind==='COMPOSITE' && calCalibLabel('SER', scope).label!=='VALIDATED')
+    return {label:'PROVISIONAL', why:'COMPOSITE is VALIDATED only on days whose SER label is VALIDATED'};
+  return {label:'VALIDATED', why:r.reason||('Stage 6 calibration passed'+(r.scope_note ? ' — '+r.scope_note : ''))};
+}
+// the same rule as calibration_labels.ser_day_scope, on a /risk SER payload (the drawer)
+function calSerScope(ser){
+  const live = new Set((ser && ser.clusters || []).filter(c=>(c.w||0) > 0).map(c=>c.cluster_key));
+  const ng = (ser && ser.events || []).filter(r=>live.has(r.cluster_key) && !r.gate_required).map(r=>r.event_type);
+  return {ser_gate_types_only: ng.length===0, non_gate_types: ng};
+}
+function calProv(full, ind, scope){
+  const L = ind ? calCalibLabel(ind, scope) : {label:'PROVISIONAL', why:null};
+  if(L.label==='VALIDATED') return `<span class="rk-val" title="${escHtml(L.why||'')}">${full ? 'VALIDATED' : 'V'}</span>`;
+  const t = L.why ? escHtml(L.why) : 'every score is PROVISIONAL until Stage 6 calibration';
+  return `<span class="rk-prov" title="${t}">${full ? 'PROVISIONAL' : 'P'}</span>`;
+}
 // an indicator value with its state: OK → band + number; otherwise UNKNOWN with
 // the known lower bound / floor — a missing value is never 0 and never LOW
 // LOW renders green only when the governing composite is green-eligible
@@ -3582,7 +3616,7 @@ function calRiskChip(iso, mini){
   if(row.state==='NO_SESSION') return wrap(`<span class="rk rk-NA" title="${escHtml(row.reason||'')}">no session</span>`);
   if(row.state==='UNAVAILABLE') return wrap(`<span class="rk rk-ERR" title="${escHtml(row.reason||'')}">UNAVAILABLE</span>`);
   const c = calRowComp(row);
-  const chip = `<span>${calCompChip(c, calProfName(CAL.riskProfile)+' composite')} ${calProv()}</span>`;
+  const chip = `<span>${calCompChip(c, calProfName(CAL.riskProfile)+' composite')} ${calProv(false, 'COMPOSITE', row.calibration_scope)}</span>`;
   if(!mini) return wrap(chip);
   const ser = row.ser_state==='OK' && calNum(row.ser)!=null ? calNum(row.ser) : (calNum(row.ser_lower_bound)!=null ? '≥'+calNum(row.ser_lower_bound)+'?' : '?');
   const sv = row.sv_state==='OK' && calNum(row.sv)!=null ? calNum(row.sv) : '?';
@@ -3618,13 +3652,13 @@ function calSerText(ser){
   const why = ev.length ? ev.join('; ') : ((ser.reasons||[])[0] || 'no visible scheduled event within the horizon');
   return `SCHEDULED EVENT RISK: ${lab} — ${why}`;
 }
-function calSerTile(ser, green){
+function calSerTile(ser, green, scope){
   if(!ser) return '<div class="rk-tile"><span class="cal-err">Scheduled Event Risk missing from the response</span></div>';
   const rows = (ser.events||[]).map(r=>`<tr><td class="cal-l">${escHtml(r.title||r.event_type)}<div class="tr-hash">${escHtml(r.event_type)}${(r.sources||[]).length ? ' · '+escHtml((r.sources||[]).join('+')) : ''}</div></td>
       <td>${escHtml(r.impact_session||'—')}<div class="tr-hash">+${escHtml(r.offset)}</div></td><td>${calStatus(r.status)}</td>
       <td>${r.w==null ? '<span class="rk rk-UNKNOWN">?</span>' : escHtml(Number(r.w).toFixed(3))}</td>
       <td class="cal-l tr-reason">${escHtml(r.why||'')}${(r.flags||[]).length ? '<div class="tr-hash">'+escHtml(r.flags.join('; '))+'</div>' : ''}</td></tr>`).join('');
-  return `<div class="rk-tile"><div class="rk-h">${calIndChip('SER', ser.score, ser.band, ser.state, ser.score_lower_bound, ser.band_floor, null, green)} ${calProv(true)}</div>
+  return `<div class="rk-tile"><div class="rk-h">${calIndChip('SER', ser.score, ser.band, ser.state, ser.score_lower_bound, ser.band_floor, null, green)} ${calProv(true, 'SER', scope)}</div>
     <div>${escHtml(calSerText(ser))}</div>
     <div class="rk-why">${(ser.reasons||[]).map(escHtml).join('<br>')}</div>
     ${rows ? `<div class="tbl-wrap mt8"><table class="tbl cal-ctbl"><thead><tr><th class="cal-l">event</th><th>session</th><th>status</th><th>w</th><th class="cal-l">why</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
@@ -3636,7 +3670,7 @@ function calSvTile(sv, green){
   const lab = sv.state==='OK' && b ? `${b} (${calNum(sv.score)})` : 'UNKNOWN';
   const drivers = (sv.drivers||[]).map(d=>`<div>• ${escHtml(d.text||d.name)} <span class="tr-hash">${escHtml(calNum(d.contribution))} pts</span></div>`).join('');
   const unk = (sv.unknown_components||[]).map(u=>`<div class="rk-why">• ${escHtml(u.label||u.name)}: ${escHtml(u.reason||'')}</div>`).join('');
-  return `<div class="rk-tile"><div class="rk-h">${calIndChip('SV', sv.score, sv.band, sv.state, null, null, null, green)} ${calProv(true)}</div>
+  return `<div class="rk-tile"><div class="rk-h">${calIndChip('SV', sv.score, sv.band, sv.state, null, null, null, green)} ${calProv(true, 'SV')}</div>
     <div>SURPRISE VULNERABILITY: ${escHtml(lab)}${sv.data_through ? ` <span class="tr-hash">data through ${escHtml(sv.data_through)}</span>` : ''}</div>
     ${drivers}${unk}
     <div class="rk-why">${(sv.reasons||[]).map(escHtml).join('<br>')}</div>
@@ -3660,7 +3694,7 @@ function calCcTile(ccs){
     const val = calNum(cc.score)!=null ? `<span class="rk rk-CC" title="${escHtml(cc.band_meaning||'')}">${calNum(cc.score)} ${escHtml(cc.band||'')}</span>` : '<span class="rk rk-UNKNOWN">UNKNOWN</span>';
     return `<div style="margin-bottom:3px"><b>${escHtml(calProfName(pid))}</b> ${val}<div class="rk-why" title="${escHtml(weak)}">${comps}</div></div>`;
   }).join('');
-  return `<div class="rk-tile"><div class="rk-h">CALENDAR CONFIDENCE ${calProv(true)}</div>
+  return `<div class="rk-tile"><div class="rk-h">CALENDAR CONFIDENCE ${calProv(true, 'CC')}</div>
     <div class="rk-why">confidence in the calendar itself (a higher value is more confidence); below 70, or with gate coverage missing, the composite is RISK ASSESSMENT INCOMPLETE</div>${rows || '<span class="rk rk-UNKNOWN">UNKNOWN</span>'}</div>`;
 }
 function calPermTable(r){
@@ -3718,7 +3752,7 @@ function calRiskPanel(iso){
   if(r.decision_session !== iso) h += `<div class="cal-warn">not a decision session — scored for the next decision session ${escHtml(r.decision_session)}</div>`;
   h += `<div class="cal-ts">decision ${calStamp(r.decision_ts_utc)} · knowledge as of that instant · ${escHtml(r.calendar_source||'')}</div>
     <div class="rk-why" style="margin:4px 0">${escHtml(r.band_note||'')}</div>
-    <div class="rk-tiles">${calSerTile(r.scheduled_event_risk, g)}${calSvTile(r.surprise_vulnerability, g)}${calTrTile(r.tail_risk)}${calCcTile(r.calendar_confidence)}</div>`;
+    <div class="rk-tiles">${calSerTile(r.scheduled_event_risk, g, calSerScope(r.scheduled_event_risk))}${calSvTile(r.surprise_vulnerability, g)}${calTrTile(r.tail_risk)}${calCcTile(r.calendar_confidence)}</div>`;
   return h + calPermTable(r) + calHorizonTable(r.horizons, g);
 }
 // event drawer: the event's own weight inside its impact session's SER

@@ -73,6 +73,8 @@ def create_all_tables() -> list[str]:
     ensure_rule_triggers(_engine)          # additive: triggers added after S1 reach existing DBs
     from backend.eventcal.models import ensure_eventcal_triggers
     ensure_eventcal_triggers(_engine)      # additive: append-only triggers reach existing DBs
+    #                                        (incl. Stage 6 eventcal_calibration_v1: NEW table via
+    #                                        create_all, its update/delete/no-replace triggers here)
     from backend.history.vol_features import ensure_vol_history_triggers
     ensure_vol_history_triggers(_engine)   # additive: vol_feature_history append-only triggers
     from backend.rules.events import ensure_v1_pit_hardening
