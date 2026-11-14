@@ -79,9 +79,12 @@ def allowed_transition(cur: str, new: str) -> bool:
     return _CHAIN[new] > _CHAIN[cur]                       # strict forward moves only
 
 
-def _check_transition(event_uid: str, cur: str, new: str, change_kind: str) -> None:
+def _check_transition(event_uid: str, cur: str, new: str, change_kind: str, *,
+                      reopen_manual_cancel: bool = False) -> None:
     if cur in _TERMINAL and new == cur and change_kind == "verify":
         return                                             # re-verifying a terminal row is fine
+    if reopen_manual_cancel and cur == "CANCELLED" and new not in _TERMINAL:
+        return                                             # official precedence over a MANUAL cancel (§8)
     if not allowed_transition(cur, new):
         raise TransitionError(f"{event_uid}: status transition {cur} -> {new} is not allowed "
                               "(CALENDAR_DATA_QUALITY.md §1)")
@@ -113,6 +116,29 @@ def get_head(db: Session, event_uid: str) -> Optional[EventV2]:
 def revisions_of(db: Session, event_uid: str) -> list[EventRevisionV2]:
     return list(db.execute(select(EventRevisionV2).where(EventRevisionV2.event_uid == event_uid)
                            .order_by(EventRevisionV2.revision_seq)).scalars())
+
+
+MANUAL_SOURCE_PREFIX = "MANUAL_"
+OVERRIDE_FIELDS = ("event_date", "event_ts_utc", "decision_ts_utc", "meeting_start", "meeting_end", "status")
+
+
+def is_manual_source(source_id: Optional[str]) -> bool:
+    return (source_id or "").startswith(MANUAL_SOURCE_PREFIX)
+
+
+def latest_official_revision(db: Session, event_uid: str, *, source_id: Optional[str] = None,
+                             before_seq: Optional[int] = None) -> Optional[EventRevisionV2]:
+    """The latest revision of `event_uid` asserting an OFFICIAL (non-manual)
+    source's values — i.e. whose snapshot source_id is not MANUAL_* (a
+    fetcher's verify stamp over a manual head copies the manual snapshot and
+    is therefore not an official assertion).  Read only."""
+    q = select(EventRevisionV2).where(EventRevisionV2.event_uid == event_uid,
+                                      EventRevisionV2.source_id.notlike(MANUAL_SOURCE_PREFIX + "%"))
+    if source_id is not None:
+        q = q.where(EventRevisionV2.source_id == source_id)
+    if before_seq is not None:
+        q = q.where(EventRevisionV2.revision_seq < before_seq)
+    return db.execute(q.order_by(EventRevisionV2.revision_seq.desc())).scalars().first()
 
 
 # ── writes ────────────────────────────────────────────────────────────────────
@@ -186,7 +212,7 @@ def _infer_change_kind(diff: set[str], old_status: str, new_status: str) -> str:
 
 
 def _plan_revision(event_uid: str, old: dict, changes: dict | NormalizedEvent,
-                   change_kind: Optional[str]) -> tuple[dict, str]:
+                   change_kind: Optional[str], *, reopen_manual_cancel: bool = False) -> tuple[dict, str]:
     """Pure planning step shared by revise_event and ingest's per-event
     pre-check: the full post-revision snapshot plus the change kind, with the
     lifecycle rules applied.  Raises StoreError/TransitionError and writes
@@ -207,7 +233,7 @@ def _plan_revision(event_uid: str, old: dict, changes: dict | NormalizedEvent,
     if (diff & _MATERIAL) and old["status"] in ("CONFIRMED", "REVISED") \
             and new["status"] in ("CONFIRMED", "REVISED"):
         new["status"] = "REVISED"
-    _check_transition(event_uid, old["status"], new["status"], kind)
+    _check_transition(event_uid, old["status"], new["status"], kind, reopen_manual_cancel=reopen_manual_cancel)
     return new, kind
 
 
@@ -215,7 +241,8 @@ def revise_event(db: Session, event_uid: str, changes: dict | NormalizedEvent, *
                  entered_by: str, change_kind: Optional[str] = None,
                  recorded_at: Optional[dt.datetime | str] = None,
                  fetch_log_id: Optional[int] = None,
-                 change_note: Optional[str] = None) -> EventRevisionV2:
+                 change_note: Optional[str] = None,
+                 reopen_manual_cancel: bool = False) -> EventRevisionV2:
     """Append one full-snapshot revision (head's current fields overlaid with
     `changes`) and project it onto the head — one transaction, no edit path.
 
@@ -226,7 +253,7 @@ def revise_event(db: Session, event_uid: str, changes: dict | NormalizedEvent, *
     if head is None:
         raise StoreError(f"unknown event_uid {event_uid}")
     old = _snapshot_of_head(head)
-    new, kind = _plan_revision(event_uid, old, changes, change_kind)
+    new, kind = _plan_revision(event_uid, old, changes, change_kind, reopen_manual_cancel=reopen_manual_cancel)
     rec = _canon(recorded_at) if recorded_at is not None else utc_now_iso()
     rev = _append_revision(db, event_uid=event_uid, revision_seq=head.revision_seq + 1,
                            recorded_at=rec, snapshot=new, change_kind=kind,
@@ -290,10 +317,30 @@ def _is_unchanged(head: EventV2, ev: NormalizedEvent) -> bool:
             and new_rank < old_rank and not (diff & _MATERIAL))
 
 
+def reopens_manual_cancel(head: EventV2, source_id: str) -> bool:
+    """CALENDAR_DATA_QUALITY.md §4/§8 precedence: an OFFICIAL (non-manual)
+    source re-asserting an event whose head a MANUAL entry CANCELLED.  A
+    human's cancellation must never block the official feed, so this one
+    terminal state may be left by that source's assertion (the disagreement
+    then shows as a cancel_vs_scheduled provider conflict for review).  An
+    official cancellation stays terminal, and a manual one is never re-opened
+    by another manual entry."""
+    return head.status == "CANCELLED" and is_manual_source(head.source_id) and not is_manual_source(source_id)
+
+
+REOPEN_NOTE = ("official re-assertion over a MANUAL cancellation (CALENDAR_DATA_QUALITY.md §4/§8): applied — the "
+               "manual entry stays in the revision chain and the disagreement is a provider conflict for review")
+
+
+VERIFY_NOTE = ("eventcal_verify re-verification: the live source still asserts these exact fields "
+               "(last_verified stamp)")
+
+
 def ingest(db: Session, *, source_id: str, url: str, events: Sequence[NormalizedEvent],
            fetched_at: Optional[dt.datetime | str] = None, http_status: Optional[int] = 200,
            content_sha256: Optional[str] = None, latency_ms: Optional[int] = None,
-           entered_by: Optional[str] = None) -> EventFetchLogV2:
+           entered_by: Optional[str] = None, verify: bool = False,
+           verify_note: Optional[str] = None) -> EventFetchLogV2:
     """One successful fetch's normalized events → heads/revisions + ONE
     fetch-log row, all in one transaction.
 
@@ -307,7 +354,16 @@ def ingest(db: Session, *, source_id: str, url: str, events: Sequence[Normalized
     caller's commit discipline — and one honest outcome='ingest_failed' row is
     written instead.  A per-event impossible lifecycle transition does NOT
     abort the batch: it is skipped, excluded from the new/revised counts, and
-    recorded on the fetch-log row's error field as an anomaly."""
+    recorded on the fetch-log row's error field as an anomaly.
+
+    verify=True (Stage 5, the weekly eventcal_verify pass): the content-sha
+    short-circuit is skipped and every head the source still asserts with
+    IDENTICAL fields gets one change_kind='verify' revision carrying the
+    head's own snapshot (so a REVISED flag or a manual CONFIRMED is kept,
+    never overwritten by the source's status) — the store's verify path, which
+    stamps last_verified.  Material changes are handled exactly as in a normal
+    ingest.  events_revised counts every revision appended (material + verify);
+    revision_kind_counts(fetch_log_id) splits them."""
     rec = _canon(fetched_at) if fetched_at is not None else utc_now_iso()
     who = entered_by or f"fetcher:{source_id}"
 
@@ -322,7 +378,7 @@ def ingest(db: Session, *, source_id: str, url: str, events: Sequence[Normalized
         db.flush()
         return row
 
-    if content_sha256 is not None:
+    if content_sha256 is not None and not verify:
         last = db.execute(select(EventFetchLogV2)
                           .where(EventFetchLogV2.source_id == source_id,
                                  EventFetchLogV2.outcome.in_(("ok", "unchanged")))
@@ -337,20 +393,37 @@ def ingest(db: Session, *, source_id: str, url: str, events: Sequence[Normalized
             actions: list[tuple[str, NormalizedEvent, Optional[str]]] = []
             anomalies: list[str] = []
             n_new = n_rev = 0
+            stamped: set[str] = set()
+            stamps: list[tuple[NormalizedEvent, str]] = []
+            reopen: set[str] = set()
             for ev in events:
                 head = _match_head(db, ev)
                 if head is None:
                     actions.append(("new", ev, None))
                     n_new += 1
-                elif not _is_unchanged(head, ev):
+                elif _is_unchanged(head, ev):
+                    if verify and head.event_uid not in stamped:
+                        stamped.add(head.event_uid)
+                        stamps.append((ev, head.event_uid))
+                else:
+                    ro = reopens_manual_cancel(head, source_id)
                     try:
-                        _plan_revision(head.event_uid, _snapshot_of_head(head), ev, None)
+                        _plan_revision(head.event_uid, _snapshot_of_head(head), ev, None, reopen_manual_cancel=ro)
                     except TransitionError as exc:
                         anomalies.append(str(exc))
                         log.warning("ingest %s: per-event anomaly (skipped, not counted): %s",
                                     source_id, exc)
                         continue
                     actions.append(("revise", ev, head.event_uid))
+                    if ro:
+                        reopen.add(head.event_uid)
+                    n_rev += 1
+            # verify stamps for heads this batch does not revise anyway (a
+            # revision re-checks the head by itself)
+            touched = {uid for kind, _, uid in actions if kind == "revise"}
+            for ev, uid in stamps:
+                if uid not in touched:
+                    actions.append(("stamp", ev, uid))
                     n_rev += 1
             outcome = "unchanged" if (n_new == 0 and n_rev == 0 and not anomalies) else "ok"
             log_row = _log(outcome, n_new, n_rev,
@@ -359,6 +432,12 @@ def ingest(db: Session, *, source_id: str, url: str, events: Sequence[Normalized
             for kind, ev, uid in actions:
                 if kind == "new":
                     insert_event(db, ev, entered_by=who, recorded_at=rec, fetch_log_id=log_row.id)
+                elif kind == "stamp":
+                    revise_event(db, uid, {}, entered_by=who, change_kind="verify", recorded_at=rec,
+                                 fetch_log_id=log_row.id, change_note=verify_note or VERIFY_NOTE)
+                elif uid in reopen:
+                    revise_event(db, uid, ev, entered_by=who, recorded_at=rec, fetch_log_id=log_row.id,
+                                 change_note=REOPEN_NOTE, reopen_manual_cancel=True)
                 else:
                     revise_event(db, uid, ev, entered_by=who, recorded_at=rec, fetch_log_id=log_row.id)
             db.flush()
@@ -374,6 +453,21 @@ def ingest(db: Session, *, source_id: str, url: str, events: Sequence[Normalized
         db.flush()
         raise
     return log_row
+
+
+def revision_kind_counts(db: Session, fetch_log_id: Optional[int]) -> dict[str, int]:
+    """change_kind -> number of revisions one fetch appended (provenance via
+    event_revision_v2.fetch_log_id).  'discovered' rows are the new events;
+    'verify' rows are re-verifications (content bytes changed or a weekly
+    verify stamp, material fields unchanged); every other kind is a material
+    or lifecycle revision."""
+    if fetch_log_id is None:
+        return {}
+    from sqlalchemy import func
+    rows = db.execute(select(EventRevisionV2.change_kind, func.count())
+                      .where(EventRevisionV2.fetch_log_id == fetch_log_id)
+                      .group_by(EventRevisionV2.change_kind)).all()
+    return {k: int(n) for k, n in rows}
 
 
 # ── point-in-time reconstruction ──────────────────────────────────────────────
@@ -415,5 +509,7 @@ def as_of_from(revisions, backfilled, instant: dt.datetime | str) -> dict[str, E
 
 
 __all__ = ["StoreError", "TransitionError", "allowed_transition", "register_source", "get_head",
+           "is_manual_source", "latest_official_revision", "MANUAL_SOURCE_PREFIX", "OVERRIDE_FIELDS",
            "revisions_of", "insert_event", "revise_event", "record_fetch_failure", "ingest",
+           "revision_kind_counts", "VERIFY_NOTE", "REOPEN_NOTE", "reopens_manual_cancel",
            "as_of", "as_of_from", "utc_now_iso"]

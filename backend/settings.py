@@ -43,6 +43,24 @@ class ScheduleSettings(BaseModel):
     expiry_extra_interval_min: int = 10
     eod_time: str = "16:00"
     weekly_refit_time: str = "10:00"
+    # Stage-5 event-calendar operations (backend/eventcal/jobs.py; IST).
+    # refresh: daily, per-source register cadence gating; horizon watch:
+    # daily, after the refresh; verify: weekly re-fetch + last_verified stamps
+    # + provider-conflict records.  Missed runs (laptop asleep) run once on
+    # wake; an app start runs the cadence-gated catch-up.
+    eventcal_jobs_enabled: bool = True
+    eventcal_refresh_time: str = "07:30"
+    eventcal_horizon_watch_time: str = "07:35"
+    eventcal_verify_time: str = "08:00"
+    eventcal_verify_day: str = "sun"
+    # Decision-window guard (main._decision_quiet): an eventcal_* / history_*
+    # background run that STARTS inside [decision time - decision_quiet_before_min,
+    # decision_quiet_until) on a trading day — a run missed during sleep firing
+    # on wake, or a startup catch-up after a restart — is deferred to ONE run
+    # at decision_quiet_until, so it never fetches, writes or occupies a
+    # scheduler thread while the decision capture runs.
+    decision_quiet_before_min: int = 20
+    decision_quiet_until: str = "15:30"
     # Sleep/wake resilience (S1): a lightweight interval job checks, every
     # `catch_up_interval_s`, whether the session is open and the newest ok
     # snapshot is older (in market time) than `catch_up_after_s`; if so it
@@ -103,6 +121,25 @@ class ScheduleSettings(BaseModel):
     history_eod_backfill_days: int = 7     # also retry the last N days (resumable; done days are skipped)
     history_vix_lookback_days: int = 10
     history_archive_dir: Optional[str] = "data/bhavcopy_raw"   # raw zips kept for provenance; "" = none
+    # Late-bhavcopy retries (backend/history/jobs.py; main.history_retry_job):
+    # the same ingest for trade dates still not ok in bhavcopy_file_log, at
+    # history_retry_evening_time the same day (Mon–Fri) and
+    # history_retry_morning_time the next calendar day (Tue–Sat, so Friday's
+    # file is retried on Saturday).  A date is eligible only after its own
+    # evening retry time; a date tried less than history_retry_min_gap_min ago
+    # is skipped (two slots firing together on wake fetch once).
+    history_retry_enabled: bool = True
+    history_retry_evening_time: str = "21:30"
+    history_retry_morning_time: str = "08:30"
+    history_retry_lookback_days: int = 3   # calendar days before the latest due trade date
+    history_retry_min_gap_min: float = 30.0
+    # vol_feature_history (derived, append-only): incremental backfill after
+    # every successful bhavcopy ingest; read-only --verify weekly, mismatch
+    # count surfaced in /api/calendar/health (rebuild stays manual).
+    vol_history_auto_backfill: bool = True
+    vol_history_verify_enabled: bool = True
+    vol_history_verify_time: str = "08:15"
+    vol_history_verify_day: str = "sun"
 
     def full_tick_times(self) -> list[str]:
         """The times of the regular full-pass cron jobs (snap_HHMM), sorted
@@ -386,6 +423,35 @@ class KillswitchSettings(BaseModel):
     confirmation_string: str = "I understand the risks and confirm reset"
 
 
+class EventcalAlertsSettings(BaseModel):
+    """[eventcal.alerts] — Part 12 alerts (backend/eventcal/alerts.py).  Every
+    alert is STORED whatever its level (append-only history); `min_level` is
+    the NOTIFICATION level: the calendar page's alerts panel lists, and the
+    tab badge counts, unacknowledged alerts at or above it by default.
+    Delivery is in-app only — no e-mail, push or external service exists."""
+    enabled: bool = True
+    min_level: str = "WARN"                # INFO | WARN | CRITICAL
+    lookback_days: int = 14                # revisions / discoveries older than this never alert
+    gate_watch_sessions: int = 5           # future decision sessions whose gate-13 verdict is watched
+    cluster_window_sessions: int = 3       # risk cluster: >= cluster_min clusters within this many sessions
+    cluster_min: int = 2
+
+    def model_post_init(self, __context) -> None:
+        lv = str(self.min_level).strip().upper()
+        if lv not in ("INFO", "WARN", "CRITICAL"):
+            raise ValueError(f"[eventcal.alerts].min_level must be INFO, WARN or CRITICAL, not {self.min_level!r}")
+        self.min_level = lv
+
+
+class EventcalSettings(BaseModel):
+    """[eventcal] — CALENDAR & EVENT RISK administration (Part 13).
+    `disabled_sources`: operator switch per event source (the admin pane's
+    enable/disable toggle writes this list; it never deletes data — a disabled
+    source is shown DISABLED and is not fetched by the scheduler)."""
+    disabled_sources: list[str] = Field(default_factory=list)
+    alerts: EventcalAlertsSettings = Field(default_factory=EventcalAlertsSettings)
+
+
 class UISettings(BaseModel):
     paper_mode: bool = True
     port_api: int = 8420
@@ -407,6 +473,7 @@ class Settings(BaseModel):
     liquidity: LiquiditySettings = Field(default_factory=LiquiditySettings)
     killswitch: KillswitchSettings = Field(default_factory=KillswitchSettings)
     ui: UISettings = Field(default_factory=UISettings)
+    eventcal: EventcalSettings = Field(default_factory=EventcalSettings)
     # [contracts.<SYMBOL>] — the single source of truth for lot size, strike
     # step, tick size, expiry weekday, settlement.  See quant/contracts.py.
     contracts: dict[str, ContractSettings] = Field(default_factory=dict)

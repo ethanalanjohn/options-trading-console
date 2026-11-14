@@ -92,6 +92,39 @@ eligibility and from Stage 6 calibration inputs.
   last_verified` only); the current hand convention "correction = withdrawal + new row"
   becomes mechanically enforced. Pre-existing rows keep NULL `first_discovered`
   (honest: unknown), displayed as such.
+  **As built (Stage 5, 2026-11-14):** `rules.events.ensure_v1_pit_hardening` (run by
+  `create_all_tables` on every start; an `after_create` hook does the same for a fresh
+  table) adds two nullable columns, `last_verified` and `seed_batch_id`, by
+  `ALTER TABLE ADD COLUMN` guarded by `PRAGMA table_info`. The ORM classes do not map
+  them, so the gate's SELECTs and `seed_tables`' INSERTs are unchanged byte for byte.
+  The triggers `trg_ecv1_*` and `trg_esdv1_*` abort every DELETE (and so
+  `INSERT OR REPLACE` too). They abort every UPDATE unless all mapped columns (id
+  included) stay the same and only the stamps change: `last_verified` may only move
+  forward and is never cleared; `seed_batch_id` is written once
+  (`"seed:<event_calendar_seed.toml sha256[:16]>"`, the first seed batch the row was
+  verified in). `first_discovered` was **not** added to the v1 tables. Stamping it at
+  insert would need either a change to `seed_tables`, which is frozen, or an
+  insert-time UPDATE outside the whitelist. Every existing row would be NULL anyway.
+  The earliest `seed_batch_id` / `last_verified` stamp is the upper bound the system
+  can honestly give.
+  The stamps are written by the **seed-pipeline verification pass**
+  (`backend/eventcal/seed_verify.py`; weekly inside `eventcal_verify`, standalone from
+  the startup catch-up when overdue, CLI `python -m scripts.eventcal_seed_verify`):
+  1. Every `SOURCES.sha256` file on disk must match its hash.
+  2. The in-repo build stages (NO-EVENT-DUE docs, direct captures, seed writer
+     round-trip; with `--src-tree`, the full `build_seed.py`) are re-derived.
+  3. The seed rows are compared with the DB rows: DB-only, seed-only (not deployed),
+     differing fields that `seed_tables` silently skipped (gate-material ones flagged),
+     duplicate keys, both fingerprints.
+
+  The pass reports into `/api/calendar/health` (`v1_seed` key plus
+  `data_quality_warnings`: `V1_SEED_DRIFT`, `V1_SEED_PIPELINE_DRIFT`,
+  `V1_SEED_NOT_DEPLOYED`, `V1_SEED_VERIFY_FAILED`, `V1_PIT_MIGRATION_MISSING`) and
+  **never fixes anything**. Nothing is stamped on pipeline drift. Experiment `cal_source`
+  is unchanged: recording the batch there would alter an existing provenance field and
+  `rules/experiment.py`. Instead, `seed_verify.batches_for_fingerprint` (CLI
+  `--fingerprint`) resolves an experiment's recorded "calendar sha256" to the verified
+  seed batch.
 
 ## 4. Conflict detection between providers
 
@@ -135,6 +168,18 @@ operator switch ──► DISABLED
   audit found missing.
 * Every state transition is a row in `event_fetch_log_v2` (outcome column) — the health
   state is derivable, not stored mutable-only.
+* **Derived-input data quality (`data_quality_warnings`, additive key of
+  `/api/calendar/health`, outside `C_health` and gate 13).** Surprise Vulnerability reads
+  `vol_feature_history` (derived, append-only). It is extended after every successful
+  bhavcopy ingest (the 18:45 `history_eod` job and the late-bhavcopy retries at 21:30 the
+  same day / 08:30 the next calendar day, which fetch only trade dates still not `ok` in
+  `bhavcopy_file_log`) through `scripts/backfill_vol_history.py`'s code path, up to the
+  input frontier. `vol_history_verify` (Sun 08:15 IST, read-only) recomputes every stored
+  row; its mismatch count is recorded in `eventcal_job_run_v2` and surfaced as
+  `VOL_HISTORY_STALE_ROWS` (also `VOL_HISTORY_VERIFY_FAILED`, and
+  `VOL_HISTORY_BEHIND_INPUTS` when stored rows end before the input frontier). A
+  mismatch is never auto-rewritten: the rebuild (drop the table, re-run the script) is
+  manual (`backend/history/jobs.py`).
 
 ## 6. Manual-entry audit trail
 
@@ -180,3 +225,64 @@ Enumerated enforcement points (each is an acceptance test in the staged map):
 7. **known_at-NULL rows** (46/363 today): remain PIT-invisible to the gate as now, but
    become *visible as a flagged gap* — counted in `C_cite`, listed in the health view —
    instead of silently absent.
+
+## 8. Manual actions, overrides of official data, alerts and administration (Parts 12–13)
+
+**Manual actions (extends §6).** `POST /api/calendar/manual` takes `action`:
+`create` (refuses an existing event), `correct`, `confirm` (asserts CONFIRMED),
+`cancel` (asserts CANCELLED), or `auto` (the default; create-or-correct, the
+pre-Part-13 behaviour). Confirm and cancel never move a date or time (a refusal
+says "use correct"). Every action is one `event_revision_v2` row whose
+`change_note` carries `user_action`, `reason`, `basis_url`, `previous` and `new`
+values; the timestamp is the revision's `recorded_at` and the identity its
+`entered_by` (`manual:<name>`).
+
+**Manual vs official (precedence, §4).** A manual correction of an event an
+official (non-`MANUAL_*`) source asserted is recorded with `overrides_official`
+in its change note (that source's latest values) and is shown beside the
+official value: `manual_override` in the POST response and in
+`/events/{uid}/revisions`, and the "MANUAL OVERRIDE OF OFFICIAL" box in the
+event's revision list. The official assertion is never deleted. The manual
+entry with basis is the human's resolution, so it opens no conflict on its own.
+It never blocks the official feed:
+* a fetch whose bytes did not change asserts nothing new (content-sha
+  short-circuit), so the manual head stands;
+* a fetch with new content, and the weekly verify, are applied as usual. The
+  head returns to the official value, the manual revision stays in the chain,
+  and the disagreement is an open provider conflict until a source re-fetch or
+  a later manual entry with basis re-confirms one side. It is never closed by
+  time.
+* a manual CANCELLED is terminal for humans, but it does not block the official
+  source either. That source's next assertion re-opens the event (the revision
+  carries `store.REOPEN_NOTE`) and the disagreement becomes a
+  `cancel_vs_scheduled` conflict. An official cancellation stays terminal.
+
+**Alerts (Part 12, `eventcal/alerts.py`).** The `eventcal_alert_v2` table is
+append-only: BEFORE UPDATE/DELETE triggers abort everything except setting the
+one-time `acknowledged_at` stamp. Its `dedup_key` is UNIQUE (one row per
+underlying fact). The generator remembers state in `eventcal_alert_state_v2`
+(append-only; a row is written only when an observed value changes). It runs
+after every eventcal job and after each paper decision, in the scheduler's
+thread pool, under its own lock, and never raises. A wake-up that fires several
+jobs, or any re-run, inserts zero rows. Alert kinds: high-impact event inside a
+profile's window, event date revised / cancelled / time changed, risk cluster
+(≥ 2 high-impact clusters within 3 sessions), Surprise Vulnerability crossing
+into HIGH/EXTREME (measured against the last known band), Tail Risk high
+(only for a model whose registry row is CALIBRATED; none is today), Calendar
+Confidence below 70, open paper position holding through a high-impact event,
+gate-13 ALLOW → BLOCK for a future session, and a new high-impact announcement.
+History recorded before the first run is not alerted. Every alert is stored;
+`[eventcal.alerts] min_level` (default WARN; an absent section uses the
+defaults) is the notification level for the panel and the tab badge. Delivery
+is in-app only.
+
+**Administration (Part 13, `eventcal/admin.py`).** Local-only: the server binds
+127.0.0.1 and has no auth system, and every write route refuses a non-loopback
+client. Enable/disable rewrites only `config.toml [eventcal] disabled_sources`
+(atomic, parsed before replacing) and appends an `eventcal_admin_audit_v2` row
+(append-only: action, timestamp, operator, previous value, new value, reason).
+It never touches data. A disabled source shows DISABLED (in PIT feed health
+only from the toggle's instant on) and is not fetched by the scheduler. The
+per-source verify trigger queues `eventcal_verify_source` on the scheduler
+(coalesced, one instance) with an audit row. Open conflicts are listed with
+both sources' asserting revisions side by side.

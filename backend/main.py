@@ -32,9 +32,27 @@ Sleep/wake: every chain job has misfire_grace_time=None + coalesce=True, so a
 tick the machine slept through runs exactly once on wake; a `catch_up`
 interval job additionally refreshes when the session is open and the newest
 ok snapshot is older than [schedule].catch_up_after_s of market time.
+
+Stage 5 event calendar (backend/eventcal/jobs.py): `eventcal_refresh` daily
+07:30 IST (per-source register cadence), `eventcal_horizon_watch` daily 07:35,
+`eventcal_verify` Sun 08:00 — same misfire/coalesce options — plus an
+`eventcal_startup` catch-up after every start.
+
+Evening history (backend/history/jobs.py): `history_eod` 18:45 Mon–Fri, late-
+bhavcopy retries `history_retry_evening` 21:30 Mon–Fri and
+`history_retry_morning` 08:30 Tue–Sat (only trade dates still not ok in
+bhavcopy_file_log), each followed by the incremental vol_feature_history
+backfill; `vol_history_verify` Sun 08:15 (read-only, mismatches surface in
+/api/calendar/health); `history_startup` catch-up after every start.
+
+Decision-window guard: none of those eventcal_* / history_* jobs is scheduled
+in market hours, and one that a wake or restart fires inside [decision time -
+20 min, 15:30) on a trading day is deferred to one run at 15:30
+(_decision_quiet), so it never contends with the 15:00 decision capture.
 """
 from __future__ import annotations
 import datetime as dt
+import functools
 import logging
 import os
 import sys
@@ -45,6 +63,7 @@ from contextlib import asynccontextmanager
 import pytz
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -976,6 +995,122 @@ _CHAIN_JOB_OPTS = dict(
 )
 
 
+# Decision-window guard (Stage 5 integration).  The eventcal_* and history_*
+# background jobs are scheduled outside market hours, but on a laptop a run
+# missed during sleep fires on WAKE (misfire_grace_time=None above) and a
+# restart (uvicorn --reload, a deploy) runs the startup catch-ups at once.  A
+# wake or restart just before the decision time would then fetch, write and
+# occupy scheduler threads (eventcal / history locks wait up to 30 min) while
+# v1_paper_eval_job captures the decision quotes under _PASS_LOCK.  So such a
+# run that STARTS inside [decision time - decision_quiet_before_min,
+# decision_quiet_until) on a trading day is deferred to ONE one-shot run at
+# decision_quiet_until (id "<job>_deferred", replace_existing: any number of
+# fires during the window = one deferred run; same wake-safe options, so a
+# deferred run the laptop sleeps through runs once on the next wake).  The job
+# re-reads its own gating when it finally runs, so nothing is double-run.
+# Without a running scheduler (tests, CLI) the job runs at once: a deferral
+# that could not be scheduled would lose the run.  The chain / decision /
+# mark / eod / refit jobs are never wrapped.
+def _decision_quiet_bounds(settings) -> tuple[dt.time, dt.time]:
+    """[start, end) of the quiet window, IST.  The decision time comes from
+    the PAPER rule version (rules are authoritative, as in _build_scheduler)."""
+    try:
+        from backend.rules import paper as _paper
+        dh, dm = _paper.decision_hm()
+    except Exception:                              # pragma: no cover - rules load at start
+        dh, dm = (int(x) for x in settings.schedule.v1_decision_time.split(":"))
+    before = max(0, int(getattr(settings.schedule, "decision_quiet_before_min", 20)))
+    start_min = max(0, dh * 60 + dm - before)
+    eh, em = (int(x) for x in str(getattr(settings.schedule, "decision_quiet_until", "15:30")).split(":"))
+    return dt.time(start_min // 60, start_min % 60), dt.time(eh, em)
+
+
+def _decision_window_until(now_ist: dt.datetime, bounds: tuple[dt.time, dt.time]) -> dt.datetime | None:
+    """The window end (IST) when `now_ist` is inside the quiet window of a
+    trading day, else None."""
+    start, end = bounds
+    if not (start <= now_ist.time() < end) or not is_trading_day(now_ist.date()):
+        return None
+    return IST.localize(dt.datetime.combine(now_ist.date(), end))
+
+
+def _seconds_to_window_start(now_ist: dt.datetime, bounds: tuple[dt.time, dt.time]) -> float | None:
+    """Seconds from `now_ist` to TODAY's window start when that is still
+    ahead on a trading day, else None (the next start is then on a later
+    trading day, ~23 h or more away: beyond any module lock wait)."""
+    if now_ist.time() >= bounds[0] or not is_trading_day(now_ist.date()):
+        return None
+    return (IST.localize(dt.datetime.combine(now_ist.date(), bounds[0])) - now_ist).total_seconds()
+
+
+def _decision_quiet(job_id: str, func, bounds: tuple[dt.time, dt.time]):
+    """`func` wrapped with the decision-window guard (see above).  Keeps the
+    job's name, args and kwargs; never raises on its own account (a failing
+    guard logs and runs the job).  While the job runs, its module lock waits
+    (eventcal / history / alerts) are capped at the window start and
+    re-checked once the lock is held (backend/quiet_window.py); a run stopped
+    by either is deferred exactly like a fire inside the window."""
+    from backend import quiet_window as QW
+
+    def defer(sched, now, until, args, kwargs, why):
+        sched.add_job(guarded, DateTrigger(run_date=until, timezone=IST), args=args, kwargs=kwargs,
+                      id=f"{job_id}_deferred", **_CHAIN_JOB_OPTS)
+        log.info("%s %s at %s IST inside the decision window %s-%s: deferred to %s IST "
+                 "(one run; the decision capture is not contended)", job_id, why, now.strftime("%H:%M:%S"),
+                 bounds[0].strftime("%H:%M"), bounds[1].strftime("%H:%M"), until.strftime("%H:%M"))
+        return {"job": job_id, "outcome": "deferred", "until": until.isoformat()}
+
+    @functools.wraps(func)
+    def guarded(*args, **kwargs):
+        sched = None
+        try:
+            sched = _scheduler
+            now = _now_ist()
+            until = _decision_window_until(now, bounds)
+            if until is not None and sched is not None and sched.running:
+                return defer(sched, now, until, args, kwargs, "fired")
+        except Exception as exc:                   # the guard must never cost the run
+            log.exception("decision-window guard for %s failed (%s): running the job now", job_id, exc)
+            sched = None
+        if sched is None or not sched.running:     # a deferral could not be scheduled: run as is
+            return func(*args, **kwargs)
+        with QW.armed(job_id, lambda: _seconds_to_window_start(_now_ist(), bounds),
+                      lambda: _decision_window_until(_now_ist(), bounds) is not None) as ctx:
+            out = func(*args, **kwargs)
+        if not ctx.deferred:
+            return out
+        try:
+            now = _now_ist()
+            until = (_decision_window_until(now, bounds)
+                     or IST.localize(dt.datetime.combine(now.date(), bounds[1])))
+            res = defer(sched, now, until, args, kwargs, f"stopped ({ctx.deferred})")
+            res["reason"] = ctx.deferred
+            return res
+        except Exception as exc:                   # never raises; the run did no work (lock not taken)
+            log.exception("decision-window deferral of %s failed (%s): run skipped", job_id, exc)
+            return out
+
+    guarded._decision_quiet_job_id = job_id
+    return guarded
+
+
+def _startup_catchup_jobs(settings) -> list[tuple[str, object]]:
+    """The post-start catch-ups (the in-memory job store forgets runs missed
+    while the app was down), each behind the decision-window guard."""
+    bounds = _decision_quiet_bounds(settings)
+    out: list[tuple[str, object]] = []
+    # Stage 5: event-calendar catch-up: cadence-gated refresh, the horizon
+    # watch if not run today, verify if none in the last 7 days.
+    if getattr(settings.schedule, "eventcal_jobs_enabled", True):
+        from backend.eventcal import jobs as _ecj
+        out.append(("eventcal_startup", _decision_quiet("eventcal_startup", _ecj.eventcal_startup_catchup, bounds)))
+    # Late-bhavcopy retry + overdue vol history verify (backend/history/jobs.py;
+    # same eligibility rules as the cron slots).
+    if settings.schedule.history_eod_enabled:
+        out.append(("history_startup", _decision_quiet("history_startup", history_startup_catchup, bounds)))
+    return out
+
+
 def _build_scheduler(settings) -> BackgroundScheduler:
     tz = IST
     scheduler = BackgroundScheduler(timezone=tz)
@@ -999,6 +1134,9 @@ def _build_scheduler(settings) -> BackgroundScheduler:
                     settings.schedule.v1_decision_time, rule_hm, rule_hm)
         settings = settings.model_copy(update={
             "schedule": settings.schedule.model_copy(update={"v1_decision_time": rule_hm})})
+    # eventcal_* / history_* background jobs: deferred out of the decision
+    # window when a wake fires them inside it (_decision_quiet)
+    quiet = _decision_quiet_bounds(settings)
     # full_tick_times(): regular_times, plus the decision time when the
     # decision capture is OFF; with the capture ON the decision time's full
     # pass runs inside v1_paper_eval_job, right after the capture (never as a
@@ -1065,9 +1203,39 @@ def _build_scheduler(settings) -> BackgroundScheduler:
             log.warning("[schedule].history_eod_time %s is before 18:30 IST; NSE may not "
                         "have published today's bhavcopy yet", settings.schedule.history_eod_time)
         scheduler.add_job(
-            history_eod_job,
+            _decision_quiet("history_eod", history_eod_job, quiet),
             CronTrigger(hour=he_h, minute=he_m, timezone=tz, day_of_week="mon-fri"),
             id="history_eod",
+            **_CHAIN_JOB_OPTS,
+        )
+        # Late-bhavcopy retries (backend/history/jobs.py): the same ingest for
+        # trade dates still not ok in bhavcopy_file_log — 21:30 the same
+        # evening and 08:30 the next calendar day (Tue–Sat: Friday's file is
+        # retried on Saturday).  Same sleep/wake options; the shared history
+        # lock + re-read plan + min-gap guard make two slots firing together on
+        # wake fetch once.
+        if getattr(settings.schedule, "history_retry_enabled", True):
+            for job_id, hm, dow, slot in (
+                ("history_retry_evening", settings.schedule.history_retry_evening_time, "mon-fri", "evening"),
+                ("history_retry_morning", settings.schedule.history_retry_morning_time, "tue-sat", "morning"),
+            ):
+                h, m = (int(x) for x in hm.split(":"))
+                scheduler.add_job(
+                    _decision_quiet(job_id, history_retry_job, quiet),
+                    CronTrigger(hour=h, minute=m, timezone=tz, day_of_week=dow),
+                    kwargs={"slot": slot, "trigger": "cron"},
+                    id=job_id,
+                    **_CHAIN_JOB_OPTS,
+                )
+    # Weekly read-only vol_feature_history verify (mismatches surface in
+    # /api/calendar/health; never auto-rewritten).
+    if getattr(settings.schedule, "vol_history_verify_enabled", True):
+        h, m = (int(x) for x in settings.schedule.vol_history_verify_time.split(":"))
+        scheduler.add_job(
+            _decision_quiet("vol_history_verify", vol_history_verify_job, quiet),
+            CronTrigger(hour=h, minute=m, timezone=tz, day_of_week=settings.schedule.vol_history_verify_day),
+            kwargs={"trigger": "cron"},
+            id="vol_history_verify",
             **_CHAIN_JOB_OPTS,
         )
 
@@ -1106,6 +1274,30 @@ def _build_scheduler(settings) -> BackgroundScheduler:
             id=f"v1paper_mark_{h:02d}{m:02d}",
             **_CHAIN_JOB_OPTS,
         )
+
+    # Stage 5: event-calendar operations (backend/eventcal/jobs.py).  Same
+    # sleep/wake options as the chain jobs (misfire_grace_time=None,
+    # coalesce=True, max_instances=1): a 07:30 refresh the laptop slept
+    # through runs once on wake, never one per missed day; the jobs share one
+    # lock and re-read their gating inside it, so a wake that fires several
+    # of them (plus the startup catch-up) never double-fetches.
+    if getattr(settings.schedule, "eventcal_jobs_enabled", True):
+        from backend.eventcal import jobs as _ecj
+        for job_id, func, hm, dow in (
+            ("eventcal_refresh", _ecj.eventcal_refresh_job, settings.schedule.eventcal_refresh_time, "mon-sun"),
+            ("eventcal_horizon_watch", _ecj.eventcal_horizon_watch_job,
+             settings.schedule.eventcal_horizon_watch_time, "mon-sun"),
+            ("eventcal_verify", _ecj.eventcal_verify_job, settings.schedule.eventcal_verify_time,
+             settings.schedule.eventcal_verify_day),
+        ):
+            h, m = (int(x) for x in hm.split(":"))
+            scheduler.add_job(
+                _decision_quiet(job_id, func, quiet),
+                CronTrigger(hour=h, minute=m, timezone=tz, day_of_week=dow),
+                kwargs={"trigger": "cron"},
+                id=job_id,
+                **_CHAIN_JOB_OPTS,
+            )
 
     # Weekly Sunday refit (10:00 IST)
     wkly_h, wkly_m = (int(x) for x in settings.schedule.weekly_refit_time.split(":"))
@@ -1178,17 +1370,59 @@ def _history_archive_dir(settings):
     return p if p.is_absolute() else Path(os.path.dirname(os.path.dirname(__file__))) / p
 
 
-def history_eod_job() -> dict:
-    """Evening job: H1 bhavcopy ingest for today's trade date (plus a
-    resumable retry of the last history_eod_backfill_days) and an India VIX
-    refresh.  Runs in the scheduler's thread pool, never on the API; logs
-    every outcome and never raises.  Only the three H1 history tables are
-    written (backend/history/store.py)."""
-    from backend.db.session import db_path
+def _history_vix_refresh(engine, target: dt.date, cfg) -> dict:
+    """India VIX refresh over [target - history_vix_lookback_days, target]
+    (the evening job's step 2; also run by the retries).  Never raises."""
     from backend.history import store
-    from backend.history.fetch import HttpFetcher, ingest_range
     from backend.history.vix import SOURCE_YF, fetch_vix_yfinance
     from sqlalchemy.orm import Session as _Session
+    try:
+        vstart = target - dt.timedelta(days=max(1, int(cfg.history_vix_lookback_days)))
+        rows, dropped = fetch_vix_yfinance(vstart, target)
+        store.ensure_history_tables(engine)
+        with _Session(engine) as db, db.begin():
+            n = store.upsert_vix(db, rows, SOURCE_YF)
+        out = {"stored": n, "dropped": dropped, "last": rows[-1]["date"] if rows else None}
+        log.info("history India VIX %s→%s: %d day(s) stored, %d dropped, last %s",
+                 vstart, target, n, dropped, out["last"])
+        return out
+    except Exception as exc:
+        log.exception("history EOD India VIX refresh failed: %s", exc)
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
+def _history_vol_backfill(engine, settings, trigger: str, *, ingest_ok: bool) -> dict:
+    """After a bhavcopy ingest: extend vol_feature_history through the
+    backfill script's code path (backend/history/jobs.vol_history_incremental)
+    when a date was ingested or the stored history lags the input frontier.
+    Never raises."""
+    from backend.history import jobs as HJ
+    try:
+        sym = settings.symbols.symbol
+        if not getattr(settings.schedule, "vol_history_auto_backfill", True):
+            return {"outcome": "disabled"}
+        if not ingest_ok and not HJ.vol_behind(engine, sym):
+            log.info("vol history backfill [%s]: nothing new ingested and history is at the input frontier",
+                     trigger)
+            return {"outcome": "not_needed"}
+        return HJ.vol_history_incremental(engine, sym, trigger=trigger)
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("vol history backfill [%s] failed: %s", trigger, exc)
+        return {"outcome": "failed", "error": f"{type(exc).__name__}: {exc}"}
+
+
+def history_eod_job() -> dict:
+    """Evening job: H1 bhavcopy ingest for today's trade date (plus a
+    resumable retry of the last history_eod_backfill_days), an India VIX
+    refresh, then the incremental vol_feature_history backfill.  Runs in the
+    scheduler's thread pool, never on the API; logs every outcome and never
+    raises.  Only the three H1 history tables and vol_feature_history
+    (INSERT only) are written.  Shares the history lock with the retries and
+    the vol history verify (backend/history/jobs.py)."""
+    from backend.db.session import db_path
+    from backend.history import jobs as HJ
+    from backend.history import store
+    from backend.history.fetch import HttpFetcher, ingest_range
 
     out: dict = {"bhavcopy": None, "vix": None}
     try:
@@ -1204,45 +1438,211 @@ def history_eod_job() -> dict:
         out["error"] = f"{type(exc).__name__}: {exc}"
         return out
 
-    try:
-        s = ingest_range(
-            engine, start, target, fetcher=HttpFetcher(), symbol=settings.symbols.symbol,
-            archive_dir=_history_archive_dir(settings), today=target,
-        )
-        out["bhavcopy"] = {
-            "ok": s.ok, "missing": s.missing, "error": s.error, "skipped_done": s.skipped_done,
-            "rows_kept": s.rows_kept, "requests": s.requests, "last_ok": s.last_ok,
-            "errors": s.errors[:5],
-        }
-        log.log(
-            logging.ERROR if s.error else logging.INFO,
-            "history EOD bhavcopy %s→%s: ok %d, missing %d, error %d, already done %d, "
-            "rows %d, requests %d%s",
-            start, target, s.ok, s.missing, s.error, s.skipped_done, s.rows_kept, s.requests,
-            f", errors {s.errors[:3]}" if s.errors else "",
-        )
-    except Exception as exc:
-        log.exception("history EOD bhavcopy ingest failed: %s", exc)
-        out["bhavcopy"] = {"error": f"{type(exc).__name__}: {exc}"}
-
-    try:
-        vstart = target - dt.timedelta(days=max(1, int(cfg.history_vix_lookback_days)))
-        rows, dropped = fetch_vix_yfinance(vstart, target)
-        store.ensure_history_tables(engine)
-        with _Session(engine) as db, db.begin():
-            n = store.upsert_vix(db, rows, SOURCE_YF)
-        out["vix"] = {"stored": n, "dropped": dropped,
-                      "last": rows[-1]["date"] if rows else None}
-        log.info("history EOD India VIX %s→%s: %d day(s) stored, %d dropped, last %s",
-                 vstart, target, n, dropped, out["vix"]["last"])
-    except Exception as exc:
-        log.exception("history EOD India VIX refresh failed: %s", exc)
-        out["vix"] = {"error": f"{type(exc).__name__}: {exc}"}
-    finally:
+    if not HJ.acquire("history_eod"):
+        out["error"] = "history lock wait timed out"
         try:
             engine.dispose()
         except Exception:
             pass
+        return out
+    ingest_ok = ingest_ran = False
+    try:
+        try:
+            s = ingest_range(
+                engine, start, target, fetcher=HttpFetcher(), symbol=settings.symbols.symbol,
+                archive_dir=_history_archive_dir(settings), today=target,
+            )
+            out["bhavcopy"] = {
+                "ok": s.ok, "missing": s.missing, "error": s.error, "skipped_done": s.skipped_done,
+                "rows_kept": s.rows_kept, "requests": s.requests, "last_ok": s.last_ok,
+                "errors": s.errors[:5],
+            }
+            ingest_ok, ingest_ran = s.ok > 0, True
+            log.log(
+                logging.ERROR if s.error else logging.INFO,
+                "history EOD bhavcopy %s→%s: ok %d, missing %d, error %d, already done %d, "
+                "rows %d, requests %d%s",
+                start, target, s.ok, s.missing, s.error, s.skipped_done, s.rows_kept, s.requests,
+                f", errors {s.errors[:3]}" if s.errors else "",
+            )
+            if s.missing and not ingest_ok:
+                log.info("history EOD: %s not published yet? retries at %s IST today and %s IST tomorrow "
+                         "(history_retry_job)", target, cfg.history_retry_evening_time,
+                         cfg.history_retry_morning_time)
+        except Exception as exc:
+            log.exception("history EOD bhavcopy ingest failed: %s", exc)
+            out["bhavcopy"] = {"error": f"{type(exc).__name__}: {exc}"}
+
+        out["vix"] = _history_vix_refresh(engine, target, cfg)
+        if ingest_ran:
+            out["vol_history"] = _history_vol_backfill(engine, settings, "history_eod", ingest_ok=ingest_ok)
+        else:
+            out["vol_history"] = {"outcome": "skipped", "reason": "bhavcopy ingest failed"}
+    finally:
+        HJ.release()
+        try:
+            engine.dispose()
+        except Exception:
+            pass
+    return out
+
+
+def history_retry_job(slot: str = "evening", trigger: str = "cron") -> dict:
+    """Late-bhavcopy retry (21:30 IST Mon-Fri = slot "evening"; 08:30 IST
+    Tue-Sat = slot "morning", the next calendar day, so Friday's file is
+    retried on Saturday; trigger "startup" from history_startup_catchup).
+
+    Re-runs the evening job's ingest (fetch.ingest_range, one call per date,
+    one shared HttpFetcher: 1 s spacing, resumable _is_done) for the trade
+    dates history.jobs.retry_plan says are still not ok in bhavcopy_file_log
+    — never an ok date, never a known holiday, never a date tried in the last
+    history_retry_min_gap_min.  When a date comes in (or VIX / vol history
+    lag), refreshes India VIX and extends vol_feature_history.  Takes the
+    history lock and re-reads the plan inside it, so the two slots firing
+    together on wake (misfire_grace_time=None, coalesce=True) fetch once.
+    Logs every outcome; never raises."""
+    from backend.db.session import db_path
+    from backend.history import jobs as HJ
+    from backend.history import store
+    from backend.history.fetch import HttpFetcher, ingest_range
+
+    job = f"history_retry[{slot}/{trigger}]"
+    out: dict = {"job": "history_retry", "slot": slot, "trigger": trigger, "outcome": None,
+                 "bhavcopy": [], "vix": None, "vol_history": None}
+    try:
+        settings = get_settings()
+        cfg = settings.schedule
+        sym = settings.symbols.symbol
+        engine = store.make_engine(db_path())
+    except Exception as exc:
+        log.exception("%s could not start: %s", job, exc)
+        out.update(outcome="failed", error=f"{type(exc).__name__}: {exc}")
+        return out
+    if not HJ.acquire(job):
+        out.update(outcome="skipped", reason="history lock wait timed out")
+        try:
+            engine.dispose()
+        except Exception:
+            pass
+        return out
+    try:
+        now = _now_ist()                           # read inside the lock: the plan is current
+        latest_due = _history_target_date(now, cfg.history_eod_time)
+        plan = HJ.retry_plan(engine, now, latest_due, lookback_days=cfg.history_retry_lookback_days,
+                             eligible_after=cfg.history_retry_evening_time,
+                             min_gap_min=cfg.history_retry_min_gap_min)
+        out["plan"] = {"due": [d.isoformat() for d in plan["due"]], "skipped": plan["skipped"],
+                       "latest_due": plan["latest_due"]}
+        for sk in plan["skipped"]:
+            log.info("%s %s: %s", job, sk["date"], sk["reason"])
+        fetcher = HttpFetcher() if plan["due"] else None
+        ok_dates: list[str] = []
+        for d in plan["due"]:
+            try:
+                s = ingest_range(engine, d, d, fetcher=fetcher, symbol=sym,
+                                 archive_dir=_history_archive_dir(settings), today=now.date())
+                row = {"date": d.isoformat(), "ok": s.ok, "missing": s.missing, "error": s.error,
+                       "skipped_done": s.skipped_done, "rows_kept": s.rows_kept, "requests": s.requests,
+                       "errors": s.errors[:3]}
+                if s.ok:
+                    ok_dates.append(d.isoformat())
+                    log.info("%s %s: bhavcopy now published — ok, %d row(s) stored", job, d, s.rows_kept)
+                elif s.error:
+                    log.error("%s %s: bhavcopy fetch error %s", job, d, s.errors[:3])
+                else:
+                    log.warning("%s %s: bhavcopy still missing (404); next retry %s", job, d,
+                                "tomorrow " + cfg.history_retry_morning_time + " IST" if slot == "evening"
+                                else "with the next evening job")
+            except Exception as exc:
+                log.exception("%s %s: bhavcopy ingest failed: %s", job, d, exc)
+                row = {"date": d.isoformat(), "error": f"{type(exc).__name__}: {exc}"}
+            out["bhavcopy"].append(row)
+
+        if ok_dates or HJ.vix_behind(engine, sym):
+            out["vix"] = _history_vix_refresh(engine, max([latest_due] + [dt.date.fromisoformat(x)
+                                                                          for x in ok_dates]), cfg)
+        out["vol_history"] = _history_vol_backfill(engine, settings, "history_retry", ingest_ok=bool(ok_dates))
+
+        if not plan["due"]:
+            out["outcome"] = "nothing_due"
+        elif len(ok_dates) == len(plan["due"]):
+            out["outcome"] = "ok"
+        elif any(r.get("error") for r in out["bhavcopy"]):
+            out["outcome"] = "failed" if not ok_dates else "partial"
+        else:
+            out["outcome"] = "still_missing" if not ok_dates else "partial"
+        log.info("%s: %s — due %s, now ok %s, vol history %s", job, out["outcome"],
+                 out["plan"]["due"] or "none", ok_dates or "none", (out["vol_history"] or {}).get("outcome"))
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("%s failed: %s", job, exc)
+        out.update(outcome="failed", error=f"{type(exc).__name__}: {exc}")
+    finally:
+        HJ.release()
+        try:
+            engine.dispose()
+        except Exception:
+            pass
+    return out
+
+
+def vol_history_verify_job(trigger: str = "cron") -> dict:
+    """Weekly (Sun 08:15 IST): scripts/backfill_vol_history.py --verify's
+    code path on a READ-ONLY engine; the mismatch count is recorded in
+    eventcal_job_run_v2 and surfaced by /api/calendar/health.  Never rewrites
+    a row (the rebuild is manual).  Never raises."""
+    from backend.db.session import db_path
+    from backend.history import jobs as HJ
+    from backend.history import store
+    out: dict = {"job": HJ.JOB_VOL_VERIFY, "trigger": trigger}
+    try:
+        settings = get_settings()
+        ro = store.make_engine(db_path(), read_only=True)
+        rw = store.make_engine(db_path())
+    except Exception as exc:
+        log.exception("vol history verify could not start: %s", exc)
+        return {**out, "outcome": "failed", "error": f"{type(exc).__name__}: {exc}"}
+    if not HJ.acquire(HJ.JOB_VOL_VERIFY):
+        for e in (ro, rw):
+            e.dispose()
+        return {**out, "outcome": "skipped", "reason": "history lock wait timed out"}
+    try:
+        return HJ.vol_history_verify(ro, rw, settings.symbols.symbol, trigger=trigger)
+    finally:
+        HJ.release()
+        for e in (ro, rw):
+            try:
+                e.dispose()
+            except Exception:
+                pass
+
+
+def history_startup_catchup() -> dict:
+    """After every app start (the in-memory job store forgets runs missed
+    while the app was down or reloading): the late-bhavcopy retry (same
+    eligibility as the cron slots: only dates still not ok, only after their
+    21:30 retry time, not within the min gap), then the vol history verify
+    when none ran in the last 7 days.  Never raises."""
+    out: dict = {}
+    try:
+        settings = get_settings()
+        cfg = settings.schedule
+        if getattr(cfg, "history_retry_enabled", True):
+            out["retry"] = history_retry_job(slot="startup", trigger="startup")
+        if getattr(cfg, "vol_history_verify_enabled", True):
+            from backend.db.session import db_path
+            from backend.history import jobs as HJ
+            from backend.history import store
+            eng = store.make_engine(db_path())
+            try:
+                due, why = HJ.verify_due(eng, HJ._now_utc())
+            finally:
+                eng.dispose()
+            log.info("history startup: vol history verify %s (%s)", "due" if due else "not due", why)
+            out["vol_verify"] = vol_history_verify_job(trigger="startup") if due else {"outcome": "not_due",
+                                                                                       "reason": why}
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("history startup catch-up failed: %s", exc)
+        out["error"] = f"{type(exc).__name__}: {exc}"
     return out
 
 
@@ -1418,7 +1818,10 @@ def v1_paper_eval_job() -> dict:
          of as a separate snap_/mark_ cron job firing in the same second and
          competing for the feed (see ScheduleSettings.full_tick_times);
       3. evaluate the paper rule version on today's decision snapshot (paper
-         mode, one shadow ledger per variant).
+         mode, one shadow ledger per variant);
+      4. Part 12: the event-calendar alert generator (eventcal/alerts.py) —
+         after each paper decision, e.g. an open position now holding through
+         a high-impact event, or a gate-13 verdict that flipped ALLOW→BLOCK.
 
     Never places an order; never raises."""
     cap = capture_decision_quotes()
@@ -1443,10 +1846,46 @@ def v1_paper_eval_job() -> dict:
         res = run_paper_evaluation(_engine)
         if isinstance(res, dict):
             res["decision_capture"] = cap
-        return res
     except Exception as exc:                       # scheduler jobs must not die
         log.exception("V1 paper evaluation failed: %s", exc)
-        return {"error": f"{type(exc).__name__}: {exc}", "decision_capture": cap}
+        res = {"error": f"{type(exc).__name__}: {exc}", "decision_capture": cap}
+    # a decision was taken (not skipped: before the decision time, not a
+    # trading day, ...; not failed) -> one alert run.  Strictly AFTER the
+    # evaluation has committed its rows; it can neither change them nor
+    # make this job raise.
+    if isinstance(res, dict) and "skipped" not in res and "error" not in res:
+        try:
+            res["alerts"] = _paper_decision_alerts()
+        except Exception as exc:                   # scheduler jobs must not die
+            log.exception("eventcal alerts after the paper decision failed: %s", exc)
+            res["alerts"] = {"outcome": "failed", "error": f"{type(exc).__name__}: {exc}"}
+    return res
+
+
+def _run_paper_decision_alerts() -> dict:
+    try:
+        from backend.eventcal import alerts as _alerts
+        return _alerts.run_alerts(trigger="cron", source="v1paper_eval", session_factory=lambda: get_session())
+    except Exception as exc:                       # scheduler jobs must not die
+        log.exception("eventcal alerts after the paper decision failed: %s", exc)
+        return {"outcome": "failed", "error": f"{type(exc).__name__}: {exc}"}
+
+
+def _paper_decision_alerts() -> dict:
+    """Part 12: one alert-generator run after a paper decision (its own
+    lock; this module's session factory, so a test that redirects
+    main.get_session redirects the alerts too; never raises).  With a
+    running scheduler it is handed to its own one-shot job, so its lock
+    wait (alerts.LOCK_WAIT_S) and its DB work never hold the decision job's
+    thread; without one (tests, CLI) it runs inline."""
+    sched = _scheduler
+    if sched is not None and getattr(sched, "running", False):
+        try:
+            sched.add_job(_run_paper_decision_alerts, id="eventcal_alerts_v1paper", **_CHAIN_JOB_OPTS)
+            return {"outcome": "queued", "job_id": "eventcal_alerts_v1paper"}
+        except Exception as exc:
+            log.exception("could not queue the post-decision alert run (%s): running it inline", exc)
+    return _run_paper_decision_alerts()
 
 
 def v1_paper_mark_job(grid_time: str | None = None) -> dict:
@@ -1527,6 +1966,11 @@ async def lifespan(app: FastAPI):
     # Catch up on price history and chains in the scheduler's thread pool so
     # a slow or unreachable feed cannot hold up the API coming online.
     _scheduler.add_job(_startup_refresh, id="startup_refresh", replace_existing=True)
+    # Stage 5 event-calendar + late-bhavcopy / vol-history catch-ups after a
+    # start, each deferred out of the decision window when the start (a
+    # reload, a deploy, a wake) lands inside it (_startup_catchup_jobs).
+    for job_id, fn in _startup_catchup_jobs(settings):
+        _scheduler.add_job(fn, id=job_id, replace_existing=True)
 
     yield
 

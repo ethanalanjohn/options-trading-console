@@ -28,6 +28,23 @@ GET  /api/calendar/risk       Stage 4: the four indicators (SER, SV, Tail Risk
 GET  /api/calendar/risk/range compact per-day rows for the month grid (<= 62
                               days), the same scoring functions per day.
 
+Part 12 ALERTS (in-app only — no e-mail / push / external service):
+GET  /api/calendar/alerts              alert history (default: levels at/above
+                                       [eventcal.alerts].min_level), newest first
+GET  /api/calendar/alerts/count        unacknowledged count (the tab badge)
+POST /api/calendar/alerts/{id}/ack     the one-time acknowledgement stamp
+Part 13 ADMINISTRATION (local-only: 127.0.0.1, no auth system — every POST
+refuses a non-loopback client):
+GET  /api/calendar/admin/sources       provider list: health, last fetch, cadence,
+                                       config-backed enabled switch, last verify
+POST /api/calendar/admin/sources/{id}/enabled   toggle (config.toml + audit row)
+POST /api/calendar/admin/sources/{id}/verify    queue a verify of one source
+GET  /api/calendar/admin/conflicts     open conflicts, both sources side by side
+GET  /api/calendar/admin/audit         the admin audit trail
+POST /api/calendar/manual gains `action` (create|correct|confirm|cancel; default
+auto = the pre-Part-13 behaviour) and returns `manual_override` (the official
+value beside a manual correction); /events/{uid}/revisions returns it too.
+
 Bands are display classifications only, never trading permissions.
 
 The gate path is untouched: session mapping and coverage come from
@@ -40,11 +57,13 @@ from __future__ import annotations
 import datetime as dt
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from backend.db.session import get_db
+from backend.eventcal import admin as cal_admin
+from backend.eventcal import alerts as cal_alerts
 from backend.eventcal import scoring
 from backend.eventcal import service
 from backend.eventcal import store
@@ -175,10 +194,13 @@ def calendar_events(
 
 @router.get("/calendar/events/{event_uid}/revisions")
 def calendar_event_revisions(event_uid: str, db: Session = Depends(get_db)):
-    """The full append-only revision chain for one event (audit view)."""
+    """The full append-only revision chain for one event (audit view).
+    Additive `manual_override`: when the head is a manual correction of an
+    event an official source asserted, both values side by side (else null)."""
     out = service.event_revisions(db, event_uid)
     if out is None:
         raise HTTPException(status_code=404, detail=f"unknown event_uid {event_uid!r}")
+    out["manual_override"] = cal_admin.manual_vs_official(db, store.get_head(db, event_uid))
     return out
 
 
@@ -212,8 +234,40 @@ def calendar_health(db: Session = Depends(get_db)):
     """Per-source feed health (event_fetch_log_v2 × event_source_v2): last
     fetch, last success, honest state (a never-fetched source is
     NEVER_FETCHED — absence of information is never OK/green), gate coverage
-    horizon warnings and open cross-source conflicts."""
-    return service.feed_health(db)
+    horizon warnings and open cross-source conflicts.
+
+    ADDITIVE keys (not part of service.feed_health, so C_health / scoring and
+    gate 13 never see them): `data_quality_warnings` (vol_feature_history:
+    the weekly verify's mismatch count — VOL_HISTORY_STALE_ROWS, a failed
+    verify, or stored rows behind the input frontier; never auto-rewritten)
+    and `vol_history` (its end, the input frontier, the last verify), and
+    `v1_seed` (the v1 gate tables' seed-pipeline verification: V1_SEED_DRIFT,
+    V1_SEED_PIPELINE_DRIFT, V1_SEED_NOT_DEPLOYED, V1_SEED_VERIFY_FAILED,
+    V1_PIT_MIGRATION_MISSING also in data_quality_warnings; never auto-fixed)."""
+    out = service.feed_health(db)
+    try:
+        from backend.history import jobs as history_jobs
+        from backend.settings import get_settings
+        info, warns = history_jobs.vol_history_health(db.get_bind(), get_settings().symbols.symbol)
+    except Exception as exc:                               # never fail the health read
+        info, warns = None, [{"warning": "VOL_HISTORY_HEALTH_UNAVAILABLE", "component": "vol_feature_history",
+                              "message": f"vol history health could not be read: {type(exc).__name__}: {exc}"}]
+    out["data_quality_warnings"] = warns
+    out["vol_history"] = info
+    # Stage 5: v1 seed-pipeline verification (eventcal/seed_verify.py) —
+    # `v1_seed` (state, Stage-5 migration state, latest pass, its warnings);
+    # drift / failure / migration-missing / not-deployed items also go into
+    # data_quality_warnings ("never verified yet" stays in v1_seed only).
+    try:
+        from backend.eventcal import seed_verify
+        v1_info, _v1_warns, v1_dq = seed_verify.health(db)
+    except Exception as exc:                               # never fail the health read
+        v1_info = None
+        v1_dq = [{"warning": "V1_SEED_HEALTH_UNAVAILABLE", "component": "event_calendar_v1",
+                  "message": f"v1 seed verification health could not be read: {type(exc).__name__}: {exc}"}]
+    out["data_quality_warnings"] = warns + v1_dq
+    out["v1_seed"] = v1_info
+    return out
 
 
 # ── /api/calendar/manual (POST) ───────────────────────────────────────────────
@@ -243,6 +297,8 @@ class ManualEventIn(BaseModel):
     backfilled: bool = False
     basis_tier: int = Field(1, ge=1, le=4, description="tier of the cited basis (register convention)")
     country: str = Field("UNSPECIFIED", max_length=20)
+    action: str = Field("auto", description="auto (create or correct) | create | correct | confirm | cancel "
+                                            "— recorded as the revision's user_action")
 
     @field_validator("basis_url", "announcement_url")
     @classmethod
@@ -255,11 +311,21 @@ class ManualEventIn(BaseModel):
         return v
 
 
-@router.post("/calendar/manual")
+def local_only(request: Request) -> None:
+    """Part 13: no auth system exists, the server binds to 127.0.0.1 — any
+    write from a non-loopback client is refused outright."""
+    host = request.client.host if request.client else None
+    if host not in cal_admin.LOOPBACK_HOSTS:
+        raise HTTPException(status_code=403, detail=f"local-only endpoint: refused for client {host!r} "
+                                                    "(the server is meant to bind 127.0.0.1)")
+
+
+@router.post("/calendar/manual", dependencies=[Depends(local_only)])
 def calendar_manual(body: ManualEventIn, db: Session = Depends(get_db)):
     """Manual event entry or correction.  Requires entered_by, basis_url and a
     note; writes a revision (first discovery or manual_correction) — never an
-    in-place edit.  Returns the head and the revision just appended."""
+    in-place edit.  Returns the head and the revision just appended, plus
+    `manual_override` (the official value beside a manual correction)."""
     try:
         manual_src.ensure_manual_source(
             db, category=body.category,
@@ -274,7 +340,7 @@ def calendar_manual(body: ManualEventIn, db: Session = Depends(get_db)):
             meeting_start=body.meeting_start, meeting_end=body.meeting_end,
             decision_ts=body.decision_ts, announcement_url=body.announcement_url,
             known_at=body.known_at, known_at_basis=body.known_at_basis,
-            uid_hint=body.uid_hint, backfilled=body.backfilled)
+            uid_hint=body.uid_hint, backfilled=body.backfilled, action=body.action)
         db.commit()
     except store.TransitionError as exc:
         db.rollback()
@@ -284,7 +350,122 @@ def calendar_manual(body: ManualEventIn, db: Session = Depends(get_db)):
         raise HTTPException(status_code=422, detail=str(exc))
     revs = store.revisions_of(db, head.event_uid)
     return {"event": service.event_row(head, sessions=service.sessions_for_events(db, [head])),
-            "revision": service.revision_row(revs[-1])}
+            "revision": service.revision_row(revs[-1]),
+            "manual_override": cal_admin.manual_vs_official(db, head)}
+
+
+# ── Part 12: alerts (in-app only) ─────────────────────────────────────────────
+
+def _level_arg(name: str, v: Optional[str]) -> Optional[str]:
+    if v is None or not v.strip():
+        return None
+    try:
+        return cal_alerts.normalise_level(v)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"{name}: {exc}")
+
+
+@router.get("/calendar/alerts")
+def calendar_alerts(
+    min_level: Optional[str] = Query(None, description="INFO|WARN|CRITICAL; default [eventcal.alerts].min_level"),
+    acknowledged: bool = Query(True, description="include acknowledged alerts (history)"),
+    kinds: Optional[str] = Query(None, description="comma-separated alert kinds"),
+    limit: int = Query(200, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    """Alert history, newest first — every alert at/above the level (the
+    configured notification level unless `min_level` is given)."""
+    lv = _level_arg("min_level", min_level)
+    ks = [k.strip() for k in kinds.split(",") if k.strip()] if kinds else None
+    try:
+        return cal_alerts.list_alerts(db, min_level=lv, include_acknowledged=acknowledged, kinds=ks, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.get("/calendar/alerts/count")
+def calendar_alerts_count(min_level: Optional[str] = Query(None), db: Session = Depends(get_db)):
+    """Unacknowledged alerts at/above the level — the tab badge."""
+    return cal_alerts.unacknowledged_count(db, _level_arg("min_level", min_level))
+
+
+@router.post("/calendar/alerts/{alert_id}/ack", dependencies=[Depends(local_only)])
+def calendar_alert_ack(alert_id: int, db: Session = Depends(get_db)):
+    """Set the alert's one-time acknowledged_at stamp (the only update the
+    append-only alert table permits; a second ack keeps the first stamp)."""
+    try:
+        out = cal_alerts.acknowledge(db, alert_id)
+        db.commit()
+        return out
+    except cal_alerts.AlertNotFound as exc:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+# ── Part 13: administration (local-only) ──────────────────────────────────────
+
+class SourceToggleIn(BaseModel):
+    enabled: bool
+    entered_by: str = Field(min_length=1, description="operator identity; stored manual:<name>")
+    reason: str = Field(min_length=1, description="why (audit trail)")
+
+
+class SourceVerifyIn(BaseModel):
+    entered_by: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+
+
+@router.get("/calendar/admin/sources")
+def calendar_admin_sources(db: Session = Depends(get_db)):
+    """Provider / source list: health state, last fetch / success, cadence,
+    the config-backed enabled switch, feeds, last per-source verify run."""
+    return cal_admin.sources_admin(db)
+
+
+@router.post("/calendar/admin/sources/{source_id}/enabled", dependencies=[Depends(local_only)])
+def calendar_admin_toggle(source_id: str, body: SourceToggleIn, db: Session = Depends(get_db)):
+    """Enable / disable one source: config.toml [eventcal] disabled_sources
+    plus an audit row — never deletes or edits data."""
+    try:
+        return cal_admin.set_source_enabled(db, source_id, body.enabled, entered_by=body.entered_by,
+                                            reason=body.reason)
+    except LookupError as exc:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(exc))
+    except cal_admin.AdminError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.post("/calendar/admin/sources/{source_id}/verify", status_code=202, dependencies=[Depends(local_only)])
+def calendar_admin_verify(source_id: str, body: SourceVerifyIn, db: Session = Depends(get_db)):
+    """Queue the verify job for one source on the scheduler's thread pool
+    (never blocks the API); the run lands in eventcal_job_run_v2."""
+    try:
+        return cal_admin.queue_verify_source(db, source_id, entered_by=body.entered_by, reason=body.reason)
+    except cal_admin.DecisionWindowBusy as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail={"error": str(exc), "deferred_until": exc.until.isoformat()})
+    except LookupError as exc:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(exc))
+    except cal_admin.AdminError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.get("/calendar/admin/conflicts")
+def calendar_admin_conflicts(db: Session = Depends(get_db)):
+    """Every open provider conflict with both sources' asserting revisions
+    side by side."""
+    return cal_admin.conflicts_admin(db)
+
+
+@router.get("/calendar/admin/audit")
+def calendar_admin_audit(limit: int = Query(100, ge=1, le=1000), db: Session = Depends(get_db)):
+    """The admin audit trail (source toggles, verify requests), newest first.
+    Manual event actions are revisions: see /events/{uid}/revisions."""
+    return {"audit": cal_admin.audit_log(db, limit), "note": cal_admin.LOCAL_ONLY_NOTE}
 
 
 # ── /api/calendar/risk (Stage 4, PROVISIONAL) ─────────────────────────────────

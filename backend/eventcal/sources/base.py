@@ -144,11 +144,23 @@ class BaseFetcher:
         raise NotImplementedError
 
 
-def run_fetch(db: Session, fetcher, *, fetched_at: Optional[dt.datetime | str] = None):
+# HTTP statuses that mean "this publisher refuses us" (payment-required /
+# forbidden / anti-bot rate wall) — data-quality §5: BLOCKED, never 'timeout'.
+BLOCKED_HTTP_STATUSES = (402, 403, 429)
+
+
+def run_fetch(db: Session, fetcher, *, fetched_at: Optional[dt.datetime | str] = None,
+              verify: bool = False, verify_note: Optional[str] = None):
     """Drive one fetch through the store under the parse-failure contract
     (Stage-2 acceptance f): success → store.ingest (idempotent); ParseError →
     an event_fetch_log_v2 row with outcome=parse_failed, then RE-RAISED so no
-    caller can mistake it for an empty success.  Returns the fetch-log row."""
+    caller can mistake it for an empty success.  Returns the fetch-log row.
+
+    An HTTP 402/403/429 (urllib HTTPError — an OSError subclass) is logged as
+    outcome='blocked' with the status (Stage 5; Stage 2 filed it under
+    'timeout', which feed health still also reads as BLOCKED from the error
+    text).  verify=True is the weekly eventcal_verify pass (store.ingest)."""
+    import urllib.error
     if fetcher.cadence not in CADENCES:
         raise ValueError(f"{fetcher.source_id}: undeclared cadence {fetcher.cadence!r}")
     try:
@@ -156,6 +168,13 @@ def run_fetch(db: Session, fetcher, *, fetched_at: Optional[dt.datetime | str] =
     except ParseError as exc:
         store.record_fetch_failure(db, source_id=fetcher.source_id, url=fetcher.url,
                                    outcome="parse_failed", error=str(exc), fetched_at=fetched_at)
+        raise
+    except urllib.error.HTTPError as exc:
+        blocked = exc.code in BLOCKED_HTTP_STATUSES
+        store.record_fetch_failure(db, source_id=fetcher.source_id, url=fetcher.url,
+                                   outcome="blocked" if blocked else "timeout",
+                                   error=f"{type(exc).__name__}: {exc}", fetched_at=fetched_at,
+                                   http_status=exc.code)
         raise
     except (TimeoutError, OSError) as exc:
         store.record_fetch_failure(db, source_id=fetcher.source_id, url=fetcher.url,
@@ -170,8 +189,9 @@ def run_fetch(db: Session, fetcher, *, fetched_at: Optional[dt.datetime | str] =
         raise ParseError(f"{fetcher.source_id}: fetch returned zero events")
     return store.ingest(db, source_id=fetcher.source_id, url=res.url, events=res.events,
                         fetched_at=fetched_at, http_status=res.http_status,
-                        content_sha256=res.content_sha256, latency_ms=res.latency_ms)
+                        content_sha256=res.content_sha256, latency_ms=res.latency_ms,
+                        verify=verify, verify_note=verify_note)
 
 
-__all__ = ["Fetcher", "BaseFetcher", "FetchResult", "ParseError", "run_fetch",
+__all__ = ["Fetcher", "BaseFetcher", "FetchResult", "ParseError", "run_fetch", "BLOCKED_HTTP_STATUSES",
            "GENERIC_UA", "CADENCES"]

@@ -84,6 +84,21 @@ history_eod_time = "18:45"
 history_eod_backfill_days = 7
 history_vix_lookback_days = 10
 history_archive_dir = "data/bhavcopy_raw"
+# Late-bhavcopy retries: the same ingest for trade dates still not ok in
+# bhavcopy_file_log, 21:30 the same evening (Mon-Fri) and 08:30 the next
+# calendar day (Tue-Sat: Friday's file is retried on Saturday morning).
+history_retry_enabled = true
+history_retry_evening_time = "21:30"
+history_retry_morning_time = "08:30"
+history_retry_lookback_days = 3
+history_retry_min_gap_min = 30
+# vol_feature_history: incremental backfill after every successful bhavcopy
+# ingest; read-only verify weekly (mismatches -> /api/calendar/health warning;
+# the rebuild stays manual).
+vol_history_auto_backfill = true
+vol_history_verify_enabled = true
+vol_history_verify_time = "08:15"
+vol_history_verify_day = "sun"
 
 [quant]
 r = 0.065
@@ -341,3 +356,16 @@ sources = [
 paper_mode     = true
 port_api       = 8420
 port_frontend  = 5173
+
+# CALENDAR & EVENT RISK administration (Part 13).  disabled_sources is the
+# operator's per-source switch (the calendar page's admin pane writes this one
+# line; disabling never deletes data — the source shows DISABLED and the
+# scheduler stops fetching it).
+[eventcal]
+disabled_sources = []
+
+# Part 12 alerts (in-app only: the calendar page's alerts panel + tab badge;
+# no e-mail / push / external service).  Every alert is stored; min_level is
+# the notification level the panel and badge show by default.
+[eventcal.alerts]
+min_level = "WARN"   # INFO | WARN | CRITICAL

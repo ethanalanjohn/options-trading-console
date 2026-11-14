@@ -68,6 +68,16 @@ _BLOCKED_HTTP = re.compile(r"HTTP Error (402|403|429)\b")
 # Per-source schedule-horizon flag threshold (data-quality §5: within 15 sessions).
 HORIZON_WARN_SESSIONS = 15
 
+# Feed-health BLOCKED needs two CONSECUTIVE blocked fetch attempts after a
+# success (Stage-5 acceptance b: OK -> STALE -> BLOCKED); a source that has
+# never succeeded is BLOCKED on its first blocked attempt (nothing to degrade
+# from).  Fetch-log rows of one source closer together than ATTEMPT_GAP are
+# ONE attempt (one run fetches a source's feeds back to back — BLS's two pages
+# seconds apart, at most one fetch timeout apart); manual reruns minutes later
+# are separate attempts.
+BLOCKED_AFTER_ATTEMPTS = 2
+ATTEMPT_GAP = dt.timedelta(minutes=5)
+
 _CONFIRMED_GRADE = ("CONFIRMED", "REVISED", "COMPLETED")
 _PROVISIONAL_GRADE = ("TBA", "ESTIMATED", "PROVISIONAL")
 
@@ -288,6 +298,10 @@ def revision_row(r: EventRevisionV2) -> dict:
             "source_id": r.source_id, "source_url": r.source_url,
             "source_doc_sha256": r.source_doc_sha256,
             "known_at": r.known_at, "known_at_basis": r.known_at_basis,
+            # Part 13 (additive): the stored instants verbatim, so the admin
+            # form can pre-fill a correct / confirm / cancel from the event's
+            # latest revision without re-deriving anything from rendered text
+            "event_ts_utc": r.event_ts_utc, "decision_ts_utc": r.decision_ts_utc, "origin_tz": r.origin_tz,
         },
     }
 
@@ -550,6 +564,25 @@ class HealthInputs:
             .where(EventV2.status.notin_(("CANCELLED", "COMPLETED"))).group_by(EventV2.source_id)).all()}
         self.cal = cal if cal is not None else gate_calendar(db)[0]
         self.open_conflicts = _open_conflicts(db)
+        try:
+            self.session_list, self.session_list_error = gate_horizon_session_list(db), None
+        except Exception as exc:                           # fail closed: surfaced as a warning
+            self.session_list, self.session_list_error = None, f"{type(exc).__name__}: {exc}"
+        self.job_runs = _latest_job_runs(db)
+        self.config_disabled = config_disabled_sources()
+        self.disabled_since = _config_disable_times(db, self.config_disabled)
+
+    def disabled_at(self, source_id: str, now_utc: dt.datetime, pit: bool) -> bool:
+        """Config-disabled at `now_utc`: always for a live read; in PIT mode
+        only from the admin toggle's recorded instant on (a hand edit of
+        config.toml has no instant: disabled throughout, the conservative
+        reading) — a toggle today never rewrites yesterday's feed health."""
+        if source_id not in self.config_disabled:
+            return False
+        if not pit:
+            return True
+        since = self.disabled_since.get(source_id)
+        return since is None or since <= now_utc
 
     def logs_at(self, now_utc: dt.datetime, pit: bool) -> list[EventFetchLogV2]:
         if not pit:
@@ -564,6 +597,26 @@ class HealthInputs:
         return out
 
 
+def _config_disable_times(db: Session, disabled: set) -> dict:
+    """source_id -> the instant of the latest admin 'source_disable' audit row
+    (eventcal_admin_audit_v2) for each currently config-disabled source."""
+    if not disabled:
+        return {}
+    try:
+        from .models import EventcalAdminAuditV2
+        rows = db.execute(select(EventcalAdminAuditV2).where(EventcalAdminAuditV2.action == "source_disable",
+                                                             EventcalAdminAuditV2.target.in_(sorted(disabled)))
+                          .order_by(EventcalAdminAuditV2.id)).scalars()
+        out = {}
+        for r in rows:
+            t = dt.datetime.fromisoformat(r.recorded_at)
+            out[r.target] = t if t.tzinfo is not None else t.replace(tzinfo=UTC)
+        return out
+    except Exception:                                      # table absent on an old DB: hand edit semantics
+        db.rollback()
+        return {}
+
+
 def _log_dict(row: Optional[EventFetchLogV2]) -> Optional[dict]:
     if row is None:
         return None
@@ -572,13 +625,100 @@ def _log_dict(row: Optional[EventFetchLogV2]) -> Optional[dict]:
             "events_revised": row.events_revised, "error": row.error, "latency_ms": row.latency_ms}
 
 
+def _is_live(r: EventFetchLogV2) -> bool:
+    return not (r.url is None or r.url.lower().startswith(REPLAY_URL_PREFIX.lower()))
+
+
+def _is_blocked_row(r: EventFetchLogV2) -> bool:
+    """outcome 'blocked', or a Stage-2 'timeout' row whose error is an HTTP
+    402/403/429 (run_fetch filed urllib's HTTPError under timeout until Stage 5)."""
+    return r.outcome == "blocked" or (r.outcome == "timeout" and bool(r.error)
+                                      and bool(_BLOCKED_HTTP.search(r.error)))
+
+
+def _ts(r: EventFetchLogV2) -> dt.datetime:
+    t = dt.datetime.fromisoformat(r.fetched_at)
+    return t if t.tzinfo is not None else t.replace(tzinfo=UTC)
+
+
+def live_attempts(logs: Sequence[EventFetchLogV2], source_id: str) -> list[list[EventFetchLogV2]]:
+    """A source's LIVE fetch-log rows (logs ordered id DESC) grouped into
+    attempts, newest first: consecutive rows less than ATTEMPT_GAP apart are
+    one attempt (one run's feeds of one source)."""
+    out: list[list[EventFetchLogV2]] = []
+    for r in logs:
+        if r.source_id != source_id or not _is_live(r) or not r.fetched_at:
+            continue
+        if out and (_ts(out[-1][-1]) - _ts(r)) < ATTEMPT_GAP:
+            out[-1].append(r)
+        else:
+            out.append([r])
+    return out
+
+
+def _attempt_blocked(attempt: Sequence[EventFetchLogV2]) -> bool:
+    """An attempt is blocked when, for some fetched URL, its LATEST row in the
+    attempt is blocked (a later success of the same URL inside the attempt
+    clears it)."""
+    seen: set = set()
+    for r in attempt:                                      # newest first
+        if r.url in seen:
+            continue
+        seen.add(r.url)
+        if _is_blocked_row(r):
+            return True
+    return False
+
+
+def blocked_streak(attempts: Sequence[Sequence[EventFetchLogV2]]) -> int:
+    """Number of most-recent consecutive blocked attempts."""
+    n = 0
+    for a in attempts:
+        if not _attempt_blocked(a):
+            break
+        n += 1
+    return n
+
+
+def config_disabled_sources() -> set[str]:
+    """Part 13 operator switch: config.toml [eventcal] disabled_sources (the
+    admin pane's enable/disable toggle writes it; it never deletes data).
+    An unreadable config disables nothing here (the register's own `enabled`
+    column still applies)."""
+    try:
+        from backend.settings import get_settings
+        return {str(x).strip() for x in (get_settings().eventcal.disabled_sources or []) if str(x).strip()}
+    except Exception:                                      # pragma: no cover - config is validated at start
+        return set()
+
+
+CONFIG_SWITCH_REASON = "operator switch (config.toml [eventcal] disabled_sources)"
+
+
 def _source_state(src: EventSourceV2, last: Optional[EventFetchLogV2],
                   last_ok: Optional[EventFetchLogV2], now_utc: dt.datetime,
-                  last_replay: Optional[EventFetchLogV2] = None) -> tuple[str, Optional[str]]:
+                  last_replay: Optional[EventFetchLogV2] = None, *,
+                  attempts: Optional[Sequence[Sequence[EventFetchLogV2]]] = None,
+                  config_disabled: Optional[bool] = None) -> tuple[str, Optional[str]]:
     """`last` / `last_ok` are LIVE rows only; `last_replay` is the newest
-    offline-fixture replay row, consulted only when no live row exists."""
+    offline-fixture replay row, consulted only when no live row exists;
+    `attempts` = live_attempts(...) of the source (None: the latest row alone
+    is the latest attempt).
+
+    Data-quality §5 state machine:
+      OK --missed 2 cadence windows--> STALE (recovers on success)
+      OK --1st blocked attempt--> STALE --2nd consecutive--> BLOCKED
+         (never-succeeded source: BLOCKED at once); BLOCKED is left only by a
+         successful fetch — the scheduler never retries a BLOCKED source, so
+         that is the operator's manual re-enable (scripts/eventcal_ingest)
+      OK/STALE --parse error--> PARSE_FAILED
+      operator switch --> DISABLED"""
     if not src.enabled:
         return "DISABLED", "operator switch"
+    if config_disabled is None:
+        config_disabled = src.source_id in config_disabled_sources()
+    if config_disabled:
+        return "DISABLED", CONFIG_SWITCH_REASON
     if last is None and last_replay is not None:
         return "REPLAY_ONLY", (f"only offline-fixture replays are logged (latest {last_replay.fetched_at}, "
                                f"outcome {last_replay.outcome}); no live fetch has ever been attempted")
@@ -587,10 +727,19 @@ def _source_state(src: EventSourceV2, last: Optional[EventFetchLogV2],
             return "NEVER_FETCHED", ("manual source: entries are human-cited revisions; "
                                      "no automated fetch exists")
         return "NEVER_FETCHED", "no fetch has ever been attempted for this source"
-    if last.outcome == "blocked":
-        return "BLOCKED", last.error
-    if last.outcome == "timeout" and last.error and _BLOCKED_HTTP.search(last.error):
-        return "BLOCKED", last.error
+    streak = blocked_streak(attempts) if attempts is not None else (1 if _is_blocked_row(last) else 0)
+    if streak:
+        blk = next((r for r in (attempts[0] if attempts else [last]) if _is_blocked_row(r)), last)
+        reenable = (f"manual re-enable after review: python -m scripts.eventcal_ingest --db data/irondesk.db "
+                    f"--source {src.source_id}")
+        if streak >= BLOCKED_AFTER_ATTEMPTS:
+            return "BLOCKED", (f"blocked on {streak} consecutive fetch attempts (latest {blk.fetched_at}: "
+                               f"{blk.error}); the scheduler no longer retries it — {reenable}")
+        if last_ok is None:
+            return "BLOCKED", (f"blocked ({blk.fetched_at}: {blk.error}) and never fetched successfully; "
+                               f"the scheduler does not retry it — {reenable}")
+        return "STALE", (f"blocked on the latest fetch attempt ({blk.fetched_at}: {blk.error}) after a success "
+                         f"at {last_ok.fetched_at}; a second consecutive blocked attempt marks it BLOCKED")
     if last.outcome == "parse_failed":
         return "PARSE_FAILED", last.error
     cad = _CADENCE_DAYS.get(src.refresh_cadence)
@@ -607,34 +756,12 @@ def _source_state(src: EventSourceV2, last: Optional[EventFetchLogV2],
 
 
 def _open_conflicts(db: Session) -> list[dict]:
-    """Data-quality §4 cluster scan: two live heads of one event_type from
-    DIFFERENT sources with event_dates ≤ 3 days apart but not equal, or one
-    CANCELLED against one scheduled, are an open conflict.  Stage 3 only
-    detects and reports; resolution machinery is Stage 5."""
-    heads = list(db.execute(select(EventV2).order_by(EventV2.event_type, EventV2.event_date)).scalars())
-    out = []
-    by_type: dict[str, list[EventV2]] = {}
-    for h in heads:
-        if h.status == "COMPLETED":
-            continue
-        by_type.setdefault(h.event_type, []).append(h)
-    for t, rows in by_type.items():
-        for i in range(len(rows)):
-            for j in range(i + 1, len(rows)):
-                a, b = rows[i], rows[j]
-                if a.source_id == b.source_id:
-                    continue
-                da, db_ = dt.date.fromisoformat(a.event_date), dt.date.fromisoformat(b.event_date)
-                gap = abs((da - db_).days)
-                if gap == 0 or gap > 3:
-                    continue
-                kind = "cancel_vs_scheduled" if "CANCELLED" in (a.status, b.status) else "date_disagreement"
-                out.append({"event_type": t, "kind": kind,
-                            "a": {"event_uid": a.event_uid, "event_date": a.event_date,
-                                  "source_id": a.source_id, "status": a.status},
-                            "b": {"event_uid": b.event_uid, "event_date": b.event_date,
-                                  "source_id": b.source_id, "status": b.status}})
-    return out
+    """Data-quality §4: every open provider conflict — detected by the
+    cluster scan (cross-head AND within-head, date / > 30 min time / cancel vs
+    scheduled) plus the recorded-open ones of event_conflict_v2
+    (eventcal/conflicts.py; recorded weekly by eventcal_verify)."""
+    from .conflicts import health_open_conflicts
+    return health_open_conflicts(db)
 
 
 def _sessions_between(today: dt.date, until: dt.date) -> int:
@@ -664,38 +791,172 @@ def _source_schedule_horizon(last: Optional[str], today: dt.date) -> dict:
     return {"schedule_horizon": h.isoformat(), "horizon_sessions_remaining": n, "horizon_flag": flag}
 
 
+def contiguous_covered_to(cal: EV.EventCalendar, event_type: str, start: dt.date,
+                          as_of: Optional[dt.datetime], cap_days: int = 1500) -> Optional[dt.date]:
+    """_contiguous_covered_to (the gate's covered() walked day by day) by
+    interval merging over the same schedule docs — identical answer
+    (test-pinned), linear in the docs instead of the days, so feed health can
+    evaluate it at every decision instant of a /risk/range request.  None
+    when `start` itself is uncovered."""
+    spans = sorted((d.covers_from, d.covers_to) for d in cal.docs
+                   if d.event_type == event_type and d.covers_from is not None and d.covers_to is not None
+                   and (as_of is None or d.published_at <= as_of))
+    reach: Optional[dt.date] = None
+    for f, t in spans:
+        if f <= start:
+            if t >= start:
+                reach = t if reach is None else max(reach, t)
+            continue
+        if reach is None or f > reach + dt.timedelta(days=1):
+            break
+        reach = max(reach, t)
+    if reach is None:
+        return None
+    return min(reach, start + dt.timedelta(days=cap_days))
+
+
 def _horizon_watch(cal: EV.EventCalendar, now: dt.datetime,
                    warn_sessions: int = HORIZON_WARN_SESSIONS) -> tuple[list[dict], list[dict]]:
-    """Per gate-required type: the covers_to horizon and the trading sessions
-    left before it expires.  A type within `warn_sessions` (or with no horizon
-    at all) is a warning — the audit's silently-expiring US_CPI failure mode."""
-    today = now.astimezone(IST).date()
+    """Per gate-required type: the CONTIGUOUS coverage horizon — the last day
+    of the unbroken covered() run from today as known at `now`, the
+    `contiguous_covered_to` of service.coverage — and the trading sessions
+    left before it ends.  `covers_to` (the latest doc horizon, which a gap may
+    hide behind) is reported alongside.  A type whose contiguous coverage ends
+    within `warn_sessions` sessions (or that is uncovered today, or has no
+    coverage at all) is a warning — the audit's silently-expiring US_CPI
+    failure mode (eventcal_horizon_watch, Stage 5 acceptance a)."""
+    now_ist = now.astimezone(IST)
+    today = now_ist.date()
     horizons, warnings = [], []
     for t in cal.required:
         horizon = None
         for doc in cal.docs:
-            if doc.event_type != t or doc.covers_from is None:
+            if doc.event_type != t or doc.covers_from is None or doc.published_at > now:
                 continue
             if horizon is None or doc.covers_to > horizon:
                 horizon = doc.covers_to
         if horizon is None:
-            row = {"event_type": t, "covers_to": None, "days_remaining": None,
-                   "sessions_remaining": None, "warning": "NO_COVERAGE"}
+            row = {"event_type": t, "covers_to": None, "contiguous_covered_to": None,
+                   "days_remaining": None, "sessions_remaining": None, "warning": "NO_COVERAGE",
+                   "message": f"{t}: no schedule document covers any date — the event gate blocks every profile"}
             horizons.append(row)
             warnings.append(row)
             continue
-        n_sessions = _sessions_between(today, horizon)
+        cont = contiguous_covered_to(cal, t, today, now)
+        end = cont if cont is not None else horizon
+        n_sessions = _sessions_between(today, end) if cont is not None else 0
         row = {"event_type": t, "covers_to": horizon.isoformat(),
-               "days_remaining": (horizon - today).days, "sessions_remaining": n_sessions,
-               "warning": None}
-        if horizon < today:
-            row["warning"] = "HORIZON_EXPIRED"
+               "contiguous_covered_to": cont.isoformat() if cont else None,
+               "days_remaining": (end - today).days if cont is not None else None,
+               "sessions_remaining": n_sessions if cont is not None else None,
+               "horizon_basis": "contiguous covered() run from today as known now (service.coverage "
+                                "contiguous_covered_to)",
+               "warning": None, "message": None}
+        if cont is None:
+            row["warning"] = "HORIZON_EXPIRED" if horizon < today else "COVERAGE_GAP"
+            row["message"] = (f"{t}: not covered today ({today}) — the event gate is blocking now"
+                              + ("" if horizon < today else f"; a later document covers to {horizon}"))
         elif n_sessions <= warn_sessions:
             row["warning"] = "HORIZON_EXPIRING"
+            row["message"] = (f"{t} coverage ends {cont} ({n_sessions} session(s) left): from the first "
+                              f"window reaching past it the event gate blocks — load the next schedule")
         horizons.append(row)
         if row["warning"]:
             warnings.append(row)
     return horizons, warnings
+
+
+# ── the gate's session-list horizon (the NSE holiday-list cliff) ──────────────
+
+def gate_horizon_session_list(db: Session, *, symbol: str = "NIFTY",
+                              far_days: int = 800) -> list[dt.date]:
+    """The gate's session list (rules/experiment.LiveProvider._session_list on
+    the gate's own inputs: bhavcopy dates ∪ ok live-snapshot days ∪
+    feed.calendar trading days of CALENDAR_COMPLETE_YEARS) read far enough to
+    show where it ENDS.  The list's lower bound is anchored at Jan 1 of the
+    first complete year (the anchor is dropped unless it is a genuine
+    session), so a DB without history still yields the true end."""
+    from types import SimpleNamespace
+    from backend.rules.experiment import CALENDAR_COMPLETE_YEARS, LiveProvider, _calendar_trading_days
+    bh, live = _gate_base_sessions(db, symbol)
+    anchor = dt.date(min(CALENDAR_COMPLETE_YEARS), 1, 1)
+    through = max(dt.date.today(), anchor) + dt.timedelta(days=far_days)
+    ss = LiveProvider._session_list(SimpleNamespace(bh_sessions=bh, live_sessions=list(live) + [anchor]),
+                                    through)
+    genuine = set(bh) | set(live) | set(_calendar_trading_days(anchor, anchor))
+    return [d for d in ss if d != anchor or d in genuine]
+
+
+def _session_list_horizon(ss: Optional[Sequence[dt.date]], now: dt.datetime, *,
+                          error: Optional[str] = None,
+                          warn_sessions: int = HORIZON_WARN_SESSIONS) -> tuple[dict, Optional[dict]]:
+    """Where the gate's session list ends and, per profile window N, the first
+    decision session from which the event gate blocks because offsets 0..N run
+    past the list's end (window(): 'the session list ends before offset k').
+    Warns when the end is within `warn_sessions` sessions of today OR inside
+    the span the gate itself builds its list over (decision + 60 calendar
+    days, LiveProvider.prepare) — the second condition is what makes the
+    year-end cliff visible ~2 months ahead (the remedy, the next year's NSE
+    holiday list in backend/feed/calendar.py + CALENDAR_COMPLETE_YEARS in
+    backend/rules/experiment.py, is a reviewed rules change, not a fetch)."""
+    today = now.astimezone(IST).date()
+    if error is not None or not ss:
+        row = {"event_type": "GATE_SESSION_LIST", "warning": "SESSION_LIST_UNAVAILABLE",
+               "covers_to": None, "sessions_remaining": None, "days_remaining": None,
+               "message": f"the gate's session list could not be read ({error or 'empty'}): "
+                          "the event gate's window cannot be evaluated"}
+        return {"session_list_end": None, "error": error, **row}, row
+    from backend.rules.experiment import CALENDAR_COMPLETE_YEARS
+    ss = sorted(set(ss))
+    end = ss[-1]
+    windows = profile_windows()
+    n = len(ss)
+    blocked_from = {pid: (ss[n - w].isoformat() if 0 < w <= n else None) for pid, w in sorted(windows.items())}
+    all_from = ss[n - min(windows.values())].isoformat() if windows and 0 < min(windows.values()) <= n else None
+    first_from = ss[n - max(windows.values())].isoformat() if windows and 0 < max(windows.values()) <= n else None
+    remaining = sum(1 for d in ss if today <= d <= end)
+    next_year = end.year + 1
+    info = {"session_list_end": end.isoformat(), "error": None,
+            "calendar_complete_years": list(CALENDAR_COMPLETE_YEARS),
+            "sessions_remaining": remaining, "days_remaining": (end - today).days,
+            "profile_blocked_from": blocked_from, "first_profile_blocked_from": first_from,
+            "every_profile_blocked_from": all_from,
+            "basis": "rules/experiment.LiveProvider._session_list on the gate's inputs; per profile window N "
+                     "the decision session whose offset N is the list's last session is the last one "
+                     "the window can evaluate"}
+    warn = None
+    lead = end < today + dt.timedelta(days=GATE_SESSION_HORIZON_DAYS)
+    if remaining <= warn_sessions or lead:
+        per = ", ".join(f"{pid} from {d}" for pid, d in sorted(blocked_from.items(), key=lambda kv: kv[1] or ""))
+        warn = {"event_type": "GATE_SESSION_LIST", "warning": "SESSION_LIST_ENDING",
+                "covers_to": end.isoformat(), "session_list_end": end.isoformat(),
+                "sessions_remaining": remaining, "days_remaining": (end - today).days,
+                "profile_blocked_from": blocked_from, "every_profile_blocked_from": all_from,
+                "first_profile_blocked_from": first_from,
+                "message": (f"NSE {next_year} holiday list not loaded: from {all_from} every profile is "
+                            f"blocked by the event gate ({per}; the gate's session list ends {end})"),
+                "remedy": (f"add the NSE {next_year} trading-holiday list to backend/feed/calendar.py and "
+                           f"{next_year} to CALENDAR_COMPLETE_YEARS in backend/rules/experiment.py "
+                           "(a reviewed rules change)")}
+    info["warning"] = warn["warning"] if warn else None
+    info["message"] = warn["message"] if warn else None
+    return info, warn
+
+
+def _latest_job_runs(db: Session) -> dict:
+    """Latest finished run per eventcal scheduler job (eventcal_job_run_v2)."""
+    try:
+        from .models import EventcalJobRunV2
+        rows = list(db.execute(select(EventcalJobRunV2).order_by(EventcalJobRunV2.id.desc()).limit(200)).scalars())
+    except Exception:
+        return {}
+    out: dict = {}
+    for r in rows:
+        if r.job in out:
+            continue
+        out[r.job] = {"trigger": r.trigger, "started_at": r.started_at, "finished_at": r.finished_at,
+                      "outcome": r.outcome}
+    return out
 
 
 def feed_health(db: Session, now: Optional[dt.datetime] = None, *, pit: bool = False,
@@ -718,13 +979,17 @@ def feed_health(db: Session, now: Optional[dt.datetime] = None, *, pit: bool = F
         last = _latest_log(logs, src.source_id)
         last_live = _latest_log(logs, src.source_id, live_only=True)
         last_ok = _latest_log(logs, src.source_id, success_only=True, live_only=True)
-        state, reason = _source_state(src, last_live, last_ok, now_utc, last_replay=last)
+        attempts = live_attempts(logs, src.source_id)
+        cfg_off = inp.disabled_at(src.source_id, now_utc, pit) if hasattr(inp, "disabled_at") else False
+        state, reason = _source_state(src, last_live, last_ok, now_utc, last_replay=last, attempts=attempts,
+                                      config_disabled=cfg_off)
         out_sources.append({
             "source_id": src.source_id, "name": src.name, "tier": src.tier,
             "country": src.country, "feed_type": src.feed_type,
-            "refresh_cadence": src.refresh_cadence, "enabled": bool(src.enabled),
+            "refresh_cadence": src.refresh_cadence, "enabled": bool(src.enabled) and not cfg_off,
             "registered": True, "state": state, "state_reason": reason,
             "last_fetch": _log_dict(last), "last_success": _log_dict(last_ok),
+            "blocked_streak": blocked_streak(attempts),
             **_source_schedule_horizon(inp.horizon_last.get(src.source_id), today),
         })
     for sid in sorted(set(logged_ids) - registered):       # honest: log rows without a register entry
@@ -739,11 +1004,15 @@ def feed_health(db: Session, now: Optional[dt.datetime] = None, *, pit: bool = F
             **_source_schedule_horizon(inp.horizon_last.get(sid), today),
         })
     horizons, warnings = _horizon_watch(inp.cal, now_utc)
+    sl_info, sl_warn = _session_list_horizon(inp.session_list, now_utc, error=inp.session_list_error)
+    if sl_warn is not None:
+        warnings = warnings + [sl_warn]
     return {
         "generated_at_utc": now_utc.isoformat(timespec="seconds"),
         "states": list(HEALTH_STATES),
         "sources": out_sources,
         "gate_horizons": horizons,
+        "gate_session_list": sl_info,
         "horizon_warnings": warnings,
         "source_horizon_warnings": [
             {"source_id": s["source_id"], "schedule_horizon": s["schedule_horizon"],
@@ -752,6 +1021,10 @@ def feed_health(db: Session, now: Optional[dt.datetime] = None, *, pit: bool = F
             if s["horizon_flag"] in ("HORIZON_EXPIRING", "HORIZON_EXPIRED")
             and s.get("feed_type") != "manual"],
         "open_conflicts": inp.open_conflicts,
+        "scheduler": {"jobs": inp.job_runs,
+                      "note": "latest finished eventcal job runs (eventcal_job_run_v2); refresh daily 07:30 IST "
+                              "with per-source cadence gating, horizon watch daily 07:35 IST, verify weekly "
+                              "Sun 08:00 IST; a run missed while the laptop slept runs once on wake"},
     }
 
 
@@ -760,4 +1033,5 @@ __all__ = ["DECISION_TIME_IST", "MAX_OFFSET", "RISK_SCORING_REF", "HEALTH_STATES
            "gate_decision_session", "sessions_for_events",
            "gate_calendar", "render_times", "impact_session", "event_row", "revision_row",
            "EventQueryError", "list_events", "event_revisions", "coverage",
-           "upcoming_event_hits", "HealthInputs", "feed_health"]
+           "upcoming_event_hits", "HealthInputs", "feed_health", "contiguous_covered_to",
+           "gate_horizon_session_list", "live_attempts", "blocked_streak", "BLOCKED_AFTER_ATTEMPTS"]

@@ -329,6 +329,31 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
 .tbl tr.cal-cancel td{color:var(--muted);text-decoration:line-through}
 .tbl td.cal-l,.tbl th.cal-l{text-align:left}
 @media(max-width:700px){.cal-cell{min-height:70px;padding:3px}.cal-cell .cal-tag,.cal-gmini{display:none}.cal-dn{font-size:11px}.cal-risk .rk{font-size:8px;padding:0 2px}.cal-risk-mini{display:none}.cal-strip-k{min-width:0}}
+/* ── Part 12 alerts (in-app only) + Part 13 administration (local-only) ── */
+.tab[data-badge]::after{content:attr(data-badge);display:inline-block;margin-left:6px;min-width:16px;padding:0 5px;border-radius:8px;background:var(--red);color:#fff;font-size:10px;font-weight:700;line-height:16px;text-align:center}
+.cal-fold>summary{cursor:pointer;list-style:none}
+.cal-fold>summary::-webkit-details-marker{display:none}
+.cal-fold>summary::before{content:'▸ ';color:var(--muted)}
+.cal-fold[open]>summary::before{content:'▾ '}
+.cal-al{display:inline-block;padding:0 6px;border-radius:8px;font-size:9px;font-weight:700;border:1px solid currentColor;white-space:nowrap}
+.cal-al-INFO{color:var(--muted)}
+.cal-al-WARN{color:var(--yellow);background:rgba(210,153,34,.12)}
+.cal-al-CRITICAL{color:#fff;background:#b62324;border-color:#ff7b72}
+.cal-al-row{border:1px solid var(--border);border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:11px;background:var(--surface2)}
+.cal-al-row.ack{opacity:.6}
+.cal-al-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cal-al-msg{margin:3px 0;line-height:1.5}
+.cal-pre{white-space:pre-wrap;word-break:break-word;font-size:10px;color:var(--muted);max-height:220px;overflow:auto;margin:4px 0 0}
+.cal-in{background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:3px 6px;font-size:11px;min-width:140px}
+.cal-in.wide{min-width:240px;flex:1}
+.cal-man{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px 10px;font-size:11px;margin-bottom:6px}
+.cal-man label{display:flex;flex-direction:column;gap:2px;color:var(--muted);font-size:10px}
+.cal-side{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:4px 0 8px}
+.cal-side>div{border:1px solid var(--border);border-radius:6px;padding:6px 8px;font-size:11px;background:var(--surface2);line-height:1.5;min-width:0}
+.cal-side>.off{border-color:var(--accent)}
+.cal-side>.man{border-color:var(--orange)}
+.cal-ok{color:var(--green)}
+@media(max-width:700px){.cal-side{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -358,7 +383,7 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
   <div class="tab" onclick="switchTab('backtest')">Backtest</div>
   <div class="tab" onclick="switchTab('risk')">Risk</div>
   <div class="tab" onclick="switchTab('rules')">Trading Rules</div>
-  <div class="tab" onclick="switchTab('calendar')">CALENDAR &amp; EVENT RISK</div>
+  <div class="tab" id="tab-calendar" onclick="switchTab('calendar')" title="CALENDAR &amp; EVENT RISK — the red badge counts unacknowledged alerts at or above the configured level">CALENDAR &amp; EVENT RISK</div>
 </div>
 
 <!-- ══════════════════════════════════════════════════
@@ -847,6 +872,25 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
   </div>
   <div id="cal-cov-banner"></div>
 
+  <!-- Part 12 ALERTS — in-app only: this panel + the tab badge (no e-mail / push / external service) -->
+  <details class="card cal-fold" id="cal-alerts-box" open style="margin-bottom:10px">
+    <summary class="card-title" style="margin-bottom:0">ALERTS <span class="badge-sm" id="cal-alerts-sum">GET /api/calendar/alerts</span></summary>
+    <div class="cal-bar" style="margin:8px 0 6px">
+      <label class="cal-legend" for="cal-alerts-level">level ≥</label>
+      <select id="cal-alerts-level" onchange="calLoadAlerts()">
+        <option value="" selected>configured ([eventcal.alerts] min_level)</option>
+        <option value="INFO">INFO</option>
+        <option value="WARN">WARN</option>
+        <option value="CRITICAL">CRITICAL</option>
+      </select>
+      <label class="cal-legend"><input type="checkbox" id="cal-alerts-ack" checked onchange="calLoadAlerts()"> show acknowledged (history)</label>
+      <div class="spacer"></div>
+      <span class="muted" style="font-size:10px">In-app only — this panel and the tab badge. No e-mail, push or external service. Alerts describe; gate 13 decides.</span>
+      <button class="btn sec" onclick="calLoadAlerts(); calLoadAlertCount();" title="re-fetch the alerts">↻</button>
+    </div>
+    <div id="cal-alerts"><div class="cal-load"><span class="spin"></span> loading /api/calendar/alerts…</div></div>
+  </details>
+
   <div class="cal-bar">
     <div class="tr-sub" id="cal-views" style="margin:0">
       <button class="pill active" data-view="month" onclick="calView('month')">MONTHLY</button>
@@ -911,6 +955,45 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
     </div>
     <div class="disclaimer" id="tr-g-prov" style="display:none"></div>
   </div>
+
+  <!-- Part 13 ADMINISTRATION — local-only (127.0.0.1, no auth system) -->
+  <details class="card mt12 cal-fold" id="cal-admin-box" ontoggle="if(this.open) calLoadAdmin()">
+    <summary class="card-title" style="margin-bottom:0">ADMINISTRATION — sources, manual events, conflicts <span class="badge-sm">local-only · 127.0.0.1 · no login</span></summary>
+    <div class="alert warn" style="margin-top:8px"><span><b>Local-only administration.</b> The server binds to 127.0.0.1 and has no login or user accounts; the write routes refuse any non-loopback client. The operator name below is recorded on every action but is not authenticated. Nothing here deletes data: a disabled source keeps every row (config.toml switch), a manual entry is a new revision, and an official source's value is always kept and shown beside a manual override.</span></div>
+    <div class="cal-bar">
+      <label class="cal-legend" for="cal-adm-op">operator</label><input id="cal-adm-op" class="cal-in" placeholder="your name (stored manual:&lt;name&gt;)" autocomplete="off">
+      <label class="cal-legend" for="cal-adm-reason">reason</label><input id="cal-adm-reason" class="cal-in wide" placeholder="why — required on every action (audit trail)" autocomplete="off">
+      <button class="btn sec" onclick="calLoadAdmin(true)" title="re-fetch the admin panes">↻</button>
+    </div>
+    <div id="cal-adm-msg"></div>
+    <div class="cal-sub">Sources — health, last fetch, cadence, enable / disable, verify <span class="badge-sm">GET /api/calendar/admin/sources</span></div>
+    <div id="cal-adm-sources"><div class="empty">Open this pane to load.</div></div>
+    <div class="cal-sub">Open conflicts — both sources side by side <span class="badge-sm">GET /api/calendar/admin/conflicts</span></div>
+    <div id="cal-adm-conflicts"></div>
+    <div class="cal-sub">Manual event — create / correct / confirm / cancel <span class="badge-sm">POST /api/calendar/manual</span></div>
+    <div class="muted" style="font-size:10px;margin-bottom:6px">Every action is a new revision recording the operator, timestamp, previous value, new value, reason and the cited basis. To correct / confirm / cancel an existing event, open it in the calendar and use the links in its detail (the form is pre-filled from its current revision). Instants are ISO 8601 (UTC <code>…Z</code>/<code>+00:00</code>, or local time with the origin timezone). A correction of an official source's event is recorded as a flagged manual override; the official value stays in the history and the source's next fetch is applied as usual. Event history: the revision list in each event's detail.</div>
+    <div class="cal-man" id="cal-man">
+      <label>action<select id="cal-man-action" class="cal-in"><option value="create">create</option><option value="correct">correct</option><option value="confirm">confirm</option><option value="cancel">cancel</option></select></label>
+      <label>event uid (correct / confirm / cancel)<input id="cal-man-uid" class="cal-in" autocomplete="off"></label>
+      <label>category (source MANUAL_&lt;category&gt;)<input id="cal-man-cat" class="cal-in" autocomplete="off"></label>
+      <label>event type<input id="cal-man-type" class="cal-in" autocomplete="off"></label>
+      <label>event date (YYYY-MM-DD)<input id="cal-man-date" class="cal-in" autocomplete="off"></label>
+      <label>status<select id="cal-man-status" class="cal-in"><option>TBA</option><option>ESTIMATED</option><option>PROVISIONAL</option><option selected>CONFIRMED</option><option>CANCELLED</option><option>COMPLETED</option></select></label>
+      <label>title<input id="cal-man-title" class="cal-in" autocomplete="off"></label>
+      <label>scheduled instant (event_ts)<input id="cal-man-ts" class="cal-in" autocomplete="off"></label>
+      <label>decision instant (decision_ts)<input id="cal-man-dts" class="cal-in" autocomplete="off"></label>
+      <label>origin timezone<input id="cal-man-tz" class="cal-in" placeholder="e.g. Asia/Kolkata" autocomplete="off"></label>
+      <label>meeting start<input id="cal-man-ms" class="cal-in" autocomplete="off"></label>
+      <label>meeting end<input id="cal-man-me" class="cal-in" autocomplete="off"></label>
+      <label>basis URL (the tier-1 page you read — required)<input id="cal-man-basis" class="cal-in" autocomplete="off"></label>
+      <label>announcement URL (COMPLETED only)<input id="cal-man-ann" class="cal-in" autocomplete="off"></label>
+    </div>
+    <div id="cal-man-cur"></div>
+    <div class="cal-bar"><button class="btn" onclick="calManualSubmit()">Record manual entry</button><button class="btn sec" onclick="calManualClear()">Clear form</button></div>
+    <div id="cal-man-result"></div>
+    <div class="cal-sub">Admin audit trail — source switches and verify requests <span class="badge-sm">GET /api/calendar/admin/audit</span></div>
+    <div id="cal-adm-audit"></div>
+  </details>
 </div>
 
 <!-- ══════════════════════════════════════════════════
@@ -3099,7 +3182,9 @@ function loadCalendar(force){
     CAL.ev = {}; CAL.dayCov = {}; CAL.revs = {};
     CAL.risk = {}; CAL.riskByDay = {}; CAL.dayRisk = {};
     calLoadHealth(); calLoadCoverage(); calLoadUpcoming();
+    calLoadAlerts(); calLoadAlertCount();              // Part 12: own fetches, own error chips
     if(force) TR.calAt = 0;
+    if(force && calAdminOpen()) calLoadAdmin(true);
   }
   trLoadCalendar();                    // pane (a): the expiry ladder, its own fetch + error row
   calShow();
@@ -3778,6 +3863,7 @@ function calEventDetail(uid){
       <span class="k">flags</span><span class="v">${p.backfilled ? '<span class="cal-st ESTIMATED" title="hindsight-only: excluded from historical eligibility">BACKFILLED</span> ' : ''}${p.gate_exported ? '<span class="cal-st CONFIRMED">gate-exported</span> ' : '<span class="tr-hash">not in the gate tables</span> '}${p.entered_manually ? '<span class="cal-st MANUAL">manual</span>' : ''}</span>
       <span class="k">source doc</span><span class="v">${trShortHash(p.source_doc_sha256)}</span>
       <span class="k">revisions</span><span class="v">${escHtml(p.revision_count)} — <a href="#" data-uid="${escHtml(e.event_uid)}" onclick="calLoadRevisions(this.dataset.uid, true);return false">${CAL.revs[uid] && CAL.revs[uid].open ? 'refresh' : 'show'} revision list</a></span>
+      <span class="k">admin</span><span class="v">${calManualLinks(e.event_uid)}</span>
     </div>
     <div id="cal-revs">${calRevisionsHtml(uid)}</div>`;
   return h + calEventRiskBox(e);
@@ -3809,7 +3895,7 @@ function calRevisionsHtml(uid){
       <td class="cal-l"><b>${escHtml(v.change_kind||'')}</b>${calChangeNote(v.change_note)}</td>
       <td class="cal-l">${escHtml(sn.event_date||'')} ${calStatus(sn.status)}<div>${calTimes(sn.event_ts)}</div><div class="tr-hash">${calSrcLink(sn.source_url, sn.source_id||'source')}</div></td></tr>`;
   }).join('');
-  return `<div class="cal-sub">revision chain (${escHtml(r.data.revision_count)}, oldest first — appended, never edited)</div>
+  return calManualOverrideHtml(r.data.manual_override) + `<div class="cal-sub">revision chain (${escHtml(r.data.revision_count)}, oldest first — appended, never edited)</div>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>seq</th><th class="cal-l">recorded</th><th class="cal-l">change</th><th class="cal-l">snapshot</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="empty">no revisions</td></tr>'}</tbody></table></div>`;
 }
 
@@ -3831,7 +3917,7 @@ function calRenderHealth(){
       `schedule horizon: ${s.schedule_horizon || '—'}${s.horizon_sessions_remaining!=null ? ' ('+s.horizon_sessions_remaining+' sessions)' : ''}${s.horizon_flag ? ' · '+s.horizon_flag : ''}`].join('\n');
     return `<span class="cal-src" title="${escHtml(tip)}"><span class="dot ${calHealthDot(s.state)}"></span>${escHtml(s.source_id)} <span class="tr-hash">${escHtml(s.state)}${s.horizon_flag ? ' · '+escHtml(s.horizon_flag) : ''}</span></span>`;
   }).join('');
-  const hw = (h.horizon_warnings||[]).map(w=>`<span class="cal-warn" title="covers to ${escHtml(w.covers_to||'—')} · ${escHtml(w.sessions_remaining==null ? '—' : w.sessions_remaining)} sessions left">${escHtml(w.event_type)} ${escHtml(w.warning)}</span>`).join('');
+  const hw = (h.horizon_warnings||[]).map(w=>`<span class="cal-warn" title="${escHtml(w.message ? w.message+'\n' : '')}covers to ${escHtml(w.contiguous_covered_to||w.covers_to||'—')} · ${escHtml(w.sessions_remaining==null ? '—' : w.sessions_remaining)} sessions left${w.remedy ? escHtml('\n'+w.remedy) : ''}">${escHtml(w.event_type)} ${escHtml(w.warning)}</span>`).join('');
   const sw = (h.source_horizon_warnings||[]).map(w=>`<span class="cal-warn">${escHtml(w.source_id)} ${escHtml(w.flag)} (${escHtml(w.schedule_horizon||'—')})</span>`).join('');
   const oc = (h.open_conflicts||[]).length
     ? `<span class="cal-err" title="${escHtml((h.open_conflicts||[]).map(c=>`${c.event_type} ${c.kind}: ${(c.a||{}).event_date} (${(c.a||{}).source_id}) vs ${(c.b||{}).event_date} (${(c.b||{}).source_id})`).join('\n'))}">${h.open_conflicts.length} open conflict(s)</span>` : '';
@@ -3853,6 +3939,349 @@ function calRenderCoverage(){
   box.innerHTML = `<span class="tr-st ${full ? 'ok' : 'rej'}" title="${escHtml(c.reason||'')}">${full ? 'COVERED' : 'INCOMPLETE'} · offset ${trDash(c.covered_through_offset)} / ${trDash(c.max_offset)}</span>
     <span class="cal-ts">decision ${calStamp(c.decision_ts_utc)} · session ${escHtml(c.decision_session)} · ${escHtml((c.required_types||[]).length)} required types</span>${short}`;
   ban.innerHTML = full ? '' : `<div class="alert danger"><span><b>CALENDAR COVERAGE INCOMPLETE</b> — ${escHtml(c.reason||'')}${unc ? ' · uncovered: '+escHtml(unc) : ''}</span></div>`;
+}
+
+// ══ Part 12 ALERTS (in-app only) + Part 13 ADMINISTRATION (local-only) ══════
+// Alerts: GET /api/calendar/alerts (history, newest first), /alerts/count (the
+// tab badge), POST /alerts/{id}/ack (the one-time acknowledgement stamp).
+// Admin: /api/calendar/admin/{sources,conflicts,audit}, POST .../enabled and
+// .../verify, POST /api/calendar/manual.  Every pane fetches on its own and
+// shows its own error chip; every external string goes through escHtml, every
+// link through calSrcLink (http(s) only), every stamp through calStamp/calTimes.
+const CAL_ALERT_LEVELS = ['INFO','WARN','CRITICAL'];
+const CAL_MAN_IDS = {action:'cal-man-action', uid_hint:'cal-man-uid', category:'cal-man-cat', event_type:'cal-man-type',
+                     event_date:'cal-man-date', status:'cal-man-status', title:'cal-man-title', event_ts:'cal-man-ts',
+                     decision_ts:'cal-man-dts', origin_tz:'cal-man-tz', meeting_start:'cal-man-ms',
+                     meeting_end:'cal-man-me', basis_url:'cal-man-basis', announcement_url:'cal-man-ann'};
+const CAL_MAN_ACTIONS = ['create','correct','confirm','cancel'];
+CAL.alerts = null; CAL.alertsErr = null; CAL.ackErr = null; CAL.alertCount = null;
+CAL.adm = {sources:null, sourcesErr:null, conflicts:null, conflictsErr:null, audit:null, auditErr:null,
+           msg:null, man:null, manErr:null, manCur:null};
+
+// POST JSON; a refusal carries the server's detail (422 / 403 / 404 / 409)
+async function calPost(path, body){
+  const r = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body||{})});
+  let j = null;
+  try{ j = await r.json(); }catch(_){ j = null; }
+  if(!r.ok){
+    const d = j && j.detail != null ? (typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)) : '';
+    throw new Error(`${r.status} ${path}${d ? ' — '+d : ''}`);
+  }
+  return j;
+}
+
+// ── the tab badge ──
+function calBadgeText(n){
+  if(n == null || !(Number(n) > 0)) return '';
+  return Number(n) > 99 ? '99+' : String(Number(n));
+}
+function calSetBadge(n, level, err){
+  const t = el('tab-calendar');
+  if(!t || !t.setAttribute) return;
+  const txt = err ? '?' : calBadgeText(n);
+  if(txt) t.setAttribute('data-badge', txt); else if(t.removeAttribute) t.removeAttribute('data-badge');
+  t.title = err ? `CALENDAR & EVENT RISK — alert count unavailable: ${err}`
+               : `CALENDAR & EVENT RISK — ${Number(n)||0} unacknowledged alert(s) at or above ${level||'the configured level'} (in-app only)`;
+}
+async function calLoadAlertCount(){
+  try{ const d = await api('/api/calendar/alerts/count'); CAL.alertCount = d; calSetBadge(d.count, d.min_level, null); }
+  catch(e){ CAL.alertCount = null; calSetBadge(null, null, e.message); }
+}
+
+// ── alerts panel ──
+function calAlertLevel(lv){
+  const k = CAL_ALERT_LEVELS.includes(lv) ? lv : 'INFO';
+  return `<span class="cal-al cal-al-${k}">${escHtml(lv||'?')}</span>`;
+}
+function calAlertLinks(links){
+  return (links||[]).map(l=>calSrcLink(l && l.url, l && (l.label || l.url))).join(' · ');
+}
+function calAlertRow(a){
+  const p = a.payload || {};
+  const links = calAlertLinks(a.links);
+  const ev = p.revisions_endpoint || p.endpoint;
+  const ack = a.acknowledged_at
+    ? `<span class="tr-hash">acknowledged ${calStamp(a.acknowledged_at)}</span>`
+    : `<button class="btn sec" data-id="${escHtml(a.id)}" onclick="calAck(this.dataset.id)">Acknowledge</button>`;
+  return `<div class="cal-al-row${a.acknowledged_at ? ' ack' : ''}">
+    <div class="cal-al-h">${calAlertLevel(a.level)}<span class="tr-hash">${escHtml(a.kind)}</span><b>${escHtml(a.title)}</b><div class="spacer"></div>${ack}</div>
+    <div class="cal-al-msg">${escHtml(a.message)}</div>
+    <div class="tr-hash">first seen ${calStamp(a.first_seen)} · raised by ${escHtml(a.run_trigger||'—')}${ev ? ' · '+escHtml(ev) : ''}${a.event_uid ? ` · <a href="#" data-uid="${escHtml(a.event_uid)}" onclick="calOpenEvent(this.dataset.uid);return false">event ${escHtml(a.event_uid)}</a>` : ''}</div>
+    ${links ? `<div class="tr-hash">sources: ${links}</div>` : ''}
+    <details><summary class="tr-hash" style="cursor:pointer">payload</summary><pre class="cal-pre">${escHtml(JSON.stringify(p, null, 1))}</pre></details>
+  </div>`;
+}
+function calAlertsHtml(d, err, ackErr){
+  let h = ackErr ? `<span class="cal-err">acknowledge failed — ${escHtml(ackErr)}</span>` : '';
+  if(err) return h + `<span class="cal-err">alerts unavailable — /api/calendar/alerts: ${escHtml(err)} (nothing else on this page is affected)</span>`;
+  if(!d) return h + '<div class="cal-load"><span class="spin"></span> loading /api/calendar/alerts…</div>';
+  const rows = d.alerts || [];
+  h += `<div class="tr-hash" style="margin-bottom:6px">${escHtml(rows.length)} shown · ${escHtml(d.unacknowledged)} unacknowledged at or above ${escHtml(d.min_level)} · notification level (config) ${escHtml(d.configured_min_level)} · ${escHtml(d.delivery||'in-app only')}</div>`;
+  if(!rows.length) return h + `<div class="empty">No alerts at or above ${escHtml(d.min_level)}${d.include_acknowledged ? '' : ' left unacknowledged'}.</div>`;
+  return h + rows.map(calAlertRow).join('');
+}
+function calRenderAlerts(){
+  const box = el('cal-alerts');
+  if(box) box.innerHTML = calAlertsHtml(CAL.alerts, CAL.alertsErr, CAL.ackErr);
+  const sum = el('cal-alerts-sum');
+  if(sum && CAL.alerts) sum.textContent = `${CAL.alerts.unacknowledged} unacknowledged ≥ ${CAL.alerts.min_level}`;
+}
+function calAlertsQuery(){
+  const lv = el('cal-alerts-level'), ack = el('cal-alerts-ack');
+  const q = [];
+  if(lv && lv.value) q.push(`min_level=${encodeURIComponent(lv.value)}`);
+  if(ack && ack.checked === false) q.push('acknowledged=false');
+  return q.length ? '?'+q.join('&') : '';
+}
+async function calLoadAlerts(){
+  CAL.alertsErr = null;
+  try{ CAL.alerts = await api('/api/calendar/alerts' + calAlertsQuery()); }
+  catch(e){ CAL.alerts = null; CAL.alertsErr = e.message; }
+  calRenderAlerts();
+}
+async function calAck(id){
+  CAL.ackErr = null;
+  try{ await calPost(`/api/calendar/alerts/${encodeURIComponent(id)}/ack`, {}); }
+  catch(e){ CAL.ackErr = e.message; }
+  calLoadAlerts(); calLoadAlertCount();
+}
+function calOpenEvent(uid){
+  CAL.sel = {kind:'event', uid:uid};
+  if(typeof calRenderDetail === 'function') calRenderDetail();
+}
+
+// ── admin: shared operator + reason ──
+function calAdminOpen(){ const b = el('cal-admin-box'); return !!(b && b.open); }
+function calAdmWho(){
+  const op = el('cal-adm-op'), why = el('cal-adm-reason');
+  return {entered_by: String((op && op.value) || '').trim(), reason: String((why && why.value) || '').trim()};
+}
+function calAdmMsg(text, ok){
+  CAL.adm.msg = text == null ? null : {text:String(text), ok:!!ok};
+  const box = el('cal-adm-msg');
+  if(box) box.innerHTML = CAL.adm.msg ? `<div class="${ok ? 'cal-ok' : 'cal-err'}" style="margin:4px 0">${escHtml(CAL.adm.msg.text)}</div>` : '';
+}
+function calAdmNeedWho(){
+  const w = calAdmWho();
+  if(!w.entered_by || !w.reason){ calAdmMsg('operator and reason are required on every admin action (audit trail)', false); return null; }
+  return w;
+}
+
+// ── admin: loaders (each its own fetch + error chip) ──
+function calLoadAdmin(force){
+  if(!force && CAL.adm.sources && CAL.adm.conflicts && CAL.adm.audit) return;
+  calAdmLoadSources(); calAdmLoadConflicts(); calAdmLoadAudit();
+}
+async function calAdmLoadSources(){
+  CAL.adm.sourcesErr = null;
+  try{ CAL.adm.sources = await api('/api/calendar/admin/sources'); }
+  catch(e){ CAL.adm.sources = null; CAL.adm.sourcesErr = e.message; }
+  const b = el('cal-adm-sources'); if(b) b.innerHTML = calAdminSourcesHtml(CAL.adm.sources, CAL.adm.sourcesErr);
+}
+async function calAdmLoadConflicts(){
+  CAL.adm.conflictsErr = null;
+  try{ CAL.adm.conflicts = await api('/api/calendar/admin/conflicts'); }
+  catch(e){ CAL.adm.conflicts = null; CAL.adm.conflictsErr = e.message; }
+  const b = el('cal-adm-conflicts'); if(b) b.innerHTML = calConflictsHtml(CAL.adm.conflicts, CAL.adm.conflictsErr);
+}
+async function calAdmLoadAudit(){
+  CAL.adm.auditErr = null;
+  try{ CAL.adm.audit = await api('/api/calendar/admin/audit?limit=50'); }
+  catch(e){ CAL.adm.audit = null; CAL.adm.auditErr = e.message; }
+  const b = el('cal-adm-audit'); if(b) b.innerHTML = calAuditHtml(CAL.adm.audit, CAL.adm.auditErr);
+}
+
+// ── admin: the source list ──
+function calAdminSourceRow(s){
+  const lf = s.last_fetch, ls = s.last_success, lv = s.last_verify_run, lt = s.last_toggle;
+  const disabled = s.state === 'DISABLED';
+  const toggle = s.manual ? '<span class="tr-hash">manual source</span>'
+    : `<button class="btn sec" data-sid="${escHtml(s.source_id)}" data-en="${s.config_disabled ? '1' : '0'}" onclick="calAdmToggle(this.dataset.sid, this.dataset.en==='1')">${s.config_disabled ? 'Enable' : 'Disable'}</button>`;
+  const verify = s.verifiable
+    ? `<button class="btn sec" data-sid="${escHtml(s.source_id)}" onclick="calAdmVerify(this.dataset.sid)">Verify now</button>` : '';
+  return `<tr>
+    <td class="cal-l"><span class="dot ${calHealthDot(s.state)}" style="display:inline-block;width:7px;height:7px"></span> <b>${escHtml(s.state)}</b>${s.state_reason ? `<div class="tr-hash">${escHtml(s.state_reason)}</div>` : ''}</td>
+    <td class="cal-l"><b>${escHtml(s.source_id)}</b><div class="tr-hash">${escHtml(s.name||'')}</div>${s.url ? `<div class="tr-hash">${calSrcLink(s.url, 'register URL')}</div>` : ''}</td>
+    <td>${escHtml(s.tier)}</td>
+    <td class="cal-l">${escHtml(s.refresh_cadence||'—')}<div class="tr-hash">${escHtml(s.feed_type||'')}${(s.feeds||[]).length ? ' · '+escHtml((s.feeds||[]).join(', ')) : ''}</div></td>
+    <td class="cal-l">${lf ? calStamp(lf.fetched_at) : '<span class="muted">never</span>'}${lf ? `<div class="tr-hash">${escHtml(lf.outcome)}${lf.error ? ' · '+escHtml(lf.error) : ''}</div>` : ''}</td>
+    <td class="cal-l">${ls ? calStamp(ls.fetched_at) : '<span class="muted">never</span>'}</td>
+    <td class="cal-l">${disabled ? '<span class="cal-err">DISABLED</span>' : '<span class="cal-ok">enabled</span>'}<div class="tr-hash">${escHtml(s.enabled_origin||'')}</div>${lt ? `<div class="tr-hash">${escHtml(lt.action)} by ${escHtml(lt.entered_by)} ${calStamp(lt.recorded_at)}</div>` : ''}${toggle}</td>
+    <td class="cal-l">${verify}${lv ? `<div class="tr-hash">last ${escHtml(lv.trigger)} verify: ${escHtml(lv.outcome)} ${calStamp(lv.finished_at)}</div>` : ''}</td>
+  </tr>`;
+}
+function calAdminSourcesHtml(d, err){
+  if(err) return `<span class="cal-err">sources unavailable — /api/calendar/admin/sources: ${escHtml(err)}</span>`;
+  if(!d) return '<div class="cal-load"><span class="spin"></span> /api/calendar/admin/sources…</div>';
+  const rows = (d.sources||[]).map(calAdminSourceRow).join('');
+  return `<div class="tr-hash" style="margin-bottom:4px">${escHtml(d.toggle_semantics||'')} Config: ${escHtml(d.config_path||'')} · as of ${calStamp(d.generated_at_utc)}</div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th class="cal-l">health</th><th class="cal-l">source</th><th>tier</th><th class="cal-l">cadence</th><th class="cal-l">last fetch</th><th class="cal-l">last success</th><th class="cal-l">switch</th><th class="cal-l">verification</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="8" class="empty">no sources registered</td></tr>'}</tbody></table></div>`;
+}
+async function calAdmToggle(sid, enable){
+  const w = calAdmNeedWho(); if(!w) return;
+  try{
+    const r = await calPost(`/api/calendar/admin/sources/${encodeURIComponent(sid)}/enabled`, {enabled:!!enable, ...w});
+    calAdmMsg(r.changed ? `${sid} ${enable ? 'enabled' : 'disabled'} — config.toml [eventcal] disabled_sources updated, audit row #${r.audit ? r.audit.id : '?'}`
+                        : `${sid} was already ${enable ? 'enabled' : 'disabled'} — nothing written`, true);
+  }catch(e){ calAdmMsg(`switch failed — ${e.message}`, false); }
+  calAdmLoadSources(); calAdmLoadAudit(); calLoadHealth();
+}
+async function calAdmVerify(sid){
+  const w = calAdmNeedWho(); if(!w) return;
+  try{
+    const r = await calPost(`/api/calendar/admin/sources/${encodeURIComponent(sid)}/verify`, w);
+    calAdmMsg(`verify of ${sid} queued (${r.runs_in}; feeds ${(r.feeds||[]).join(', ')}) — the result lands in the source list's verification column; ↻ to refresh`, true);
+  }catch(e){ calAdmMsg(`verify request failed — ${e.message}`, false); }
+  calAdmLoadAudit();
+}
+
+// ── admin: conflicts side by side ──
+function calConflictSide(s, cls){
+  if(!s) return `<div class="${cls}"><span class="muted">side unavailable</span></div>`;
+  return `<div class="${cls}">
+    <b>${escHtml(s.source_id)}</b>${s.manual ? ' <span class="cal-st MANUAL">MANUAL</span>' : ''} <span class="tr-hash">tier ${escHtml(s.tier==null ? '—' : s.tier)}</span>
+    <div>${escHtml(s.event_date)} ${calStatus(s.status)}</div>
+    <div>${s.decision_ts ? calTimes(s.decision_ts) : calTimes(s.event_ts)}</div>
+    <div class="tr-hash">${escHtml(s.title||s.head_title||'')}</div>
+    <div class="tr-hash">${s.revision_seq != null ? 'revision #'+escHtml(s.revision_seq)+' · ' : ''}${escHtml(s.change_kind||'')} · ${escHtml(s.entered_by||'')}</div>
+    <div class="tr-hash">${s.recorded_at ? 'recorded '+calStampText(s.recorded_at) : ''}</div>
+    <div class="tr-hash">${calSrcLink(s.source_url, 'source')} · <a href="#" data-uid="${escHtml(s.event_uid)}" onclick="calOpenEvent(this.dataset.uid);return false">history</a></div>
+  </div>`;
+}
+function calConflictsHtml(d, err){
+  if(err) return `<span class="cal-err">conflicts unavailable — /api/calendar/admin/conflicts: ${escHtml(err)}</span>`;
+  if(!d) return '<div class="cal-load"><span class="spin"></span> /api/calendar/admin/conflicts…</div>';
+  const rows = d.conflicts || [];
+  if(!rows.length) return `<div class="empty">No open conflicts.</div>`;
+  return `<div class="tr-hash" style="margin-bottom:4px">${escHtml(rows.length)} open · ${escHtml(d.resolution||'')}</div>` + rows.map(c=>`
+    <div class="cal-al-h"><span class="cal-err">${escHtml(c.kind)}</span><b>${escHtml(c.event_type)}</b><span class="tr-hash">${c.within_head ? 'one event, two sources' : 'two events, two sources'}${c.recorded ? ' · recorded '+calStampText(c.opened_at) : ' · detected since the last verify'}${c.still_detected === false ? ' · no longer detected (closes at the next verify)' : ''}</span></div>
+    <div class="cal-side">${calConflictSide(c.a, 'off')}${calConflictSide(c.b, 'off')}</div>`).join('');
+}
+
+// ── a manual override of an official value, both shown ──
+function calOverrideVals(v){
+  if(!v) return '<span class="muted">—</span>';
+  return `<div>${escHtml(v.event_date)} ${calStatus(v.status)}</div>
+    <div>${v.decision_ts ? calTimes(v.decision_ts) : calTimes(v.event_ts)}</div>
+    <div class="tr-hash">${escHtml(v.source_id)} · revision #${escHtml(v.revision_seq)} · ${escHtml(v.entered_by||'')}</div>
+    <div class="tr-hash">${v.recorded_at ? 'recorded '+calStampText(v.recorded_at) : ''}</div>
+    <div class="tr-hash">${calSrcLink(v.source_url, 'source')}</div>`;
+}
+function calManualOverrideHtml(mo){
+  if(!mo) return '';
+  return `<div class="cal-sub"><span class="cal-st MANUAL">MANUAL OVERRIDE OF OFFICIAL</span> differs: ${escHtml((mo.differs||[]).join(', ') || '—')}</div>
+    <div class="cal-side"><div class="man"><b>manual (current head)</b>${calOverrideVals(mo.manual)}</div><div class="off"><b>official (kept)</b>${calOverrideVals(mo.official)}</div></div>
+    <div class="tr-hash" style="margin-bottom:6px">${escHtml(mo.precedence||'')}</div>`;
+}
+
+// ── admin: audit trail ──
+function calAuditHtml(d, err){
+  if(err) return `<span class="cal-err">audit trail unavailable — /api/calendar/admin/audit: ${escHtml(err)}</span>`;
+  if(!d) return '<div class="cal-load"><span class="spin"></span> /api/calendar/admin/audit…</div>';
+  const j = v => v == null ? '—' : escHtml(typeof v === 'object' ? JSON.stringify(v) : String(v));
+  const rows = (d.audit||[]).map(a=>`<tr><td class="cal-l">${calStamp(a.recorded_at)}</td><td>${escHtml(a.action)}</td><td>${escHtml(a.target)}</td><td>${escHtml(a.entered_by)}</td><td class="cal-l tr-hash">${j(a.previous_value)} → ${j(a.new_value)}</td><td class="cal-l">${escHtml(a.reason)}</td></tr>`).join('');
+  return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="cal-l">when</th><th>action</th><th>target</th><th>operator</th><th class="cal-l">previous → new</th><th class="cal-l">reason</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="6" class="empty">no admin actions recorded</td></tr>'}</tbody></table></div>
+    <div class="tr-hash">Manual event entries are revisions: see each event's revision list. ${escHtml(d.note||'')}</div>`;
+}
+
+// ── admin: manual event form ──
+function calManualLinks(uid){
+  return CAL_MAN_ACTIONS.filter(a=>a!=='create').map(a=>`<a href="#" data-uid="${escHtml(uid)}" data-act="${a}" onclick="calManualFromEvent(this.dataset.uid, this.dataset.act);return false">${a}</a>`).join(' · ')
+    + ' <span class="tr-hash">(opens the admin form, pre-filled)</span>';
+}
+// pure: form values from an event's latest revision snapshot (the stored
+// fields, verbatim — instants as stored ISO; the form shows IST + origin beside)
+function calManualPrefill(sn, uid, action){
+  sn = sn || {};
+  const src = String(sn.source_id || '');
+  const status = action === 'confirm' ? 'CONFIRMED' : action === 'cancel' ? 'CANCELLED'
+               : (sn.status === 'REVISED' ? 'CONFIRMED' : (sn.status || 'CONFIRMED'));
+  const {event_ts_utc, decision_ts_utc} = sn;           // the API's own form of the instants
+  const f = {action: action, uid_hint: uid || '', category: src.startsWith('MANUAL_') ? src.slice(7) : src,
+             status: status, basis_url: '', announcement_url: '',
+             event_ts: event_ts_utc || '', decision_ts: decision_ts_utc || ''};
+  for(const k of ['event_type','event_date','title','origin_tz','meeting_start','meeting_end']) f[k] = sn[k] == null ? '' : String(sn[k]);
+  return f;
+}
+// pure: the POST body from the form values + operator/reason, with the
+// client-side checks the server repeats (it is the authority)
+function calManualBody(f, who){
+  f = f || {}; who = who || {};
+  const errors = [];
+  const v = k => String(f[k] == null ? '' : f[k]).trim();
+  const action = v('action') || 'create';
+  if(!CAL_MAN_ACTIONS.includes(action)) errors.push(`unknown action ${action}`);
+  if(!who.entered_by) errors.push('operator is required');
+  if(!who.reason) errors.push('reason is required');
+  if(!v('basis_url')) errors.push('basis URL is required (a manual entry with no cited basis is rejected)');
+  else if(!/^https?:\/\//i.test(v('basis_url'))) errors.push('basis URL must be an http(s) URL');
+  for(const k of ['category','event_type','event_date','status','title']) if(!v(k)) errors.push(`${k} is required`);
+  if(action !== 'create' && !v('uid_hint')) errors.push(`${action} needs the event uid`);
+  if(action === 'confirm' && v('status') !== 'CONFIRMED') errors.push('confirm asserts CONFIRMED');
+  if(action === 'cancel' && v('status') !== 'CANCELLED') errors.push('cancel asserts CANCELLED');
+  const body = {action: action, entered_by: who.entered_by, note: who.reason};
+  for(const k of ['uid_hint','category','event_type','event_date','status','title','event_ts','decision_ts','origin_tz',
+                  'meeting_start','meeting_end','basis_url','announcement_url']) if(v(k)) body[k] = v(k);
+  if(action === 'create') delete body.uid_hint;
+  return {body: body, errors: errors};
+}
+function calManualRead(){
+  const f = {};
+  for(const [k, id] of Object.entries(CAL_MAN_IDS)){ const x = el(id); f[k] = x ? x.value : ''; }
+  return f;
+}
+function calManualFill(f){
+  for(const [k, id] of Object.entries(CAL_MAN_IDS)){ const x = el(id); if(x && f[k] != null) x.value = f[k]; }
+}
+function calManualClear(){
+  calManualFill(Object.fromEntries(Object.keys(CAL_MAN_IDS).map(k=>[k, k==='action' ? 'create' : k==='status' ? 'CONFIRMED' : ''])));
+  CAL.adm.manCur = null;
+  const c = el('cal-man-cur'); if(c) c.innerHTML = '';
+}
+function calManualCurrentHtml(sn, uid){
+  if(!sn) return '';
+  return `<div class="tr-hash" style="margin-bottom:6px">pre-filled from ${escHtml(uid)} revision #${escHtml(sn.revision_seq==null ? '—' : sn.revision_seq)} (${escHtml(sn.source_id||'')}): ${escHtml(sn.event_date||'')} ${calStatus(sn.status)} · release ${calTimes(sn.event_ts)} · decision ${sn.decision_ts ? calTimes(sn.decision_ts) : '—'}</div>`;
+}
+function calManualFromEvent(uid, action){
+  const go = r => {
+    const revs = (r && r.data && r.data.revisions) || [];
+    const last = revs.length ? revs[revs.length-1] : null;
+    const sn = last ? {...(last.snapshot||{}), revision_seq: last.revision_seq} : null;
+    if(!sn){ calAdmMsg(`event ${uid}: revision history unavailable${r && r.err ? ' — '+r.err : ''}`, false); return; }
+    calManualFill(calManualPrefill(sn, uid, action));
+    CAL.adm.manCur = {sn: sn, uid: uid};
+    const c = el('cal-man-cur'); if(c) c.innerHTML = calManualCurrentHtml(sn, uid);
+    const box = el('cal-admin-box');
+    if(box){ box.open = true; if(box.scrollIntoView) box.scrollIntoView({behavior:'smooth', block:'start'}); }
+    calAdmMsg(`${action} ${uid}: form pre-filled — add the basis URL, operator and reason, then record`, true);
+  };
+  const have = CAL.revs[uid];
+  if(have && have.data){ go(have); return; }
+  const slot = CAL.revs[uid] = {data:null, err:null, open:!!(have && have.open)};
+  api(`/api/calendar/events/${encodeURIComponent(uid)}/revisions`).then(d=>{ slot.data = d; }, e=>{ slot.err = e.message; })
+    .then(()=>go(slot));
+}
+function calManualResultHtml(res, err){
+  if(err) return `<span class="cal-err">manual entry refused — ${escHtml(err)}</span>`;
+  if(!res) return '';
+  const ev = res.event || {}, rv = res.revision || {};
+  return `<div class="cal-ok" style="margin:4px 0">recorded: ${escHtml(ev.event_uid)} revision #${escHtml(rv.revision_seq)} (${escHtml(rv.change_kind)}) by ${escHtml(rv.entered_by)} at ${calStamp(rv.recorded_at)}</div>
+    ${calChangeNote(rv.change_note)}${calManualOverrideHtml(res.manual_override)}`;
+}
+async function calManualSubmit(){
+  const {body, errors} = calManualBody(calManualRead(), calAdmWho());
+  const out = el('cal-man-result');
+  if(errors.length){ CAL.adm.man = null; CAL.adm.manErr = errors.join('; '); if(out) out.innerHTML = calManualResultHtml(null, CAL.adm.manErr); return; }
+  try{ CAL.adm.man = await calPost('/api/calendar/manual', body); CAL.adm.manErr = null; }
+  catch(e){ CAL.adm.man = null; CAL.adm.manErr = e.message; }
+  if(out) out.innerHTML = calManualResultHtml(CAL.adm.man, CAL.adm.manErr);
+  if(CAL.adm.man){
+    const uid = CAL.adm.man.event && CAL.adm.man.event.event_uid;
+    if(uid){ delete CAL.byUid[uid]; delete CAL.revs[uid]; }
+    CAL.ev = {}; calShow(); calAdmLoadConflicts(); calLoadAlerts(); calLoadAlertCount();
+  }
 }
 
 // ══ TRADING RULES (IRON_CONDOR_V1) ═════════════════════════════════════════
@@ -4425,6 +4854,10 @@ async function refreshAll(){
 // ── init ───────────────────────────────────────────
 refreshAll();
 setInterval(refreshAll, 5*60*1000);
+// Part 12: the CALENDAR & EVENT RISK tab badge (unacknowledged alerts at or
+// above [eventcal.alerts] min_level) — its own fetch, every minute
+calLoadAlertCount();
+setInterval(calLoadAlertCount, 60*1000);
 // Spot/VIX refresh — every 30 s, independent of the full chain refresh
 // so the displayed spot stays current even when chain snapshots are stale.
 setInterval(loadLiveSpot, 30*1000);

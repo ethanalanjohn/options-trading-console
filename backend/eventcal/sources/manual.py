@@ -31,6 +31,14 @@ log = logging.getLogger(__name__)
 # announcement URL; REVISED is only ever set by the store itself.
 ASSERTABLE = ("TBA", "ESTIMATED", "PROVISIONAL", "CONFIRMED", "CANCELLED")
 
+# Part 13 admin actions.  "auto" (the default, and the only behaviour before
+# Part 13): create when no event matches, else correct.  The explicit actions
+# make the operator's intent part of the audit trail: create refuses an
+# existing event, correct / confirm / cancel refuse a missing one, confirm
+# asserts CONFIRMED and cancel CANCELLED without moving any date or time.
+ACTIONS = ("auto", "create", "correct", "confirm", "cancel")
+_ACTION_STATUS = {"confirm": "CONFIRMED", "cancel": "CANCELLED"}
+
 
 class ManualEntryError(ValueError):
     pass
@@ -43,11 +51,30 @@ def _operator(entered_by: str) -> str:
     return name if name.startswith("manual:") else f"manual:{name}"
 
 
-def _note(user_action: str, reason: str, basis_url: str, previous: dict, new: dict) -> str:
+def _note(user_action: str, reason: str, basis_url: str, previous: dict, new: dict,
+          overrides_official: Optional[dict] = None) -> str:
     """The audit-trail payload: user action, previous value, new value, reason
-    (timestamp = the revision's recorded_at; identity = entered_by)."""
-    return json.dumps({"user_action": user_action, "reason": reason, "basis_url": basis_url,
-                       "previous": previous, "new": new}, sort_keys=True)
+    (timestamp = the revision's recorded_at; identity = entered_by).  A
+    correction of an event an OFFICIAL source asserted additionally carries
+    `overrides_official` (that source's latest assertion of the fields) — the
+    revision is flagged as a manual override, never a silent overwrite."""
+    out = {"user_action": user_action, "reason": reason, "basis_url": basis_url,
+           "previous": previous, "new": new}
+    if overrides_official is not None:
+        out["overrides_official"] = overrides_official
+    return json.dumps(out, sort_keys=True)
+
+
+def _official_ref(db: Session, event_uid: str) -> Optional[dict]:
+    """The latest OFFICIAL (non-manual) assertion on the event, for the
+    override flag: source, revision, when, and its values of the
+    material/status fields (store.OVERRIDE_FIELDS)."""
+    off = store.latest_official_revision(db, event_uid)
+    if off is None:
+        return None
+    return {"source_id": off.source_id, "source_url": off.source_url, "revision_seq": off.revision_seq,
+            "recorded_at": off.recorded_at, "entered_by": off.entered_by,
+            "values": {f: getattr(off, f) for f in store.OVERRIDE_FIELDS}}
 
 
 def manual_source_id(category: str) -> str:
@@ -75,7 +102,7 @@ def manual_entry(db: Session, *, category: str, entered_by: str, basis_url: str,
                  announcement_url: Optional[str] = None,
                  known_at: Optional[dt.datetime | str] = None, known_at_basis: Optional[str] = None,
                  uid_hint: Optional[str] = None, backfilled: bool = False,
-                 recorded_at: Optional[dt.datetime | str] = None):
+                 recorded_at: Optional[dt.datetime | str] = None, action: str = "auto"):
     """Create or correct one event by hand.  Returns the head row.
 
     * basis_url is mandatory — "heard it somewhere" is not enterable.
@@ -83,7 +110,18 @@ def manual_entry(db: Session, *, category: str, entered_by: str, basis_url: str,
     * If a matching event exists (uid_hint, else event_type+event_date) the
       entry is a manual_correction revision; otherwise a first discovery.
     * The change_note records user_action, previous and new values, and the
-      operator's reason (data-quality §6 audit trail)."""
+      operator's reason (data-quality §6 audit trail).
+    * `action` (Part 13): auto | create | correct | confirm | cancel — the
+      recorded user_action; see ACTIONS.
+    * A correction of an event an official source asserted is flagged
+      (`overrides_official` in the note: that source's values).  It never
+      blocks the next official fetch: store.ingest applies it as usual and a
+      disagreement surfaces as a provider conflict (data-quality §4)."""
+    act = (action or "auto").strip().lower()
+    if act not in ACTIONS:
+        raise ManualEntryError(f"action must be one of {ACTIONS}, not {action!r}")
+    if act in _ACTION_STATUS and (status or "").strip().upper() != _ACTION_STATUS[act]:
+        raise ManualEntryError(f"action {act!r} asserts status {_ACTION_STATUS[act]}, not {status!r}")
     if not (basis_url or "").strip():
         raise ManualEntryError("basis_url is required: a manual entry with no cited basis is rejected")
     if not (reason or "").strip():
@@ -107,13 +145,25 @@ def manual_entry(db: Session, *, category: str, entered_by: str, basis_url: str,
     if existing is None and not uid_hint:
         existing = store._match_head(db, ev)
     if existing is None:
+        if act in ("correct", "confirm", "cancel"):
+            raise ManualEntryError(f"action {act!r}: no existing event matches"
+                                   + (f" uid {uid_hint!r}" if uid_hint else " (give uid_hint = the event_uid)"))
         note = _note("create", reason, basis_url, {}, ev.snapshot())
         return store.insert_event(db, ev, entered_by=who, recorded_at=recorded_at, change_note=note)
+    if act == "create":
+        raise ManualEntryError(f"action 'create': event {existing.event_uid} already exists — use correct")
     old = {f: getattr(existing, f) for f in NormalizedEvent.SNAPSHOT_FIELDS}
     new = ev.snapshot()
+    if act in _ACTION_STATUS:
+        moved = [f for f in ("event_date", "event_ts_utc", "decision_ts_utc", "meeting_start", "meeting_end")
+                 if new[f] != old[f]]
+        if moved:
+            raise ManualEntryError(f"action {act!r} never moves a date or time ({', '.join(moved)} differ "
+                                   "from the event) — use correct")
     changed = {f: new[f] for f in NormalizedEvent.SNAPSHOT_FIELDS if new[f] != old[f]}
-    note = _note("correct", reason, basis_url,
-                 {f: old[f] for f in changed}, changed)
+    official = _official_ref(db, existing.event_uid)
+    note = _note("correct" if act == "auto" else act, reason, basis_url,
+                 {f: old[f] for f in changed}, changed, overrides_official=official)
     store.revise_event(db, existing.event_uid, new, entered_by=who, change_kind="manual_correction",
                        recorded_at=recorded_at, change_note=note)
     return existing
@@ -182,4 +232,4 @@ def seed_manual_categories(db: Session, *, today: Optional[dt.date] = None,
 
 
 __all__ = ["manual_entry", "ensure_manual_source", "manual_source_id", "seed_manual_categories",
-           "next_budget_date", "ManualEntryError", "ASSERTABLE"]
+           "next_budget_date", "ManualEntryError", "ASSERTABLE", "ACTIONS"]

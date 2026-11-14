@@ -303,6 +303,9 @@ class TestPaperJob:
         monkeypatch.setattr(main_mod, "refresh_all_chains",
                             lambda *a, **k: calls.append("full_pass") or [{"status": "ok"}] * 3)
         monkeypatch.setattr(paper, "run_paper_evaluation", lambda engine: calls.append("evaluate") or {"date": "d"})
+        # Part 12: the post-decision alert run is pinned in tests/test_eventcal_alerts.py;
+        # here it must never reach the app's default DB
+        monkeypatch.setattr(main_mod, "_paper_decision_alerts", lambda: {"outcome": "stubbed"})
         return calls
 
     def test_capture_then_full_pass_then_evaluation(self, calls):

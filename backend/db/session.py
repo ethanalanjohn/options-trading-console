@@ -75,7 +75,11 @@ def create_all_tables() -> list[str]:
     ensure_eventcal_triggers(_engine)      # additive: append-only triggers reach existing DBs
     from backend.history.vol_features import ensure_vol_history_triggers
     ensure_vol_history_triggers(_engine)   # additive: vol_feature_history append-only triggers
-    return ensure_additive_columns(_engine)
+    from backend.rules.events import ensure_v1_pit_hardening
+    # Stage 5: last_verified / seed_batch_id stamp columns + append-only
+    # triggers on event_calendar_v1 / event_schedule_doc_v1 (existing DBs)
+    added = ensure_v1_pit_hardening(_engine)
+    return added + ensure_additive_columns(_engine)
 
 
 @contextmanager

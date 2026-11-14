@@ -436,5 +436,107 @@ def calendar_from_db(db: Session, taxonomy: Optional[dict] = None) -> EventCalen
     return EventCalendar(docs, evs, tax)
 
 
+# ── Stage 5 PIT hardening (additive; CALENDAR_EVENT_RISK_SPECIFICATION.md §6/§7,
+#    CALENDAR_DATA_QUALITY.md §3) ──────────────────────────────────────────────
+# Two nullable STAMP columns on both v1 tables, added by ALTER TABLE ADD COLUMN
+# (guarded by PRAGMA table_info) and deliberately NOT mapped on the ORM classes
+# above: every SELECT / INSERT the gate and seed_tables issue stays byte-for-byte
+# what it was, and an older DB file without the columns still reads.
+#   last_verified  ISO UTC: the last seed-pipeline verification pass that found
+#                  the row identical to the seed build output
+#                  (backend/eventcal/seed_verify.py); monotone, never cleared.
+#   seed_batch_id  "seed:<event_calendar_seed.toml sha256[:16]>" of the first
+#                  seed batch the verification pass found the row in; write-once.
+# Append-only triggers: DELETE always aborts; UPDATE aborts unless every mapped
+# column (id included) is unchanged and only the stamps move as above —
+# "correction = withdrawal + new row" is now enforced mechanically.  DROP TABLE
+# is neither, so a deliberate rebuild is not blocked.
+
+V1_STAMP_COLUMNS = (("last_verified", "VARCHAR(40)"), ("seed_batch_id", "VARCHAR(40)"))
+_V1_PIT_TABLES = (("event_schedule_doc_v1", "esdv1", EventScheduleDocRow.__table__),
+                  ("event_calendar_v1", "ecv1", EventCalendarV1Row.__table__))
+
+
+def _v1_pit_trigger_ddl(table: str, abbrev: str, columns) -> tuple[str, str]:
+    same = " AND ".join(f'NEW."{c}" IS OLD."{c}"' for c in columns)
+    stamp_ok = ("(NEW.last_verified IS OLD.last_verified OR (NEW.last_verified IS NOT NULL AND "
+                "(OLD.last_verified IS NULL OR NEW.last_verified >= OLD.last_verified))) AND "
+                "(NEW.seed_batch_id IS OLD.seed_batch_id OR "
+                "(OLD.seed_batch_id IS NULL AND NEW.seed_batch_id IS NOT NULL))")
+    return (f"CREATE TRIGGER IF NOT EXISTS trg_{abbrev}_no_update BEFORE UPDATE ON {table} "
+            f"WHEN NOT ({same} AND {stamp_ok}) BEGIN SELECT RAISE(ABORT, '{table} is append-only: only the "
+            f"last_verified / seed_batch_id stamp may be updated'); END",
+            f"CREATE TRIGGER IF NOT EXISTS trg_{abbrev}_no_delete BEFORE DELETE ON {table} "
+            f"BEGIN SELECT RAISE(ABORT, '{table} is append-only'); END")
+
+
+def _v1_pit_sync_trigger(conn, ddl: str) -> bool:
+    """IF NOT EXISTS would keep a STALE trigger (an older mapped-column list):
+    compare the stored sql with the current DDL and, when they differ, DROP
+    and re-CREATE it in one savepoint (a failing CREATE restores the old one).
+    True when replaced."""
+    from sqlalchemy import text as _text
+    name = ddl.split()[5]                                  # CREATE TRIGGER IF NOT EXISTS <name> ...
+    want = ddl.replace("CREATE TRIGGER IF NOT EXISTS ", "CREATE TRIGGER ", 1)
+    have = conn.execute(_text("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = :n"),
+                        {"n": name}).scalar()
+    if have is None:
+        conn.execute(_text(ddl))
+        return False
+    if " ".join(have.split()) == " ".join(want.split()):
+        return False
+    conn.execute(_text("SAVEPOINT v1_pit_trg_sync"))
+    try:
+        conn.execute(_text(f'DROP TRIGGER "{name}"'))
+        conn.execute(_text(want))
+    except Exception:
+        conn.execute(_text("ROLLBACK TO v1_pit_trg_sync"))
+        conn.execute(_text("RELEASE v1_pit_trg_sync"))
+        raise
+    conn.execute(_text("RELEASE v1_pit_trg_sync"))
+    return True
+
+
+def _v1_pit_harden(conn, table: str, abbrev: str, tbl) -> list[str]:
+    from sqlalchemy import text as _text
+    present = {r[1] for r in conn.execute(_text(f'PRAGMA table_info("{table}")'))}
+    if not present:
+        return []                                          # table absent: create_all makes it (hook below)
+    added = []
+    for col, sqltype in V1_STAMP_COLUMNS:
+        if col not in present:
+            conn.execute(_text(f'ALTER TABLE "{table}" ADD COLUMN "{col}" {sqltype}'))
+            added.append(f"{table}.{col}")
+    for ddl in _v1_pit_trigger_ddl(table, abbrev, [c.name for c in tbl.columns]):
+        _v1_pit_sync_trigger(conn, ddl)
+    return added
+
+
+def ensure_v1_pit_hardening(bind) -> list[str]:
+    """Additive, idempotent: add the stamp columns to an EXISTING v1 table and
+    create its append-only triggers (as eventcal.models.ensure_eventcal_triggers
+    / history.vol_features.ensure_vol_history_triggers do).  A missing table is
+    left alone.  Returns "table.column" for each column added (SQLite only)."""
+    if bind.dialect.name != "sqlite":
+        return []
+    added: list[str] = []
+    with bind.begin() as c:
+        for table, abbrev, tbl in _V1_PIT_TABLES:
+            added += _v1_pit_harden(c, table, abbrev, tbl)
+    return added
+
+
+def _register_v1_pit_hooks() -> None:
+    from sqlalchemy import event as _sa_event
+    for table, abbrev, tbl in _V1_PIT_TABLES:
+        def _after_create(target, connection, _t=table, _a=abbrev, **kw):
+            if connection.dialect.name == "sqlite":
+                _v1_pit_harden(connection, _t, _a, target)
+        _sa_event.listen(tbl, "after_create", _after_create)
+
+
+_register_v1_pit_hooks()
+
+
 __all__ = ["EventCalendar", "Event", "ScheduleDoc", "WindowCheck", "load_taxonomy", "load_seed", "seed_tables",
            "calendar_from_db", "seed_file_sha256", "event_session", "EventCalendarV1Row", "EventScheduleDocRow", "EventDefinitionError"]
