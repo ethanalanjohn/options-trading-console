@@ -1493,14 +1493,22 @@ HOLDING_LOOKAHEAD_NOTE = ("secondary context only: each daily SER with its full 
                           "position already closed)")
 
 
-def holding_summary(db: Session, ctx: Context, symbol: str = "NIFTY", *, daily: Optional[dict] = None) -> dict:
+def holding_summary(db: Session, ctx: Context, symbol: str = "NIFTY", *, daily: Optional[dict] = None,
+                    holding_period_override: Optional[dict] = None) -> dict:
     """The IRON_CONDOR_V1 holding-period horizon (LOW-3): every daily SER in
     the span has its look-ahead truncated at the exit session, so max_daily_ser
     / highest_risk_day only see events that can hit the open position; the
-    full-look-ahead version is the labelled secondary max_daily_ser_lookahead."""
+    full-look-ahead version is the labelled secondary max_daily_ser_lookahead.
+
+    `holding_period_override` replaces ONLY the holding_period() lookup (its
+    candidate expiry comes from the latest chain-snapshot tick, which is not
+    point-in-time for history).  The Stage 6 reconstruction passes the
+    s7_structure_sample expiry / time-exit session there (EVENTCAL
+    pre-registration §2.5); everything downstream is unchanged.  Live callers
+    never pass it."""
     ss = sorted(set(ctx.sessions))
     D = ctx.decision_session
-    hp = holding_period(db, ctx, symbol)
+    hp = holding_period_override if holding_period_override is not None else holding_period(db, ctx, symbol)
     hp_span: list = []
     hp_gaps = []
     if hp["state"] == "OK":
