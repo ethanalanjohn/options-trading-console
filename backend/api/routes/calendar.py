@@ -1,8 +1,9 @@
 """
-api/routes/calendar.py — the CALENDAR & EVENT RISK module's API (Stage 3,
-CALENDAR_EVENT_RISK_SPECIFICATION.md §3).  All §3 endpoints EXCEPT
-/api/calendar/risk, which is Stage 4: risk scores do not exist yet, and any
-risk-shaped field carries state PENDING_STAGE_4, never a number.
+api/routes/calendar.py — the CALENDAR & EVENT RISK module's API (Stages 3–4,
+CALENDAR_EVENT_RISK_SPECIFICATION.md §3).  Stage-4 scores (PROVISIONAL) live
+ONLY in /api/calendar/risk and /api/calendar/risk/range; the per-event /
+per-session `risk` / `risk_scoring` fields of the other endpoints carry a
+reference state (service.RISK_SCORING_REF) pointing there, never a number.
 
 GET  /api/calendar/upcoming   the G Trading Calendar tab's endpoint, absorbed
                               VERBATIM from the former routes/trading_calendar.py
@@ -19,6 +20,15 @@ GET  /api/calendar/health     per-source feed health — honest states
 POST /api/calendar/manual     manual entry/correction via eventcal/sources/manual.py:
                               requires entered_by + basis_url + note; writes a
                               revision, never edits in place.
+GET  /api/calendar/risk       Stage 4: the four indicators (SER, SV, Tail Risk
+                              state, CC) + per-profile composite + gate-13
+                              verdict per profile + horizon outlook, through
+                              eventcal/scoring.risk_report (every number paired
+                              with its state and the PROVISIONAL label).
+GET  /api/calendar/risk/range compact per-day rows for the month grid (<= 62
+                              days), the same scoring functions per day.
+
+Bands are display classifications only, never trading permissions.
 
 The gate path is untouched: session mapping and coverage come from
 backend/rules/events.py through backend/eventcal/service.py; nothing under
@@ -35,6 +45,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from backend.db.session import get_db
+from backend.eventcal import scoring
 from backend.eventcal import service
 from backend.eventcal import store
 from backend.eventcal.normalize import NormalizationError
@@ -135,7 +146,7 @@ def upcoming_calendar(
     except Exception as exc:                               # honest degradation, never a silent omission
         out["event_hits"] = {"state": "UNAVAILABLE",
                              "reason": f"{type(exc).__name__}: {exc}",
-                             "risk_scoring": dict(service.PENDING_STAGE_4)}
+                             "risk_scoring": dict(service.RISK_SCORING_REF)}
     return out
 
 
@@ -151,8 +162,10 @@ def calendar_events(
 ):
     """event_v2 head rows: lifecycle status, provenance (first_discovered /
     last_verified / revision count), times in UTC + IST + origin tz, the
-    gate's session mapping, and the provisional/confirmed flags.  Risk is a
-    PENDING_STAGE_4 state — scoring does not exist yet."""
+    gate's session mapping, and the provisional/confirmed flags.  The `risk`
+    field is a reference state (service.RISK_SCORING_REF): an event has no
+    score of its own — its weight is part of the Scheduled Event Risk of a
+    decision session, served by /api/calendar/risk."""
     try:
         return service.list_events(db, date_from=date_from, date_to=date_to,
                                    types=types, status=status)
@@ -272,3 +285,208 @@ def calendar_manual(body: ManualEventIn, db: Session = Depends(get_db)):
     revs = store.revisions_of(db, head.event_uid)
     return {"event": service.event_row(head, sessions=service.sessions_for_events(db, [head])),
             "revision": service.revision_row(revs[-1])}
+
+
+# ── /api/calendar/risk (Stage 4, PROVISIONAL) ─────────────────────────────────
+#
+# The route only parses, validates and lays out: every number comes from
+# backend/eventcal/scoring.py (SER, composite, horizons, Tail Risk state),
+# confidence.py (CC) and fragility.py (SV).  Bands are display
+# classifications only — gate 13 (rules/evaluate.py, carried verbatim by
+# scoring.gate13_verdicts) stays the sole trade arbiter.
+
+RISK_RANGE_MAX_DAYS = 62
+HORIZON_NAMES = ("selected_day", "next_session", "next_3_sessions", "next_5_sessions", "next_10_sessions",
+                 "next_14_calendar_days", "holding_period")
+PERMISSION_NOTE = ("gate 13 (event_risk) only: ALLOW means the event gate passes at this session's 15:00 IST "
+                   "decision; the other gates still decide. The composite band never grants or withholds "
+                   "permission.")
+
+
+def _parse_day(name: str, value: str) -> dt.date:
+    try:
+        d = dt.date.fromisoformat(value)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"{name}: not an ISO date: {value!r}")
+    if not COVERAGE_DATE_MIN <= d <= COVERAGE_DATE_MAX:
+        raise HTTPException(status_code=422, detail=f"{name}: {value} outside {COVERAGE_DATE_MIN}..{COVERAGE_DATE_MAX}")
+    return d
+
+
+def _profile_arg(profile: Optional[str]) -> Optional[str]:
+    """RELAXED|BALANCED|STRICT (any case, or the *_P1 id) | all → scoring's own
+    profile resolution; an unknown profile is a 422, never a silent 'all'."""
+    if profile is None or profile.strip().lower() in ("", "all"):
+        return None
+    try:
+        scoring._profile_ids(profile)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"profile: {exc}")
+    return profile
+
+
+def _horizons_arg(horizons: Optional[str]) -> Optional[list[str]]:
+    """None → every horizon; 'none' → no horizon outlook; else a comma list."""
+    if horizons is None or horizons.strip().lower() in ("", "all"):
+        return list(HORIZON_NAMES)
+    if horizons.strip().lower() == "none":
+        return []
+    names = [h.strip() for h in horizons.split(",") if h.strip()]
+    bad = [h for h in names if h not in HORIZON_NAMES]
+    if bad:
+        raise HTTPException(status_code=422, detail=f"horizons: unknown {bad}; one of {list(HORIZON_NAMES)}, "
+                                                    f"'all' or 'none'")
+    return names
+
+
+def _permission(g13: dict) -> dict:
+    """The gate's own outcome state, named for display: passed → ALLOW,
+    failed/unavailable → BLOCK (unavailable is REJECTED_EVENT_RISK, A5), any
+    other state verbatim (DISABLED, NOT_EVALUATED, or absent → UNAVAILABLE)."""
+    st = g13.get("state")
+    perm = {"passed": "ALLOW", "failed": "BLOCK", "unavailable": "BLOCK"}.get(st, (st or "UNAVAILABLE").upper())
+    return {"permission": perm, "gate_state": st, "gate_status": g13.get("status"),
+            "reasons": list(g13.get("reasons") or ([] if st else [g13.get("verdict", "gate 13 not evaluated")])),
+            "verdict": g13.get("verdict"), "window_sessions": g13.get("window_sessions"),
+            "rule_id": g13.get("rule_id"), "version": g13.get("version")}
+
+
+@router.get("/calendar/risk")
+def calendar_risk(
+    date: Optional[str] = Query(None, description="decision date (ISO); default: the next decision session "
+                                                  "(the /upcoming and /coverage rule)"),
+    profile: Optional[str] = Query(None, description="RELAXED|BALANCED|STRICT|all (default all)"),
+    horizons: Optional[str] = Query(None, description="comma list of horizon names, 'all' (default) or 'none'"),
+    db: Session = Depends(get_db),
+):
+    """Stage 4 (PROVISIONAL): Scheduled Event Risk, Surprise Vulnerability,
+    Tail Risk (registry state only, never a number), Calendar Confidence per
+    profile, the composite per profile (methodology §8 override order with
+    the display-band amendment), the gate-13 verdict per profile, and the
+    horizon outlook — every number paired with its state and the PROVISIONAL
+    label.  Calendar Confidence too low → composite RISK_ASSESSMENT_INCOMPLETE
+    (HTTP 200, spec §3)."""
+    on_date = _parse_day("date", date) if date is not None else None
+    prof = _profile_arg(profile)
+    want = _horizons_arg(horizons)
+    out = scoring.risk_report(db, on_date, profile=prof)
+    out["permissions"] = {pid: {"profile_id": pid, **_permission(c.get("gate_13") or {}),
+                                "composite_state": c.get("state"), "composite_display": c.get("display"),
+                                "note": PERMISSION_NOTE}
+                          for pid, c in out["composite"].items()}
+    hz = out.get("horizons") or {}
+    if "state" in hz and hz.get("state") != "OK" and "selected_day" not in hz:
+        out["horizons"] = hz                               # UNAVAILABLE as a whole: keep the reason
+    else:
+        out["horizons"] = {k: v for k, v in hz.items() if k in want}
+    out["horizons_requested"] = want
+    return out
+
+
+def _day_state(comps: dict) -> str:
+    """Worst display state over the requested profiles (never OK when any
+    profile is incomplete or unknown)."""
+    states = [c.get("state") for c in comps.values()]
+    for s in ("RISK_ASSESSMENT_INCOMPLETE", "UNKNOWN"):
+        if s in states:
+            return s
+    return "OK" if states and all(s == "OK" for s in states) else "UNKNOWN"
+
+
+def _compact_day(db: Session, day: dt.date, pids: list[str], tr: dict,
+                 inputs: Optional[scoring.Inputs] = None, sv_fn=None) -> dict:
+    """One /risk/range row through the same scoring functions /risk uses
+    (scoring.build_context → daily_ser, surprise_vulnerability_component,
+    calendar_confidence, holding_summary, composite).  `inputs` is the
+    request's shared reads (calendar, sessions, revisions, fetch log, feed
+    health — read once per range); None reads them for this day alone, with
+    identical results.  The gate-13 verdict and the other horizons are
+    /risk-only; the holding period rides along because the composite's
+    never-hide-critical rule 1b needs it."""
+    inputs = inputs if inputs is not None else scoring.Inputs(db)
+    ss = inputs.sessions(day + dt.timedelta(days=service.GATE_SESSION_HORIZON_DAYS))
+    D = service.gate_decision_session(day, ss) or service.decision_session_for(day)   # = service.coverage's rule
+    if D != day:
+        return {"date": day.isoformat(), "state": "NO_SESSION", "decision_session": D.isoformat(),
+                "label": scoring.LABEL, "ser": None, "ser_band": None, "sv": None, "sv_band": None,
+                "cc": {}, "composite_by_profile": {},
+                "reason": f"not a decision session: the next decision session is {D.isoformat()}"}
+    ctx = scoring.build_context(db, day, inputs=inputs)
+    ser = scoring.daily_ser(ctx, ctx.decision_session)
+    sv = scoring.surprise_vulnerability_component(db, ctx.decision_session, sv_fn)
+    cc_all = scoring.calendar_confidence(db, ctx)
+    hold = scoring.holding_summary(db, ctx)
+    not_eval = {"state": None, "verdict": "not evaluated in /risk/range — see /api/calendar/risk?date="
+                                          + day.isoformat()}
+    comps = {pid: scoring.composite(ser, sv, cc_all[pid], not_eval, tr, profile_id=pid, coverage=ctx.coverage,
+                                    holding=hold)
+             for pid in pids}
+    top = ser.get("events") or []
+    return {
+        "date": day.isoformat(), "decision_session": ctx.decision_session.isoformat(), "label": scoring.LABEL,
+        "state": _day_state(comps),
+        "ser": ser.get("score"), "ser_band": ser.get("band"), "ser_state": ser.get("state"),
+        "ser_lower_bound": ser.get("score_lower_bound"), "ser_band_floor": ser.get("band_floor"),
+        "ser_top_event": ({"event_type": top[0]["event_type"], "title": top[0]["title"],
+                           "impact_session": top[0]["impact_session"], "offset": top[0]["offset"],
+                           "w": top[0]["w"]} if top else None),
+        "ser_reasons": list(ser.get("reasons") or []),
+        "sv": sv.get("score"), "sv_band": sv.get("band"), "sv_state": sv.get("state"),
+        "sv_reason": (sv.get("reasons") or [None])[0],
+        "cc": {pid: {"score": cc_all[pid].get("score"), "band": cc_all[pid].get("band"),
+                     "state": "OK" if cc_all[pid].get("score") is not None else "UNKNOWN"} for pid in pids},
+        "holding_period_extreme": scoring.holding_extreme(hold),
+        "hold_extreme": scoring.hold_extreme_marker(hold),     # rule 1b(ii): the heatmap's corner marker
+        "composite_by_profile": {pid: {k: c.get(k) for k in ("state", "score", "band", "band_floor",
+                                                               "score_lower_bound", "display", "rule_fired",
+                                                               "green_eligible", "green_blockers",
+                                                               "extreme_component", "holding_period_extreme",
+                                                               "hold_extreme", "label")}
+                                 for pid, c in comps.items()},
+    }
+
+
+@router.get("/calendar/risk/range")
+def calendar_risk_range(
+    date_from: str = Query(..., alias="from", description="ISO date, inclusive"),
+    date_to: str = Query(..., alias="to", description=f"ISO date, inclusive; at most {RISK_RANGE_MAX_DAYS} days"),
+    profile: Optional[str] = Query(None, description="RELAXED|BALANCED|STRICT|all (default all)"),
+    db: Session = Depends(get_db),
+):
+    """Compact per-day rows for the month grid: {date, ser, ser_band, sv,
+    sv_band, cc, composite_by_profile, state}.  A day that is not a decision
+    session is state NO_SESSION (no score, no band).  A day whose evaluation
+    fails is state UNAVAILABLE with the reason — the other days still render."""
+    a, b = _parse_day("from", date_from), _parse_day("to", date_to)
+    if b < a:
+        raise HTTPException(status_code=422, detail=f"to ({b}) is before from ({a})")
+    n = (b - a).days + 1
+    if n > RISK_RANGE_MAX_DAYS:
+        raise HTTPException(status_code=422, detail=f"range of {n} days exceeds the {RISK_RANGE_MAX_DAYS}-day maximum")
+    pids = scoring._profile_ids(_profile_arg(profile))
+    tr = scoring.tail_risk(db, a)
+    # MEDIUM-3: calendar, sessions, revisions, fetch log and feed health are read
+    # ONCE for the whole range (a weekend day rolls at most a few days forward)
+    inputs = scoring.Inputs(db, through=b + dt.timedelta(days=service.GATE_SESSION_HORIZON_DAYS + 10))
+    sv_fn = inputs.sv_fn(b)                                # feature / VIX series + RV context read once
+    rows = []
+    for i in range(n):
+        day = a + dt.timedelta(days=i)
+        try:
+            rows.append(_compact_day(db, day, pids, tr, inputs, sv_fn))
+        except Exception as exc:                           # one bad day never blanks the grid
+            db.rollback()
+            rows.append({"date": day.isoformat(), "state": "UNAVAILABLE", "label": scoring.LABEL,
+                         "ser": None, "ser_band": None, "sv": None, "sv_band": None, "cc": {},
+                         "composite_by_profile": {}, "reason": f"{type(exc).__name__}: {exc}"})
+    return {
+        "from": a.isoformat(), "to": b.isoformat(), "days": n, "max_days": RISK_RANGE_MAX_DAYS,
+        "label": scoring.LABEL, "bands": scoring.band_table(), "band_note": scoring.BAND_NOTE,
+        "states": list(scoring.DISPLAY_STATES) + ["NO_SESSION"],
+        "profiles": {pid: service.profile_windows()[pid] for pid in pids},
+        "tail_risk": {"state": tr.get("state"), "display": tr.get("display"), "value": None},
+        "rows": rows,
+        "detail_endpoint": "/api/calendar/risk?date=<date>",
+        "note": ("compact rows for the grid; the component breakdown, explanations, gate-13 verdicts and the "
+                 "horizon outlook are per decision at /api/calendar/risk"),
+    }

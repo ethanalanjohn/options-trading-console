@@ -1,6 +1,6 @@
 """
-tests/test_eventcal_api.py — Stage-3 API acceptance
-(CALENDAR_EVENT_RISK_SPECIFICATION.md §7 Stage 3, §3 endpoint table).
+tests/test_eventcal_api.py — Stage-3/4 API acceptance
+(CALENDAR_EVENT_RISK_SPECIFICATION.md §7 Stages 3–4, §3 endpoint table).
 
 Covers, all offline (fixtures only, zero network):
   (a) PROPERTY — /api/calendar/coverage equals the GATE's own answer, built by
@@ -22,9 +22,13 @@ The CLI's printed per-feed summary is pinned to the Stage-2 parser goldens
 (first run all new, rerun all unchanged, zero revisions), and an event_hits
 failure is shown to leave every expiry-ladder key intact (spec §5.3).
 
-Hard rules pinned here: risk scores DO NOT EXIST until Stage 4 — every
-risk-shaped field is state PENDING_STAGE_4, never a number; UNKNOWN/absence is
-never rendered as LOW/OK.
+Hard rules pinned here: Stage-4 scores live ONLY in /api/calendar/risk and
+/api/calendar/risk/range — every risk-shaped field of the other endpoints is
+the reference state service.RISK_SCORING_REF, never a number; inside /risk
+every score is paired with its state and the PROVISIONAL label; UNKNOWN/absence
+is never rendered as LOW/OK.  Stage-4 (c): with all three S7 models REJECTED
+the Tail Risk tile — rendered by the page's own code from the real /risk
+payload — reads "Research-only — evaluated and rejected" with no number.
 """
 from __future__ import annotations
 
@@ -350,7 +354,7 @@ def test_upcoming_event_hits_enrichment(client):
     d = client.get("/api/calendar/upcoming?days=45").json()
     eh = d["event_hits"]
     assert eh["profile_windows"] == {"RELAXED_P1": 1, "BALANCED_P1": 2, "STRICT_P1": 3}
-    assert eh["risk_scoring"]["state"] == "PENDING_STAGE_4"       # no scores before Stage 4
+    assert eh["risk_scoring"] == service.RISK_SCORING_REF       # scores live at /api/calendar/risk only
     session_dates = [s["date"] for s in d["sessions"]]
     assert sorted(eh["sessions"]) == sorted(session_dates)
     for iso, row in eh["sessions"].items():
@@ -403,9 +407,9 @@ def test_1800_ist_event_maps_to_next_session_like_event_session(client, gate):
 def test_events_endpoint_lists_fixture_events(client):
     j = client.get("/api/calendar/events").json()
     assert j["count"] >= 200                               # 9 fixtures' worth of rows
-    assert j["risk_scoring"]["state"] == "PENDING_STAGE_4"
+    assert j["risk_scoring"] == service.RISK_SCORING_REF
     for e in j["events"]:
-        assert e["risk"] == {"state": "PENDING_STAGE_4", "note": "scoring not yet built (Stage 4)"}
+        assert e["risk"] == service.RISK_SCORING_REF            # an event has no score of its own
         assert e["status"] in ("TBA", "ESTIMATED", "PROVISIONAL", "CONFIRMED", "REVISED",
                                "CANCELLED", "COMPLETED")
         assert isinstance(e["provenance"]["revision_count"], int)
@@ -763,7 +767,7 @@ def test_upcoming_enrichment_failure_degrades_without_touching_the_ladder(client
     bad = r.json()
     eh = bad["event_hits"]
     assert eh["state"] == "UNAVAILABLE" and "event store unreadable" in eh["reason"]
-    assert eh["risk_scoring"] == service.PENDING_STAGE_4
+    assert eh["risk_scoring"] == service.RISK_SCORING_REF
     assert "sessions" not in eh and "LOW" not in json.dumps(eh)
     if bad["start"] != good["start"]:                       # the two calls straddled 15:00 IST
         pytest.skip("decision-time rollover between the two calls")
@@ -777,7 +781,7 @@ def test_cli_rejects_unknown_source(tmp_path):
         eventcal_ingest.main(["--db", str(tmp_path / "x.db"), "--offline-fixtures", "--source", "NOPE"])
 
 
-# ── no score exists anywhere before Stage 4 ──────────────────────────────────
+# ── no score exists outside the /risk endpoints ──────────────────────────────
 
 def _walk(o):
     if isinstance(o, dict):
@@ -789,7 +793,7 @@ def _walk(o):
             yield from _walk(v)
 
 
-def test_no_risk_number_anywhere_before_stage_4(client):
+def test_no_risk_number_outside_the_risk_endpoints(client):
     payloads = [client.get(u).json() for u in (
         "/api/calendar/upcoming?days=20", "/api/calendar/events", "/api/calendar/coverage",
         "/api/calendar/health")]
@@ -799,10 +803,12 @@ def test_no_risk_number_anywhere_before_stage_4(client):
             for k in ("risk", "risk_scoring"):
                 if k in d:
                     n_risk += 1
-                    assert d[k] == service.PENDING_STAGE_4, d[k]
+                    assert d[k] == service.RISK_SCORING_REF, d[k]
             assert "score" not in d and "composite" not in d
     assert n_risk > 0
-    assert client.get("/api/calendar/risk").status_code == 404     # Stage 4 — not built
+    assert service.RISK_SCORING_REF["state"] == "SEE_RISK_ENDPOINT"
+    assert "PENDING" not in json.dumps(payloads)
+    assert client.get("/api/calendar/risk").status_code == 200     # Stage 4 — wired
 
 
 # ── adversarial-review follow-ups ────────────────────────────────────────────
@@ -895,3 +901,258 @@ def test_cli_sha_mismatch_has_its_own_error_at_manifest_time(tmp_path, capsys):
     assert row.url.startswith("fixture:bea_release_dates.json")
     bea = next(x for x in health["sources"] if x["source_id"] == "BEA_JSON")
     assert bea["state"] == "REPLAY_ONLY"
+
+
+# ── Stage 4: /api/calendar/risk and /api/calendar/risk/range ─────────────────
+
+PIDS = ["RELAXED_P1", "BALANCED_P1", "STRICT_P1"]
+S7_MODELS = ("STRESS_TRANSITION_3S_V1", "SHORT_STRIKE_TOUCH_V1", "NET_EV_PATH_V1")
+RISK_KEYS = {"decision_date", "decision_session", "decision_ts_ist", "decision_ts_utc", "knowledge_instant_utc",
+             "as_of_policy", "label", "bands", "band_note", "states", "calendar_source", "profiles",
+             "scheduled_event_risk", "surprise_vulnerability", "tail_risk", "calendar_confidence", "composite",
+             "horizons", "coverage", "permissions", "horizons_requested"}
+HORIZONS = ["selected_day", "next_session", "next_3_sessions", "next_5_sessions", "next_10_sessions",
+            "next_14_calendar_days", "holding_period"]
+BANDS = ("LOW", "MODERATE", "ELEVATED", "HIGH", "EXTREME")
+
+
+def _numbers_have_states(o, path="$"):
+    """Every dict carrying a `score` also carries its `state` (never a bare number)."""
+    bad = []
+    if isinstance(o, dict):
+        if "score" in o and isinstance(o["score"], (int, float)) and not isinstance(o["score"], bool):
+            if "state" not in o:
+                bad.append(path)
+        for k, v in o.items():
+            bad += _numbers_have_states(v, f"{path}.{k}")
+    elif isinstance(o, list):
+        for i, v in enumerate(o):
+            bad += _numbers_have_states(v, f"{path}[{i}]")
+    return bad
+
+
+@pytest.fixture(scope="module")
+def rejected_s7(engine):
+    """All three S7 models REJECTED in forecast_model_registry (acceptance (c))."""
+    from backend.forecast import registry as FR
+    FR.ForecastModelRow.__table__.create(engine, checkfirst=True)
+    with Session(bind=engine) as s:
+        for mid in S7_MODELS:
+            FR.register_model(s, model_id=mid, version=1, config_hash=mid[:8].ljust(16, "0"), kind="probability",
+                              target="t", config={}, status="REJECTED",
+                              metrics={"criteria": [{"name": "brier", "passed": False}]})
+        s.commit()
+    return S7_MODELS
+
+
+def test_risk_shape_contract(client, rejected_s7):
+    r = client.get("/api/calendar/risk?date=2026-11-16")
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert set(j) == RISK_KEYS
+    assert j["label"] == "PROVISIONAL" and j["decision_session"] == "2026-11-16"
+    assert j["decision_ts_ist"] == "2026-11-16T15:00:00+05:30"
+    assert [b["band"] for b in j["bands"]] == list(BANDS)
+    assert [(b["from"], b["to"]) for b in j["bands"]] == [(0, 19), (20, 39), (40, 59), (60, 79), (80, 100)]
+    assert "never trading permissions" in j["band_note"]
+    assert set(j["profiles"]) == set(PIDS) and set(j["composite"]) == set(PIDS) == set(j["permissions"])
+    ser, sv, tr = j["scheduled_event_risk"], j["surprise_vulnerability"], j["tail_risk"]
+    assert ser["label"] == sv["label"] == "PROVISIONAL" and ser["state"] in ("OK", "UNKNOWN")
+    if ser["state"] == "OK":
+        assert ser["band"] in BANDS and ser["score"] is not None
+    else:
+        assert ser["score"] is None and ser["band"] is None and ser["reasons"]
+    # the module DB has no feature_snapshot rows: SV is UNKNOWN with a reason, never 0 / LOW
+    assert sv["state"] == "UNKNOWN" and sv["score"] is None and sv["band"] is None and sv["reasons"]
+    assert sv["disclaimer"] == "Measures fragility if a shock occurs; not the probability of an unforeseen event"
+    assert tr["value"] is None and tr["is_composite_factor"] is False
+    for pid in PIDS:
+        c, cc, p = j["composite"][pid], j["calendar_confidence"][pid], j["permissions"][pid]
+        assert c["label"] == "PROVISIONAL" and c["state"] in ("OK", "UNKNOWN", "RISK_ASSESSMENT_INCOMPLETE")
+        assert c["rule_fired"] in (1, 3, 4, 5) and c["reasons"]
+        if c["state"] != "OK":                               # never a number/green while not OK; the only
+            assert c["score"] is None and c["green_eligible"] is False     # band is a known EXTREME floor
+            assert c["band"] is None or (c["state"] == "UNKNOWN" and c["band"] == c["band_floor"] == "EXTREME")
+            assert not c["display"].startswith("LOW") and "≥ LOW" not in c["display"]
+        assert cc["profile_id"] == pid and "components" in cc
+        assert p["permission"] in ("ALLOW", "BLOCK") and p["profile_id"] == pid
+        assert p["window_sessions"] == {"RELAXED_P1": 1, "BALANCED_P1": 2, "STRICT_P1": 3}[pid]
+        assert p["verdict"] == c["gate_13"]["verdict"]         # the gate's own verdict, verbatim
+        assert (p["permission"] == "ALLOW") == (c["gate_13"]["state"] == "passed")
+        if p["permission"] == "BLOCK":
+            assert p["reasons"] and p["gate_status"] == "REJECTED_EVENT_RISK"
+        assert "the other gates still decide" in p["note"]
+    assert list(j["horizons"]) == HORIZONS and j["horizons_requested"] == HORIZONS
+    assert _numbers_have_states(j) == []
+    assert "PENDING" not in json.dumps(j)
+
+
+def test_risk_gate_verdict_matches_coverage_math(client):
+    """The permission rides on the gate's own outcome: a profile whose window
+    exceeds the covered offsets is BLOCKed as UNAVAILABLE, never ALLOWed."""
+    blocked = 0
+    for d in ("2026-11-16", "2026-12-28", "2026-12-31"):
+        j = client.get(f"/api/calendar/risk?date={d}&horizons=none").json()
+        cov = client.get(f"/api/calendar/coverage?date={d}").json()
+        for pid, n in j["profiles"].items():
+            p = j["permissions"][pid]
+            if not cov["calendar_available"] or cov["covered_through_offset"] < n:
+                assert p["permission"] == "BLOCK" and p["gate_state"] == "unavailable", (d, pid, p)
+                assert j["composite"][pid]["state"] == "RISK_ASSESSMENT_INCOMPLETE", (d, pid)
+                blocked += 1
+    assert blocked > 0                                        # the year-end coverage gap is exercised
+
+
+@pytest.mark.parametrize("q, code", [
+    ("profile=strict", 200), ("profile=BALANCED", 200), ("profile=RELAXED_P1", 200), ("profile=all", 200),
+    ("profile=yolo", 422), ("date=2026-13-01", 422), ("date=1999-12-31", 422), ("date=2101-01-01", 422),
+    ("horizons=none", 200), ("horizons=next_session,holding_period", 200), ("horizons=bogus", 422),
+])
+def test_risk_query_validation(client, q, code):
+    r = client.get(f"/api/calendar/risk?date=2026-11-16&{q}" if not q.startswith("date=") else f"/api/calendar/risk?{q}")
+    assert r.status_code == code, r.text
+    if code == 200 and q.startswith("profile=") and q != "profile=all":
+        assert len(r.json()["composite"]) == 1
+    if q == "horizons=none":
+        assert r.json()["horizons"] == {}
+    if q == "horizons=next_session,holding_period":
+        assert list(r.json()["horizons"]) == ["next_session", "holding_period"]
+
+
+def test_risk_default_date_is_the_next_decision_session(client):
+    j = client.get("/api/calendar/risk?horizons=none").json()
+    assert j["decision_session"] == client.get("/api/calendar/coverage").json()["decision_session"]
+
+
+def test_risk_weekend_rolls_to_the_next_session(client):
+    j = client.get("/api/calendar/risk?date=2026-11-14&horizons=none").json()
+    assert j["decision_date"] == "2026-11-14" and j["decision_session"] == "2026-11-16"
+
+
+def test_c_tail_risk_all_rejected_renders_research_only_no_number(client, rejected_s7, tmp_path):
+    """Stage-4 acceptance (c), end to end: registry rows → /api/calendar/risk →
+    the page's own calTrTile / calRiskPanel under node."""
+    from tests.test_calendar_page_ui import TR_DISPLAY, assert_tr_tile_has_no_number, node_render
+    j = client.get("/api/calendar/risk?date=2026-11-16").json()
+    tr = j["tail_risk"]
+    assert tr["state"] == "RESEARCH_ONLY" and tr["display"] == TR_DISPLAY and tr["value"] is None
+    assert [m["model_id"] for m in tr["models"]] == list(S7_MODELS)
+    assert all(m["display"] == TR_DISPLAY and m["value"] is None for m in tr["models"])
+    for pid in PIDS:
+        assert j["composite"][pid]["tail_risk_chip"] == "RESEARCH_ONLY"
+        assert j["composite"][pid]["tail_risk_display"] == TR_DISPLAY
+    out = node_render("""
+CAL.dayRisk = {'2026-11-16': {data: FX.risk, err: null}};
+out.tile = calTrTile(FX.risk.tail_risk);
+out.panel = calRiskPanel('2026-11-16');
+""", {"risk": j}, tmp_path)
+    assert_tr_tile_has_no_number(out["tile"])
+    assert out["tile"] in out["panel"]
+    for mid in S7_MODELS:
+        assert f"{mid} v1</span> {TR_DISPLAY}" in out["tile"]
+    assert "Measures fragility if a shock occurs; not the probability of an unforeseen event" in out["panel"]
+    assert out["panel"].count("tr-st ok") + out["panel"].count("tr-st rej") == 3     # one verdict per profile
+    assert "rk-LOW" not in out["panel"].split("SURPRISE VULNERABILITY")[1].split("TAIL RISK")[0]
+
+
+def test_risk_range_compact_rows(client):
+    r = client.get("/api/calendar/risk/range?from=2026-11-13&to=2026-11-17")
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["days"] == 5 and j["max_days"] == 62 and j["label"] == "PROVISIONAL"
+    assert [x["date"] for x in j["rows"]] == ["2026-11-13", "2026-11-14", "2026-11-15", "2026-11-16", "2026-11-17"]
+    assert j["tail_risk"]["value"] is None
+    by = {x["date"]: x for x in j["rows"]}
+    for d in ("2026-11-14", "2026-11-15"):                    # weekend: a state, no number, no band
+        x = by[d]
+        assert x["state"] == "NO_SESSION" and x["decision_session"] == "2026-11-16"
+        assert x["ser"] is None and x["sv"] is None and x["composite_by_profile"] == {}
+    for d in ("2026-11-13", "2026-11-16", "2026-11-17"):
+        x = by[d]
+        assert {"date", "ser", "ser_band", "sv", "sv_band", "cc", "composite_by_profile", "state"} <= set(x)
+        assert x["state"] in ("OK", "UNKNOWN", "RISK_ASSESSMENT_INCOMPLETE") and x["label"] == "PROVISIONAL"
+        assert set(x["composite_by_profile"]) == set(PIDS) and set(x["cc"]) == set(PIDS)
+        assert (x["ser"] is None) == (x["ser_state"] != "OK") and (x["sv"] is None) == (x["sv_state"] != "OK")
+        assert x["sv_state"] == "UNKNOWN" and x["sv_band"] is None and x["sv_reason"]
+        for c in x["composite_by_profile"].values():
+            assert c["label"] == "PROVISIONAL"
+            if c["state"] != "OK":
+                assert c["score"] is None and c["green_eligible"] is False
+                assert c["band"] is None or (c["state"] == "UNKNOWN" and c["band"] == c["band_floor"] == "EXTREME")
+                assert "LOW" not in (c["display"] or "").replace("UNKNOWN", "")
+        assert _numbers_have_states(x["composite_by_profile"]) == []
+    # the range row agrees with /risk for the same day (same scoring functions)
+    full = client.get("/api/calendar/risk?date=2026-11-16&horizons=none").json()
+    x = by["2026-11-16"]
+    assert x["ser"] == full["scheduled_event_risk"]["score"] and x["ser_state"] == full["scheduled_event_risk"]["state"]
+    for pid in PIDS:
+        for k in ("state", "score", "band", "band_floor", "display", "rule_fired"):
+            assert x["composite_by_profile"][pid][k] == full["composite"][pid][k], (pid, k)
+        assert x["cc"][pid]["score"] == full["calendar_confidence"][pid]["score"]
+
+
+@pytest.mark.parametrize("q, code", [
+    ("from=2026-11-01&to=2027-01-01", 200),            # 62 days: the bound
+    ("from=2026-11-01&to=2027-01-02", 422),            # 63 days
+    ("from=2026-11-05&to=2026-11-01", 422),            # inverted
+    ("from=2026-11-05", 422), ("to=2026-11-05", 422),  # both required
+    ("from=x&to=2026-11-05", 422), ("from=1999-12-31&to=2000-01-01", 422),
+    ("from=2026-11-05&to=2026-11-05&profile=yolo", 422),
+])
+def test_risk_range_bounds(client, monkeypatch, q, code):
+    from backend.api.routes import calendar as R
+    seen = []
+    monkeypatch.setattr(R, "_compact_day", lambda db, day, pids, tr, *a: seen.append(day) or {
+        "date": day.isoformat(), "state": "NO_SESSION"})
+    r = client.get(f"/api/calendar/risk/range?{q}")
+    assert r.status_code == code, r.text
+    if code == 200:
+        assert r.json()["days"] == len(seen) == 62
+
+
+def test_risk_range_one_bad_day_never_blanks_the_grid(client, monkeypatch):
+    from backend.eventcal import scoring
+    real = scoring.build_context
+
+    def flaky(db, on_date=None, **kw):
+        if on_date == date(2026, 11, 16):
+            raise RuntimeError("store unreadable")
+        return real(db, on_date, **kw)
+    monkeypatch.setattr(scoring, "build_context", flaky)
+    j = client.get("/api/calendar/risk/range?from=2026-11-13&to=2026-11-17&profile=strict").json()
+    by = {x["date"]: x for x in j["rows"]}
+    assert by["2026-11-16"]["state"] == "UNAVAILABLE" and "store unreadable" in by["2026-11-16"]["reason"]
+    assert by["2026-11-16"]["ser"] is None and by["2026-11-16"]["composite_by_profile"] == {}
+    assert by["2026-11-17"]["state"] != "UNAVAILABLE" and list(by["2026-11-17"]["composite_by_profile"]) == ["STRICT_P1"]
+
+
+def test_extreme_ser_with_unknown_sv_is_an_extreme_composite_in_range_and_risk(client, monkeypatch):
+    """User amendment of methodology §8 rule 4: an EXTREME component makes the composite
+    band EXTREME regardless of the others — with SV UNKNOWN (the module DB has no
+    feature_snapshot, as live today) a SER of 85 must not come out as a band-less grey
+    UNKNOWN.  The score stays None, the state UNKNOWN, never green; INCOMPLETE (rule 1)
+    still wins where the calendar coverage is missing."""
+    from backend.eventcal import scoring
+    real = scoring.score_session
+
+    def hot(events, session, sessions, **kw):
+        out = dict(real(events, session, sessions, **kw))
+        out.update(state="OK", score=85.0, score_raw=85.0, band="EXTREME", score_lower_bound=85.0)
+        return out
+    monkeypatch.setattr(scoring, "score_session", hot)
+    j = client.get("/api/calendar/risk/range?from=2026-11-16&to=2026-11-17").json()
+    seen = 0
+    for x in j["rows"]:
+        assert x["sv_state"] == "UNKNOWN" and x["ser_band"] == "EXTREME"
+        for c in x["composite_by_profile"].values():
+            if c["state"] == "RISK_ASSESSMENT_INCOMPLETE":
+                assert c["band"] is None and c["score"] is None
+                continue
+            seen += 1
+            assert c["state"] == "UNKNOWN" and c["band"] == c["band_floor"] == "EXTREME"
+            assert c["score"] is None and c["green_eligible"] is False and "EXTREME" in c["display"]
+    assert seen, "no profile reached rule 3 in the fixture"
+    r = client.get("/api/calendar/risk?date=2026-11-16&horizons=none").json()
+    for c in r["composite"].values():
+        if c["state"] == "UNKNOWN":
+            assert c["band"] == "EXTREME" and "SER" in c["extreme_components"] and c["score"] is None

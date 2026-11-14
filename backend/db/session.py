@@ -64,12 +64,17 @@ def create_all_tables() -> list[str]:
     import backend.forecast.registry  # noqa: F401
     # Stage 2 CALENDAR & EVENT RISK: event_v2 family (NEW tables only, same Base)
     import backend.eventcal.models  # noqa: F401
+    # Stage 4 SV history: vol_feature_history (NEW table only, same Base;
+    # filled by scripts/backfill_vol_history.py, read by eventcal/fragility.py)
+    import backend.history.vol_features  # noqa: F401
     _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=_engine)
     from backend.rules.models import ensure_rule_triggers
     ensure_rule_triggers(_engine)          # additive: triggers added after S1 reach existing DBs
     from backend.eventcal.models import ensure_eventcal_triggers
     ensure_eventcal_triggers(_engine)      # additive: append-only triggers reach existing DBs
+    from backend.history.vol_features import ensure_vol_history_triggers
+    ensure_vol_history_triggers(_engine)   # additive: vol_feature_history append-only triggers
     return ensure_additive_columns(_engine)
 
 

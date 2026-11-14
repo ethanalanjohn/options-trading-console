@@ -385,15 +385,27 @@ def as_of(db: Session, instant: dt.datetime | str) -> dict[str, EventRevisionV2]
     T; backfilled heads additionally require a citable known_at <= T (the
     known_by() discipline — rows failing it are hindsight-only and invisible)."""
     T = _canon(instant)
-    out: dict[str, EventRevisionV2] = {}
     rows = db.execute(select(EventRevisionV2).where(EventRevisionV2.recorded_at <= T)
                       .order_by(EventRevisionV2.event_uid, EventRevisionV2.revision_seq)).scalars()
-    for rev in rows:
-        out[rev.event_uid] = rev                           # ordered: last wins per uid
+    return as_of_from(rows, lambda: {h.event_uid for h in
+                                     db.execute(select(EventV2).where(EventV2.backfilled.is_(True))).scalars()},
+                      instant)
+
+
+def as_of_from(revisions, backfilled, instant: dt.datetime | str) -> dict[str, EventRevisionV2]:
+    """store.as_of over pre-read rows: `revisions` ordered by (event_uid,
+    revision_seq) — rows recorded after T are skipped here, so the full table
+    read once serves every T of a /risk/range request — and `backfilled` (a
+    set of backfilled head uids, or a callable returning it)."""
+    T = _canon(instant)
+    out: dict[str, EventRevisionV2] = {}
+    for rev in revisions:
+        if rev.recorded_at is not None and rev.recorded_at <= T:
+            out[rev.event_uid] = rev                       # ordered: last wins per uid
     if not out:
         return out
-    backfilled = {h.event_uid for h in
-                  db.execute(select(EventV2).where(EventV2.backfilled.is_(True))).scalars()}
+    if callable(backfilled):
+        backfilled = backfilled()
     for uid in list(out):
         if uid in backfilled:
             ka = out[uid].known_at
@@ -404,4 +416,4 @@ def as_of(db: Session, instant: dt.datetime | str) -> dict[str, EventRevisionV2]
 
 __all__ = ["StoreError", "TransitionError", "allowed_transition", "register_source", "get_head",
            "revisions_of", "insert_event", "revise_event", "record_fetch_failure", "ingest",
-           "as_of", "utc_now_iso"]
+           "as_of", "as_of_from", "utc_now_iso"]

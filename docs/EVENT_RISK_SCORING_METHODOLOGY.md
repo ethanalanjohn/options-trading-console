@@ -147,11 +147,28 @@ core set are UNKNOWN, SV itself is UNKNOWN (never defaults LOW).
 | VRP z-score | `feature_snapshot.vrp_z` → percentile of z | negative VRP (IV < subsequent RV risk) ⇒ fragile: `1 − pct(vrp_z)` |
 | VIX level percentile | `india_vix_daily.close` vs trailing window (backtest convention: close strictly before entry, per `quant/validation.py`) | `pct` |
 | VIX 5-session change | derived from `india_vix_daily` | `pct(Δ5)` |
-| Term-structure slope | `feature_snapshot.ts_slope` (= iv_atm − VIX proxy) | inversion (negative) ⇒ fragile: `1 − pct` |
+| Term-structure slope | `feature_snapshot.ts_slope`, stored as `iv_atm − VIX` (near ATM IV minus the VIX proxy), so **positive = backwardation** (near IV above the index-vol proxy: an inverted, fragile curve) and negative = contango | inversion (backwardation) ⇒ fragile. With the stored sign that is **`pct(ts_slope)`** — a higher (more positive) slope ranks higher and scores more fragile (implemented in `fragility.py`; the earlier "`1 − pct`" wording assumed the opposite sign convention) |
 | Skew richness | `feature_snapshot.rr_25_z` percentile | `pct(|z|)` |
 | Realized-vol gap | `HARForecaster.forecast` / `EWMAForecaster.forecast` vs `iv_atm` — **only at dates where `authorise_point_forecast` passes** (both OOS_EVALUATED, trained_until 2026-11-11); otherwise this component is UNKNOWN, never a default | forecast RV ≥ IV ⇒ fragile |
 | Liquidity stress | `check_strategy_liquidity` spread% vs caps | wide ⇒ fragile |
 | Regime | `classify_regime` output mapped {low-vol trend: 0.3, …, vol-spike R5: 1.0} | direct |
+
+**Source amendment (vol_feature_history).** The `feature_snapshot` sources above are
+replaced, for every percentile component, by `vol_feature_history` (`bhavcopy_eod`,
+method `vol_history_v1`; `backend/history/vol_features.py`, filled by
+`python -m scripts.backfill_vol_history`), read only through `rows_before(db, D)`
+(rows dated strictly before D, plain date). Both the 252-obs window and the ranked
+previous-session observation come from that series alone; IV percentile, VRP z and
+`rr_25_z` are recomputed in `fragility.py` from its raw `iv_atm` / `vrp` / `rr_25`
+(compute_features' formulas), term structure is its `ts_slope` (`pct`), and the
+realised-vol gap uses its `iv_atm`. Live intraday `feature_snapshot` values are not used
+for SV percentiles: the pre-set validation passed the raw features against live but
+failed the derived ones (iv_rank, iv_percentile, vrp_z, bf_25, rr_25_z) because live
+derived values are ranked over only ~56 sessions of live history. VIX components stay on
+`india_vix_daily`; the regime component still reads `feature_snapshot.regime`. If the
+table is absent or empty, those components are UNKNOWN ("volatility history not
+backfilled - run python -m scripts.backfill_vol_history"), never a fallback to the live
+window.
 
 **Deferred (not computable today — do NOT fake):** market breadth (no breadth data
 exists anywhere in the app — scoped separately or dropped); true multi-expiry IV term
@@ -194,30 +211,85 @@ CC = 55·C_cov + 15·C_fresh + 15·C_health + 10·C_status + 5·C_cite
 * `C_fresh` ∈ [0,1]: 1 at median `last_verified` age ≤ 7 days, linear to 0 at 35 days.
 * `C_health` ∈ [0,1]: fraction of enabled sources in health OK (STALE = 0.5,
   BLOCKED/PARSE_FAILED = 0), minus 0.25 if any horizon warning is active
-  (`covers_to` or source horizon within 15 sessions).
+  (`covers_to` or source horizon within 15 sessions). Point-in-time: computed from
+  fetch-log rows with `fetched_at ≤ T` only. Every enabled source counts here; only the
+  sources feeding a gate-required type additionally block green (rule 5 below).
 * `C_status` ∈ [0,1]: weight-weighted fraction of in-horizon events CONFIRMED/REVISED.
 * `C_cite` ∈ [0,1]: fraction of in-horizon events with non-NULL `known_at`
   (the 46/363 known_at-NULL class counts against this, surfaced instead of silent).
+
+CC is a confidence, not a risk: it is labelled with confidence wording only, never a
+risk band word — **HIGH CONFIDENCE ≥ 85 · ADEQUATE 70–84 · INSUFFICIENT < 70**.
 
 **Composite (iron-condor-specific) with never-hide-critical overrides**, evaluated in
 this order — earlier rules cannot be overridden by later ones:
 
 1. **`C_cov = 0` or `CC < 70` ⇒ composite = `RISK_ASSESSMENT_INCOMPLETE`.** No number,
    no band; the banner names the missing types/days. (This mirrors but does not replace
-   the gate: the gate will independently reject.)
+   the gate: the gate will independently reject.) Nothing outranks rule 1 — but it never
+   hides a critical component: when SER (or its lower bound), SV or the holding period
+   is EXTREME, the INCOMPLETE composite carries an **`extreme_component`** marker and
+   its chip reads e.g. "INCOMPLETE · contains EXTREME SER 95".
+1b. **Holding period: never hide an EXTREME before the exit — two tiers.** *PROVISIONAL
+   operator decision (2026-11), to be tested in Stage 6 calibration.* The spec's
+   requirement is that "a low overall score must not conceal an Extreme Scheduled Event
+   Risk immediately before an open position's expiry". Held-to-exit exposure uses
+   undecayed weights, so any FOMC/RBI/Budget inside a ~2-week hold reached EXTREME and
+   the earlier blanket override read most Nov–Dec 2026 days EXTREME (no discrimination);
+   the rule is narrowed to the sessions that matter most. A hold session is
+   **EXTREME-grade** when its **own offset-0 events** — the noisy-OR of the clusters whose
+   impact session is that session, never the look-ahead daily SER (which carries decayed
+   weight from later events) — reach ≥ 80, and it is credited to its top contributor (the
+   **EXTREME-grade event**); on the entry session an event published at or before the
+   15:00 IST entry instant is excluded, exactly as in the held-to-exit exposure.
+   * **(i) Full override.** An EXTREME-grade event on the **entry** session, or within
+     the **last two sessions** up to and including the time-exit session ⇒ composite
+     band EXTREME and never green, however low the selected day's own score
+     (`rule_fired = "1b"`, `holding_period_extreme`); the reason names the event and its
+     session (e.g. "Union Budget on exit session 2026-12-14"). The /risk/range row
+     carries the same `holding_period_extreme` flag for the heatmap.
+   * **(ii) Marker.** Otherwise, if the hold contains any EXTREME-grade event, or its
+     held-to-exit exposure / max daily SER is EXTREME (or its lower bound ≥ 80), the
+     composite keeps the band of rules 3–5 but is **never green**, and carries the
+     mandatory, always-rendered marker `hold_extreme = {event, date, session_offset,
+     value}` (plus the source, lower-bound flag and a detail string). Its display and
+     chip read e.g. "LOW 19.2 · HOLD EXTREME FOMC 2026-12-09" in a non-green style; the
+     /risk/range row carries `hold_extreme` and the heatmap day cell shows a distinct
+     red corner marker. Rule 1 (INCOMPLETE) names it in `extreme_component` when no
+     component is itself EXTREME.
 2. Gate 13 verdict is always displayed verbatim next to the composite (REJECTED_EVENT_RISK
    with its offsets string, or pass) — the composite can never look calmer than the gate.
 3. Any component in state UNKNOWN ⇒ composite band at best **UNKNOWN-capped**: shown as
-   "≥ <band from known components> (component X unknown)" — never green/LOW.
-4. SER ≥ 75 or SV ≥ 85 ⇒ composite band = CRITICAL regardless of the other components
-   (a critical component is never averaged away).
+   "≥ <band from known components> (component X unknown)" — never green/LOW. An SER
+   whose H = 10 look-ahead is cut short by the end of the gate session list, or has
+   days where a gate-required type is uncovered, is itself UNKNOWN (with a lower bound).
+4. **Any component EXTREME (≥ 80) ⇒ composite EXTREME** regardless of the other
+   components — an unknown one included (a critical component is never averaged away).
 5. Otherwise numeric composite:
    `C = 100 × (1 − (1 − SER/100) × (1 − 0.5 × SV/100))` — SER floor-preserving
    (C ≥ SER always), SV amplifies but cannot alone create event risk; α = 0.5
    PROVISIONAL. TR enters as a state chip beside the band (and, once any probability
    model is CALIBRATED, as a pre-registered third factor — not before).
-   Bands: 0–24 LOW · 25–49 ELEVATED · 50–74 HIGH · 75–100 CRITICAL.
-   LOW renders green **only if** no override above fired and every component is present.
+
+   | Band | Composite / SER / SV value |
+   |---|---|
+   | LOW | 0–19 |
+   | MODERATE | 20–39 |
+   | ELEVATED | 40–59 |
+   | HIGH | 60–79 |
+   | EXTREME | 80–100 |
+
+   (The band is taken on the displayed, 0.1-rounded value; UNKNOWN is never LOW.)
+   LOW renders green **only if** no override above fired, no rule 1b(ii) `hold_extreme`
+   marker is present, every component is present, every in-horizon gate-required event
+   is CONFIRMED-grade with no SOURCE_CONFLICT, and none of these feed-health blockers is
+   active: (a) a source feeding a **gate-required** event type is not OK (the
+   `source_id → event types` map is `confidence.SOURCE_EVENT_TYPES`; a source missing
+   from it is assumed gate-feeding, and feed health that cannot be read at all blocks
+   too), (b) any coverage horizon warning, (c) CC < 85 (below HIGH CONFIDENCE).
+   Non-gate sources (BoE / BoJ / ECB, BEA) that are not OK lower `C_health` and so CC
+   as before, but do not by themselves block green. Otherwise LOW renders neutral (not
+   green).
 
 ## 9. Normalisation windows
 

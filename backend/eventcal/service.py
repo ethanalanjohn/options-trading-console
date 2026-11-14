@@ -10,8 +10,9 @@ gate itself reads (event_calendar_v1 when seeded, else the definitions seed —
 the exact selection rule of rules/experiment.py).  event_v2 reads go through
 the eventcal store/models.
 
-Risk scores DO NOT EXIST until Stage 4: anything shaped like a risk cell
-carries state PENDING_STAGE_4 ("scoring not yet built"), never a number, and
+Risk scores (Stage 4, PROVISIONAL) are computed only by eventcal/scoring.py
+and served only by /api/calendar/risk[/range]: anything here shaped like a
+risk cell carries the reference state RISK_SCORING_REF, never a number, and
 UNKNOWN/UNAVAILABLE is always a distinct state — never rendered as LOW.
 """
 from __future__ import annotations
@@ -40,9 +41,14 @@ DECISION_TIME_IST = dt.time(15, 0)
 # The gate's per-profile exclusion windows run 0..3 session offsets.
 MAX_OFFSET = 3
 
-# Stage-4 placeholder: a risk cell/tile is a STATE, never a number, until the
-# scoring engine exists.  The frontend renders exactly this state.
-PENDING_STAGE_4 = {"state": "PENDING_STAGE_4", "note": "scoring not yet built (Stage 4)"}
+# Stage 4 is live: scores (PROVISIONAL) are served per decision session by
+# /api/calendar/risk and /api/calendar/risk/range only.  An event row or an
+# /upcoming session carries this reference STATE instead — never a number.
+RISK_SCORING_REF = {"state": "SEE_RISK_ENDPOINT",
+                    "endpoint": "/api/calendar/risk",
+                    "range_endpoint": "/api/calendar/risk/range",
+                    "note": ("Stage-4 scores (PROVISIONAL) are per decision session at /api/calendar/risk; "
+                             "this row carries no score of its own")}
 
 # Feed-health states (CALENDAR_DATA_QUALITY.md §5) + the honest never-fetched one,
 # and REPLAY_ONLY: only offline-fixture replays are logged — no live fetch ever.
@@ -101,27 +107,31 @@ _GATE_BASE_CACHE: dict = {}
 def _gate_base_sessions(db: Session, symbol: str) -> tuple[list[dt.date], list[dt.date]]:
     """(bhavcopy trade dates, ok live-snapshot days) read by the gate's OWN
     adapters (rules/select.py BhavcopyAdapter / LiveSnapshotAdapter), exactly
-    as LiveProvider.__init__ reads them.  Cached per DB on the tables' max
-    rowid (both tables are append-only), since the bhavcopy scan is seconds
-    on the live DB."""
+    as LiveProvider.__init__ reads them.  Each list is cached per DB on its
+    own table's max rowid (both tables are append-only): the bhavcopy scan is
+    seconds on the live DB and changes once a day, while chain_snapshot grows
+    every capture — a new capture re-reads only the (cheap) live-day list."""
     from sqlalchemy import inspect, text
     from backend.rules.select import BhavcopyAdapter, LiveSnapshotAdapter
     bind = db.get_bind()
     tables = set(inspect(bind).get_table_names())
     with bind.connect() as c:
-        key = (id(bind), str(bind.url), symbol,
-               *(c.execute(text(f"SELECT MAX(rowid) FROM {t}")).scalar() if t in tables else None
-                 for t in ("fo_bhavcopy_row", "chain_snapshot")))
-    hit = _GATE_BASE_CACHE.get(key)
-    if hit is not None:
-        return hit
+        bh_max, live_max = (c.execute(text(f"SELECT MAX(rowid) FROM {t}")).scalar() if t in tables else None
+                            for t in ("fo_bhavcopy_row", "chain_snapshot"))
+    base = (id(bind), str(bind.url), symbol)
+    if _GATE_BASE_CACHE.get("base") != base:
+        _GATE_BASE_CACHE.clear()                           # one DB per process in practice
+        _GATE_BASE_CACHE["base"] = base
     bh = BhavcopyAdapter(bind, symbol)
-    bh_sessions = bh.sessions() if "fo_bhavcopy_row" in tables else []
-    live_sessions = (LiveSnapshotAdapter(bind, symbol, exchange_listing=bh if bh_sessions else None).sessions()
-                     if "chain_snapshot" in tables else [])
-    _GATE_BASE_CACHE.clear()                               # one DB per process in practice
-    _GATE_BASE_CACHE[key] = (bh_sessions, live_sessions)
-    return bh_sessions, live_sessions
+    if _GATE_BASE_CACHE.get("bh_key") != bh_max or "bh" not in _GATE_BASE_CACHE:
+        _GATE_BASE_CACHE["bh"] = bh.sessions() if "fo_bhavcopy_row" in tables else []
+        _GATE_BASE_CACHE["bh_key"] = bh_max
+    bh_sessions = _GATE_BASE_CACHE["bh"]
+    if _GATE_BASE_CACHE.get("live_key") != (live_max, bool(bh_sessions)) or "live" not in _GATE_BASE_CACHE:
+        _GATE_BASE_CACHE["live"] = (LiveSnapshotAdapter(bind, symbol, exchange_listing=bh if bh_sessions else None)
+                                    .sessions() if "chain_snapshot" in tables else [])
+        _GATE_BASE_CACHE["live_key"] = (live_max, bool(bh_sessions))
+    return bh_sessions, _GATE_BASE_CACHE["live"]
 
 
 def gate_session_list(db: Session, through: dt.date, *, symbol: str = "NIFTY") -> list[dt.date]:
@@ -225,8 +235,8 @@ def impact_session(event_date: str, ts_utc: Optional[str], *, sessions: Sequence
 def event_row(h: EventV2, *, sessions: Sequence[dt.date]) -> dict:
     """One event_v2 head as the API renders it: lifecycle status, provenance,
     times in UTC + IST + origin tz, gate session mapping (on `sessions`, the
-    gate's session list), and a risk cell that is a Stage-4 PENDING state —
-    never a number."""
+    gate's session list), and a risk cell that is the RISK_SCORING_REF state
+    (scores are per decision session at /api/calendar/risk) — never a number."""
     map_ts = h.decision_ts_utc or h.event_ts_utc           # only the decision instant maps (data-quality §2)
     return {
         "event_uid": h.event_uid,
@@ -256,7 +266,7 @@ def event_row(h: EventV2, *, sessions: Sequence[dt.date]) -> dict:
             "source_doc_sha256": h.source_doc_sha256,
             "entered_manually": h.source_id.startswith("MANUAL_"),
         },
-        "risk": dict(PENDING_STAGE_4),
+        "risk": dict(RISK_SCORING_REF),
     }
 
 
@@ -315,7 +325,7 @@ def list_events(db: Session, *, date_from: Optional[str] = None, date_to: Option
     return {
         "count": len(rows),
         "filters": {"from": date_from, "to": date_to, "types": types, "status": status},
-        "risk_scoring": dict(PENDING_STAGE_4),
+        "risk_scoring": dict(RISK_SCORING_REF),
         "events": [event_row(h, sessions=ss) for h in rows],
     }
 
@@ -340,7 +350,8 @@ def event_revisions(db: Session, event_uid: str) -> Optional[dict]:
 # ── coverage (EXACTLY the gate's covered() math) ──────────────────────────────
 
 def coverage(db: Session, *, on_date: Optional[dt.date] = None,
-             now: Optional[dt.datetime] = None) -> dict:
+             now: Optional[dt.datetime] = None, sessions_fn=None, cal_pair=None,
+             per_type: bool = True) -> dict:
     """PIT coverage through session offsets 0..MAX_OFFSET for the 15:00 IST
     decision instant — the gate's `covered()` math on the gate's own calendar,
     same numbers as `WindowCheck.covered_through_offset`.  Per required type:
@@ -349,26 +360,33 @@ def coverage(db: Session, *, on_date: Optional[dt.date] = None,
     Sessions are the gate's own list (gate_session_list); the decision session
     is the first gate decision session on/after the day.  With no `on_date`,
     once the clock reaches 15:00 IST today's decision has fired, so the day
-    rolls to tomorrow — the same rule /api/calendar/upcoming uses for its start."""
+    rolls to tomorrow — the same rule /api/calendar/upcoming uses for its start.
+
+    `sessions_fn` / `cal_pair` let a caller that already holds the gate's
+    session list and calendar (scoring.Inputs, one /risk/range request) pass
+    them in — the same objects gate_session_list / gate_calendar return.
+    `per_type=False` skips the display-only per-type breakdown (its
+    contiguous-horizon walk is the expensive part); scoring never reads it."""
+    sessions_fn = sessions_fn or (lambda through: gate_session_list(db, through))
     now = now or dt.datetime.now(IST)
     now_ist = now.astimezone(IST)
     if on_date is not None:
         day = on_date
     else:
         day = now_ist.date() if now_ist.time() < DECISION_TIME_IST else now_ist.date() + dt.timedelta(days=1)
-    D = gate_decision_session(day, gate_session_list(db, day + dt.timedelta(days=GATE_SESSION_HORIZON_DAYS)))
+    D = gate_decision_session(day, sessions_fn(day + dt.timedelta(days=GATE_SESSION_HORIZON_DAYS)))
     if D is None:                                          # beyond the gate's list: window() says so
         D = decision_session_for(day)
-    ss_sorted = gate_session_list(db, D + dt.timedelta(days=GATE_SESSION_HORIZON_DAYS))   # = prepare()'s list
+    ss_sorted = sessions_fn(D + dt.timedelta(days=GATE_SESSION_HORIZON_DAYS))   # = prepare()'s list
     dts = decision_ts(D)
-    cal, cal_source = gate_calendar(db)
+    cal, cal_source = cal_pair or gate_calendar(db)
 
     w = cal.window(dts, ss_sorted, MAX_OFFSET)             # the gate's own joint answer
 
     i = ss_sorted.index(D) if D in ss_sorted else None
     prev = ss_sorted[i - 1] if i else None                 # None: window() is unavailable too
-    per_type = []
-    for t in cal.required:
+    per_type_out = []
+    for t in (cal.required if per_type else ()):
         offsets = []
         covered_through = -1
         broken = False
@@ -396,7 +414,7 @@ def coverage(db: Session, *, on_date: Optional[dt.date] = None,
             if horizon is None or doc.covers_to > horizon:
                 horizon = doc.covers_to
         contiguous = _contiguous_covered_to(cal, t, prev, dts) if prev is not None else None
-        per_type.append({
+        per_type_out.append({
             "event_type": t,
             "required_by_gate": True,
             "covered_through_offset": covered_through,
@@ -424,7 +442,7 @@ def coverage(db: Session, *, on_date: Optional[dt.date] = None,
         "uncovered": w.uncovered,
         "sessions": {k: ss_sorted[i + k].isoformat() for k in range(0, MAX_OFFSET + 1)
                      if i is not None and i + k < len(ss_sorted)},
-        "per_type": per_type,
+        "per_type": per_type_out,
     }
 
 
@@ -462,7 +480,7 @@ def upcoming_event_hits(db: Session, session_dates: Sequence[str],
     windows = profile_windows()
     base = {"decision_time_ist": DECISION_TIME_IST.strftime("%H:%M"),
             "profile_windows": windows, "max_offset": MAX_OFFSET,
-            "risk_scoring": dict(PENDING_STAGE_4)}
+            "risk_scoring": dict(RISK_SCORING_REF)}
     if not session_dates:
         return {**base, "calendar_source": None, "sessions": {}}
     dates = [dt.date.fromisoformat(s) for s in session_dates]
@@ -503,14 +521,47 @@ def upcoming_event_hits(db: Session, session_dates: Sequence[str],
 
 # ── feed health (CALENDAR_DATA_QUALITY.md §5 — honest states) ─────────────────
 
-def _latest_log(db: Session, source_id: str, *, success_only: bool = False,
+def _latest_log(logs: Sequence[EventFetchLogV2], source_id: str, *, success_only: bool = False,
                 live_only: bool = False) -> Optional[EventFetchLogV2]:
-    q = select(EventFetchLogV2).where(EventFetchLogV2.source_id == source_id)
-    if success_only:
-        q = q.where(EventFetchLogV2.outcome.in_(("ok", "unchanged")))
-    if live_only:
-        q = q.where(EventFetchLogV2.url.notlike(REPLAY_URL_PREFIX + "%"))
-    return db.execute(q.order_by(EventFetchLogV2.id.desc())).scalars().first()
+    """The newest (highest id) fetch-log row of a source among `logs` (rows
+    ordered id DESC, already restricted to fetched_at <= T in PIT mode)."""
+    for r in logs:
+        if r.source_id != source_id:
+            continue
+        if success_only and r.outcome not in ("ok", "unchanged"):
+            continue
+        if live_only and (r.url is None or r.url.lower().startswith(REPLAY_URL_PREFIX.lower())):
+            continue                                       # = SQL url NOT LIKE 'fixture:%'
+        return r
+    return None
+
+
+class HealthInputs:
+    """Everything feed_health reads, read once: the source register, the
+    fetch log (id DESC), each source's schedule horizon (latest live head
+    event_date), the gate calendar and the open conflicts.  A /risk/range
+    request evaluates health at many decision instants from one instance."""
+
+    def __init__(self, db: Session, cal: Optional[EV.EventCalendar] = None):
+        self.sources = list(db.execute(select(EventSourceV2).order_by(EventSourceV2.source_id)).scalars())
+        self.logs = list(db.execute(select(EventFetchLogV2).order_by(EventFetchLogV2.id.desc())).scalars())
+        self.horizon_last = {sid: last for sid, last in db.execute(
+            select(EventV2.source_id, func.max(EventV2.event_date))
+            .where(EventV2.status.notin_(("CANCELLED", "COMPLETED"))).group_by(EventV2.source_id)).all()}
+        self.cal = cal if cal is not None else gate_calendar(db)[0]
+        self.open_conflicts = _open_conflicts(db)
+
+    def logs_at(self, now_utc: dt.datetime, pit: bool) -> list[EventFetchLogV2]:
+        if not pit:
+            return self.logs
+        out = []
+        for r in self.logs:
+            if not r.fetched_at:
+                continue
+            t = dt.datetime.fromisoformat(r.fetched_at)
+            if (t if t.tzinfo is not None else t.replace(tzinfo=UTC)) <= now_utc:
+                out.append(r)
+        return out
 
 
 def _log_dict(row: Optional[EventFetchLogV2]) -> Optional[dict]:
@@ -595,13 +646,11 @@ def _sessions_between(today: dt.date, until: dt.date) -> int:
     return n
 
 
-def _source_schedule_horizon(db: Session, source_id: str, today: dt.date) -> dict:
-    """The source's own schedule horizon: the latest event_date among its
-    live (not CANCELLED/COMPLETED) event_v2 heads, with sessions remaining and
-    the orthogonal HORIZON_EXPIRING / HORIZON_EXPIRED / NO_EVENTS flag."""
-    last = db.execute(select(func.max(EventV2.event_date))
-                      .where(EventV2.source_id == source_id,
-                             EventV2.status.notin_(("CANCELLED", "COMPLETED")))).scalar_one()
+def _source_schedule_horizon(last: Optional[str], today: dt.date) -> dict:
+    """The source's own schedule horizon: `last` = the latest event_date among
+    its live (not CANCELLED/COMPLETED) event_v2 heads (HealthInputs), with
+    sessions remaining and the orthogonal HORIZON_EXPIRING / HORIZON_EXPIRED /
+    NO_EVENTS flag."""
     if last is None:
         return {"schedule_horizon": None, "horizon_sessions_remaining": None,
                 "horizon_flag": "NO_EVENTS"}
@@ -615,11 +664,11 @@ def _source_schedule_horizon(db: Session, source_id: str, today: dt.date) -> dic
     return {"schedule_horizon": h.isoformat(), "horizon_sessions_remaining": n, "horizon_flag": flag}
 
 
-def _horizon_watch(db: Session, now: dt.datetime, warn_sessions: int = HORIZON_WARN_SESSIONS) -> tuple[list[dict], list[dict]]:
+def _horizon_watch(cal: EV.EventCalendar, now: dt.datetime,
+                   warn_sessions: int = HORIZON_WARN_SESSIONS) -> tuple[list[dict], list[dict]]:
     """Per gate-required type: the covers_to horizon and the trading sessions
     left before it expires.  A type within `warn_sessions` (or with no horizon
     at all) is a warning — the audit's silently-expiring US_CPI failure mode."""
-    cal, _src = gate_calendar(db)
     today = now.astimezone(IST).date()
     horizons, warnings = [], []
     for t in cal.required:
@@ -649,21 +698,26 @@ def _horizon_watch(db: Session, now: dt.datetime, warn_sessions: int = HORIZON_W
     return horizons, warnings
 
 
-def feed_health(db: Session, now: Optional[dt.datetime] = None) -> dict:
+def feed_health(db: Session, now: Optional[dt.datetime] = None, *, pit: bool = False,
+                inputs: Optional[HealthInputs] = None) -> dict:
     """Per-source feed health from event_fetch_log_v2 / event_source_v2 —
     honest states only: a never-fetched source is NEVER_FETCHED, a stale one
-    STALE; nothing defaults to OK."""
+    STALE; nothing defaults to OK.  `pit=True` (scoring's C_health) reads only
+    fetch-log rows with fetched_at <= `now`; `inputs` reuses one HealthInputs
+    read across many instants."""
     now = now or dt.datetime.now(UTC)
     now_utc = now.astimezone(UTC)
     today = now_utc.astimezone(IST).date()
-    sources = list(db.execute(select(EventSourceV2).order_by(EventSourceV2.source_id)).scalars())
+    inp = inputs if inputs is not None else HealthInputs(db)
+    sources = inp.sources
+    logs = inp.logs_at(now_utc, pit)
     registered = {s.source_id for s in sources}
-    logged_ids = [r[0] for r in db.execute(select(EventFetchLogV2.source_id).distinct())]
+    logged_ids = list(dict.fromkeys(r.source_id for r in logs))
     out_sources = []
     for src in sources:
-        last = _latest_log(db, src.source_id)
-        last_live = _latest_log(db, src.source_id, live_only=True)
-        last_ok = _latest_log(db, src.source_id, success_only=True, live_only=True)
+        last = _latest_log(logs, src.source_id)
+        last_live = _latest_log(logs, src.source_id, live_only=True)
+        last_ok = _latest_log(logs, src.source_id, success_only=True, live_only=True)
         state, reason = _source_state(src, last_live, last_ok, now_utc, last_replay=last)
         out_sources.append({
             "source_id": src.source_id, "name": src.name, "tier": src.tier,
@@ -671,20 +725,20 @@ def feed_health(db: Session, now: Optional[dt.datetime] = None) -> dict:
             "refresh_cadence": src.refresh_cadence, "enabled": bool(src.enabled),
             "registered": True, "state": state, "state_reason": reason,
             "last_fetch": _log_dict(last), "last_success": _log_dict(last_ok),
-            **_source_schedule_horizon(db, src.source_id, today),
+            **_source_schedule_horizon(inp.horizon_last.get(src.source_id), today),
         })
     for sid in sorted(set(logged_ids) - registered):       # honest: log rows without a register entry
-        last = _latest_log(db, sid)
-        last_ok = _latest_log(db, sid, success_only=True, live_only=True)
+        last = _latest_log(logs, sid)
+        last_ok = _latest_log(logs, sid, success_only=True, live_only=True)
         out_sources.append({
             "source_id": sid, "name": None, "tier": None, "country": None,
             "feed_type": None, "refresh_cadence": None, "enabled": None,
             "registered": False, "state": "UNREGISTERED",
             "state_reason": "fetch log rows exist but the source is not in event_source_v2",
             "last_fetch": _log_dict(last), "last_success": _log_dict(last_ok),
-            **_source_schedule_horizon(db, sid, today),
+            **_source_schedule_horizon(inp.horizon_last.get(sid), today),
         })
-    horizons, warnings = _horizon_watch(db, now_utc)
+    horizons, warnings = _horizon_watch(inp.cal, now_utc)
     return {
         "generated_at_utc": now_utc.isoformat(timespec="seconds"),
         "states": list(HEALTH_STATES),
@@ -697,13 +751,13 @@ def feed_health(db: Session, now: Optional[dt.datetime] = None) -> dict:
             for s in out_sources
             if s["horizon_flag"] in ("HORIZON_EXPIRING", "HORIZON_EXPIRED")
             and s.get("feed_type") != "manual"],
-        "open_conflicts": _open_conflicts(db),
+        "open_conflicts": inp.open_conflicts,
     }
 
 
-__all__ = ["DECISION_TIME_IST", "MAX_OFFSET", "PENDING_STAGE_4", "HEALTH_STATES",
+__all__ = ["DECISION_TIME_IST", "MAX_OFFSET", "RISK_SCORING_REF", "HEALTH_STATES",
            "profile_windows", "decision_ts", "decision_session_for", "gate_session_list",
            "gate_decision_session", "sessions_for_events",
            "gate_calendar", "render_times", "impact_session", "event_row", "revision_row",
            "EventQueryError", "list_events", "event_revisions", "coverage",
-           "upcoming_event_hits", "feed_health"]
+           "upcoming_event_hits", "HealthInputs", "feed_health"]
