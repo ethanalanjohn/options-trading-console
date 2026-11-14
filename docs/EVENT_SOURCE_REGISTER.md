@@ -1,6 +1,12 @@
 # EVENT SOURCE REGISTER (Stage 1, verified 2026-11-13)
 
-Status: DESIGN — Stage 1 deliverable. All verification claims below are as of
+Status (2026-11-15): Stages 1-7 live; calibration measured - SER/SV/COMPOSITE PROVISIONAL (failed pre-registered criteria), CC VALIDATED (definitional).
+
+As built: the eight fetcher modules (`backend/eventcal/sources/`: BEA, BLS, FOMC, MoSPI,
+RBI, ECB, BoE, BoJ) are built (Stage 2) and run by the Stage 5 scheduler
+(`backend/eventcal/jobs.py`). Live source health is in `/api/calendar/health`.
+
+Original status: DESIGN — Stage 1 deliverable. All verification claims below are as of
 **2026-11-13**; `verified: yes` means the source was fetched live on that date and real
 dates were read from it. `verified: no` means access or content could NOT be confirmed in
 that pass — no dates from such a source enter the calendar until verified.
@@ -17,7 +23,10 @@ General rules binding every fetcher (`backend/eventcal/sources/base.py`):
   generic UA elsewhere; never spoof a browser except through the app's existing NSE
   fetcher, which already implements the exchange's expected session flow. Per the
   privacy rule, the identification contact is a generic client name, not the trader's
-  personal details, unless the trader opts in.
+  personal details, unless the trader opts in. *As built (`cb83ab7`):* the opt-in exists.
+  An operator contact is read from the git-ignored `secrets.toml [eventcal] contact_email`
+  or the env `IRONDESK_EVENTCAL_CONTACT` (`sources/base.contact_email`), and only BLS
+  (`identified_ua = True`) receives it.
 * Rate: at most one fetch per source per scheduled run; no retries more than 3× with
   backoff; a blocked source is marked BLOCKED in health, never hammered.
 * Parse failure ⇒ raise + `event_fetch_log_v2.outcome=parse_failed` + health alert.
@@ -82,7 +91,7 @@ General rules binding every fetcher (`backend/eventcal/sources/base.py`):
 | Access policy | GoI open-data norms; no robots.txt (SPA fallback); direct download unblocked |
 | Verified | **yes, 2026-11-13** (Sept-2026 revision read) — CPI 12th monthly (Dec 12 2026, Jan 12, Feb 12 2027); IIP 28th; Q2 FY27 GDP Nov 30 2026; First Advance Estimates Jan 7 2027; Second AE + Q3 GDP Feb 26 2027 |
 | Horizon | Full financial year (Apr 2026–Mar 2027); revised periodically (Feb / May / Sep versions seen); next FY's ARC ~Feb–Mar |
-| Refresh cadence | Quarterly re-discovery + monthly existence check; confirm each release via PIB press release |
+| Refresh cadence | Quarterly re-discovery + monthly existence check; confirm each release via PIB press release. *As built:* the `MOSPI_ARC` register cadence is **quarterly** (`ingest_run` source row; `jobs.CADENCE_DAYS` quarterly = 92 days); no monthly check is scheduled |
 | Failure handling | Dates are "subject to change" with observed 1–2 day slippage (Sep CPI scheduled 12th, released 14th) ⇒ ingest as **PROVISIONAL always**, CONFIRMED only on the PIB release-day confirmation; PDF parse diff vs prior version ⇒ revisions with `change_kind=date_change` |
 | Notes | CPI/IIP release time 16:00 IST (since Nov 2024) ⇒ post-close, next-session impact. |
 
@@ -194,6 +203,6 @@ revision log — see `CALENDAR_DATA_QUALITY.md` §6):
 
 | Job | When | Sources |
 |---|---|---|
-| `eventcal_refresh` | daily 07:30 IST (before the 15:00 IST decision) | RBI RSS filter every run; BEA/BLS/Fed/ECB/BoE/BoJ weekly slots; MoSPI monthly existence check |
-| `eventcal_verify` | weekly (Sun, alongside `weekly_refit`) | re-fetch + field-compare all enabled sources; stamps `last_verified`; emits conflicts |
-| `eventcal_horizon_watch` | daily | any source horizon or gate-type `covers_to` within 15 sessions ⇒ health warning (fixes the silent US_CPI 2026-12-10 / US_FOMC 2026-12-31 expiry) |
+| `eventcal_refresh` | daily 07:30 IST (before the 15:00 IST decision) | RBI RSS filter every run; BEA/BLS/Fed/ECB/BoE/BoJ weekly slots; MoSPI monthly existence check. *As built:* each feed runs when due by its register cadence (RBI MPC page, BEA, BLS, Fed, ECB, BoE, BoJ weekly; MoSPI quarterly). The RBI press RSS has a register row and a parser (`sources/rbi.RbiPressRss`) but is not in the scheduled feed list (`ingest_run.FEEDS`) |
+| `eventcal_verify` | weekly (Sun, alongside `weekly_refit`) | re-fetch + field-compare all enabled sources; stamps `last_verified`; emits conflicts. *As built:* Sun 08:00 IST; `weekly_refit` is a separate job at Sun 10:00 IST |
+| `eventcal_horizon_watch` | daily | any source horizon or gate-type `covers_to` within 15 sessions ⇒ health warning (fixes the silent US_CPI 2026-12-10 / US_FOMC 2026-12-31 expiry). *As built:* daily 07:35 IST. Those two horizons were since extended to 2027-12-10 / 2027-12-31 (`51a5480`); the live horizon warning is now the gate session list, which ends 2026-12-31 (`eventcal_alert_v2` #1, 2026-11-14) |

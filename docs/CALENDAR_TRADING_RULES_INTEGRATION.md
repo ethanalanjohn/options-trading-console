@@ -1,9 +1,14 @@
 # CALENDAR ↔ TRADING RULES INTEGRATION (IRON_CONDOR_V1)
 
-Status: written 2026-11-14 against HEAD `c1293a3`. This document describes how the
+Status (2026-11-15): Stages 1-7 live; calibration measured - SER/SV/COMPOSITE PROVISIONAL (failed pre-registered criteria), CC VALIDATED (definitional).
+
+Original status: written 2026-11-14 against HEAD `c1293a3`. This document describes how the
 CALENDAR & EVENT RISK module relates to the IRON_CONDOR_V1 rule engine
 (`backend/rules/`). All calendar scores (SER, SV, Calendar Confidence, composite) are
-**PROVISIONAL**. The Stage 6 calibration is pre-registered but **not measured**.
+**PROVISIONAL**. The Stage 6 calibration is pre-registered but **not measured** (true
+when written; measured later on 2026-11-14: SER, SV and the composite failed and stay
+PROVISIONAL, CC is VALIDATED for coverage consistency only; see
+`HISTORICAL_EVENT_VALIDATION.md`). The scores still never gate a trade.
 There is **no validated strategy** (`docs/STRATEGY_V1_SPECIFICATION.md` status line).
 Paper trading only: no order path exists.
 
@@ -167,7 +172,9 @@ selected decision session:
 The hold is summarised by `holding_summary`: held-to-exit exposure with undecayed
 weights, max daily SER, and the EXTREME-grade sessions. The composite applies **rule
 1b, two tiers** (`scoring.holding_extreme`, `hold_extreme_marker`; methodology §8; a
-PROVISIONAL operator decision of 2026-11, to be tested in Stage 6):
+PROVISIONAL operator decision of 2026-11; NOT tested by Stage 6 - no criterion was
+pre-registered (prereg §4.3), its rates are reported in HISTORICAL_EVENT_VALIDATION.md,
+and it stays PROVISIONAL):
 
 * A hold session is **EXTREME-grade** when the noisy-OR of its **own offset-0 events**
   is ≥ 80. Decayed look-ahead weight from later events does not count. On the entry
@@ -189,7 +196,8 @@ calibration (prereg note in `git show 7912140`).
 **Exists:**
 
 * `POSITION_EVENT_APPROACHING` alert (`backend/eventcal/alerts.py: open_positions`,
-  `check_positions`). It reads every `shadow_position` row with `status = 'open'`,
+  `check_positions`). It reads `shadow_position` rows with `status = 'open'` AND `mode = 'paper'`
+  (`alerts.PAPER_MODE`; backtest and live_shadow rows never alert),
   computes its time-exit session (`last_session_before_expiry` on the gate session
   list), and raises one alert per (position, high-impact event) whose impact session
   falls in the remaining hold. The level is CRITICAL if the event is at offset ≤ 1 from
@@ -210,9 +218,8 @@ calibration (prereg note in `git show 7912140`).
   The rule's exits (`rules/exits.py`) do not read the calendar. The emergency exits
   need calibrated S7 models, and all are REJECTED.
 * The legacy manual `position` table (5 rows, closed/paper) is not read.
-* Caveat: the SQL in `open_positions` does **not filter by `mode`**, although its
-  docstring says "paper". An open `backtest` or experiment row left in
-  `shadow_position` would also alert.
+* Fixed in Stage 7: `open_positions` previously did not filter by `mode`, so an open
+  `backtest` or experiment row would also have alerted. It now reads paper rows only.
 
 ## 8. Horizon watch and the 2027 session-list cliff
 
@@ -363,4 +370,6 @@ one over the other.
   a cited withdrawal and new row enter the seed.
 * There is no open-position action; the overlay is alert-only and has never fired
   (§7).
-* Everything numeric on the calendar page is PROVISIONAL, and Stage 6 is unmeasured.
+* Everything numeric on the calendar page is PROVISIONAL, and Stage 6 is unmeasured
+  (as written; Stage 6 was measured later on 2026-11-14: SER, SV and the composite stay
+  PROVISIONAL, CC is VALIDATED for coverage consistency only).

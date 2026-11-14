@@ -306,6 +306,12 @@ def classify_regime(
         f['iv_chg_1d'] = iv_chg_1d
 
     # ── R6 event override ─────────────────────────────────────────────────
+    # LEGACY PATH, DECISION OPEN (comment only; behaviour unchanged): event_flag
+    # comes from features._event_flag over the empty legacy event_calendar
+    # table, so this override is currently unreachable.  Retire vs repoint (to
+    # event_calendar_v1 with PIT known_by(), which WOULD change regimes and the
+    # legacy dashboard's RED state) is the user's decision -- see
+    # docs/CALENDAR_TRADING_RULES_INTEGRATION.md §12.
     event_flag = _get(f, 'event_flag', 0.0)
     if event_flag >= 0.5:
         dist = {r: 0.01 for r in ['R1','R2','R3','R4','R5','R7','R8']}

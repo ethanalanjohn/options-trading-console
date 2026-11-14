@@ -1,0 +1,1653 @@
+{
+ "_provenance": "GET /api/calendar/risk?horizons=none response (default date = next decision session), computed 2026-11-14 by backend.api.routes.calendar.calendar_risk on a read-only sqlite .backup copy of the live database; UI test fixture only (display shape), not a measurement",
+ "payload": {
+  "as_of_policy": "every indicator and horizon uses only what was visible at the 15:00 IST decision instant: event_v2 via store.as_of, the gate calendar via known_by()",
+  "band_note": "Bands are display classifications only, never trading permissions: gate 13 (event_risk) is the sole trade arbiter.",
+  "bands": [
+   {
+    "band": "LOW",
+    "from": 0,
+    "to": 19
+   },
+   {
+    "band": "MODERATE",
+    "from": 20,
+    "to": 39
+   },
+   {
+    "band": "ELEVATED",
+    "from": 40,
+    "to": 59
+   },
+   {
+    "band": "HIGH",
+    "from": 60,
+    "to": 79
+   },
+   {
+    "band": "EXTREME",
+    "from": 80,
+    "to": 100
+   }
+  ],
+  "calendar_confidence": {
+   "BALANCED_P1": {
+    "band": "HIGH CONFIDENCE",
+    "band_meaning": "confidence in the calendar, not a risk band: HIGH CONFIDENCE >= 85 \u00b7 ADEQUATE 70-84 \u00b7 INSUFFICIENT < 70",
+    "components": {
+     "C_cite": {
+      "n_cited": 0,
+      "n_events": 4,
+      "n_uncited_gate_rows": 0,
+      "state": "OK",
+      "value": 0.0,
+      "why": "0/4 in-horizon event(s) carry a citable known_at"
+     },
+     "C_cov": {
+      "covered_through_offset": 3,
+      "gate_reason": "calendar complete for offsets 0..3 as of 2026-11-16T15:00:00+05:30",
+      "state": "OK",
+      "uncovered": {},
+      "value": 1.0,
+      "why": "gate coverage complete through offset 3 >= window 2",
+      "window_sessions": 2
+     },
+     "C_fresh": {
+      "median_age_days": 1.63,
+      "n_events_without_clock": 0,
+      "state": "OK",
+      "value": 1.0,
+      "why": "median last-checked age of 4 in-horizon event(s) = 1.63 days -> 1.000 (1 at <= 7 d, 0 at >= 35 d)"
+     },
+     "C_health": {
+      "fraction_ok": 0.8889,
+      "gate_feed_not_ok": [
+       {
+        "event_types": [
+         "RBI_MPC"
+        ],
+        "source_id": "RBI_PRESS_RSS",
+        "state": "NEVER_FETCHED",
+        "why": "feeds a gate-required event type"
+       }
+      ],
+      "horizon_warnings": [
+       {
+        "covers_to": "2026-12-31",
+        "days_remaining": 45,
+        "event_type": "GATE_SESSION_LIST",
+        "every_profile_blocked_from": "2026-12-31",
+        "first_profile_blocked_from": "2026-12-29",
+        "message": "NSE 2027 holiday list not loaded: from 2026-12-31 every profile is blocked by the event gate (STRICT_P1 from 2026-12-29, BALANCED_P1 from 2026-12-30, RELAXED_P1 from 2026-12-31; the gate's session list ends 2026-12-31)",
+        "profile_blocked_from": {
+         "BALANCED_P1": "2026-12-30",
+         "RELAXED_P1": "2026-12-31",
+         "STRICT_P1": "2026-12-29"
+        },
+        "remedy": "add the NSE 2027 trading-holiday list to backend/feed/calendar.py and 2027 to CALENDAR_COMPLETE_YEARS in backend/rules/experiment.py (a reviewed rules change)",
+        "session_list_end": "2026-12-31",
+        "sessions_remaining": 32,
+        "warning": "SESSION_LIST_ENDING"
+       }
+      ],
+      "pit_note": "point-in-time: feed health from fetch-log rows with fetched_at <= the decision instant only",
+      "sources": [
+       {
+        "event_types": [
+         "US_GDP",
+         "US_PCE"
+        ],
+        "source_id": "BEA_JSON",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "US_CPI",
+         "US_NFP"
+        ],
+        "source_id": "BLS_SCHEDULE",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "BOE_MPC"
+        ],
+        "source_id": "BOE_MPC_DATES",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "BOJ_MPM"
+        ],
+        "source_id": "BOJ_MPM_SCHEDULE",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "ECB_GC"
+        ],
+        "source_id": "ECB_GC_CALENDAR",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "US_FOMC"
+        ],
+        "source_id": "FED_FOMC",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "IN_CPI",
+         "IN_IIP",
+         "IN_GDP"
+        ],
+        "source_id": "MOSPI_ARC",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "RBI_MPC"
+        ],
+        "source_id": "RBI_MPC_SCHEDULE",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "RBI_MPC"
+        ],
+        "source_id": "RBI_PRESS_RSS",
+        "state": "NEVER_FETCHED",
+        "value": 0.0
+       }
+      ],
+      "state": "OK",
+      "value": 0.6388888888888888,
+      "why": "8/9 enabled source(s) OK (STALE counts 0.5) = 0.889; -0.25 for 1 active horizon warning(s)"
+     },
+     "C_status": {
+      "n_confirmed": 2,
+      "n_events": 4,
+      "state": "OK",
+      "value": 0.7687614202825922,
+      "why": "CONFIRMED/REVISED share of in-horizon weight B*d(k) = 0.125/0.163 = 0.769"
+     }
+    },
+    "formula": "CC = 55*C_cov + 15*C_fresh + 15*C_health + 10*C_status + 5*C_cite",
+    "label": "PROVISIONAL",
+    "points": {
+     "C_cite": 0.0,
+     "C_cov": 55.0,
+     "C_fresh": 15.0,
+     "C_health": 9.5833,
+     "C_status": 7.6876
+    },
+    "profile_id": "BALANCED_P1",
+    "score": 87.27,
+    "score_raw": 87.2709,
+    "state": "OK",
+    "sufficient": true,
+    "threshold": 70.0
+   },
+   "RELAXED_P1": {
+    "band": "HIGH CONFIDENCE",
+    "band_meaning": "confidence in the calendar, not a risk band: HIGH CONFIDENCE >= 85 \u00b7 ADEQUATE 70-84 \u00b7 INSUFFICIENT < 70",
+    "components": {
+     "C_cite": {
+      "n_cited": 0,
+      "n_events": 4,
+      "n_uncited_gate_rows": 0,
+      "state": "OK",
+      "value": 0.0,
+      "why": "0/4 in-horizon event(s) carry a citable known_at"
+     },
+     "C_cov": {
+      "covered_through_offset": 3,
+      "gate_reason": "calendar complete for offsets 0..3 as of 2026-11-16T15:00:00+05:30",
+      "state": "OK",
+      "uncovered": {},
+      "value": 1.0,
+      "why": "gate coverage complete through offset 3 >= window 1",
+      "window_sessions": 1
+     },
+     "C_fresh": {
+      "median_age_days": 1.63,
+      "n_events_without_clock": 0,
+      "state": "OK",
+      "value": 1.0,
+      "why": "median last-checked age of 4 in-horizon event(s) = 1.63 days -> 1.000 (1 at <= 7 d, 0 at >= 35 d)"
+     },
+     "C_health": {
+      "fraction_ok": 0.8889,
+      "gate_feed_not_ok": [
+       {
+        "event_types": [
+         "RBI_MPC"
+        ],
+        "source_id": "RBI_PRESS_RSS",
+        "state": "NEVER_FETCHED",
+        "why": "feeds a gate-required event type"
+       }
+      ],
+      "horizon_warnings": [
+       {
+        "covers_to": "2026-12-31",
+        "days_remaining": 45,
+        "event_type": "GATE_SESSION_LIST",
+        "every_profile_blocked_from": "2026-12-31",
+        "first_profile_blocked_from": "2026-12-29",
+        "message": "NSE 2027 holiday list not loaded: from 2026-12-31 every profile is blocked by the event gate (STRICT_P1 from 2026-12-29, BALANCED_P1 from 2026-12-30, RELAXED_P1 from 2026-12-31; the gate's session list ends 2026-12-31)",
+        "profile_blocked_from": {
+         "BALANCED_P1": "2026-12-30",
+         "RELAXED_P1": "2026-12-31",
+         "STRICT_P1": "2026-12-29"
+        },
+        "remedy": "add the NSE 2027 trading-holiday list to backend/feed/calendar.py and 2027 to CALENDAR_COMPLETE_YEARS in backend/rules/experiment.py (a reviewed rules change)",
+        "session_list_end": "2026-12-31",
+        "sessions_remaining": 32,
+        "warning": "SESSION_LIST_ENDING"
+       }
+      ],
+      "pit_note": "point-in-time: feed health from fetch-log rows with fetched_at <= the decision instant only",
+      "sources": [
+       {
+        "event_types": [
+         "US_GDP",
+         "US_PCE"
+        ],
+        "source_id": "BEA_JSON",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "US_CPI",
+         "US_NFP"
+        ],
+        "source_id": "BLS_SCHEDULE",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "BOE_MPC"
+        ],
+        "source_id": "BOE_MPC_DATES",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "BOJ_MPM"
+        ],
+        "source_id": "BOJ_MPM_SCHEDULE",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "ECB_GC"
+        ],
+        "source_id": "ECB_GC_CALENDAR",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "US_FOMC"
+        ],
+        "source_id": "FED_FOMC",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "IN_CPI",
+         "IN_IIP",
+         "IN_GDP"
+        ],
+        "source_id": "MOSPI_ARC",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "RBI_MPC"
+        ],
+        "source_id": "RBI_MPC_SCHEDULE",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "RBI_MPC"
+        ],
+        "source_id": "RBI_PRESS_RSS",
+        "state": "NEVER_FETCHED",
+        "value": 0.0
+       }
+      ],
+      "state": "OK",
+      "value": 0.6388888888888888,
+      "why": "8/9 enabled source(s) OK (STALE counts 0.5) = 0.889; -0.25 for 1 active horizon warning(s)"
+     },
+     "C_status": {
+      "n_confirmed": 2,
+      "n_events": 4,
+      "state": "OK",
+      "value": 0.7687614202825922,
+      "why": "CONFIRMED/REVISED share of in-horizon weight B*d(k) = 0.125/0.163 = 0.769"
+     }
+    },
+    "formula": "CC = 55*C_cov + 15*C_fresh + 15*C_health + 10*C_status + 5*C_cite",
+    "label": "PROVISIONAL",
+    "points": {
+     "C_cite": 0.0,
+     "C_cov": 55.0,
+     "C_fresh": 15.0,
+     "C_health": 9.5833,
+     "C_status": 7.6876
+    },
+    "profile_id": "RELAXED_P1",
+    "score": 87.27,
+    "score_raw": 87.2709,
+    "state": "OK",
+    "sufficient": true,
+    "threshold": 70.0
+   },
+   "STRICT_P1": {
+    "band": "HIGH CONFIDENCE",
+    "band_meaning": "confidence in the calendar, not a risk band: HIGH CONFIDENCE >= 85 \u00b7 ADEQUATE 70-84 \u00b7 INSUFFICIENT < 70",
+    "components": {
+     "C_cite": {
+      "n_cited": 0,
+      "n_events": 4,
+      "n_uncited_gate_rows": 0,
+      "state": "OK",
+      "value": 0.0,
+      "why": "0/4 in-horizon event(s) carry a citable known_at"
+     },
+     "C_cov": {
+      "covered_through_offset": 3,
+      "gate_reason": "calendar complete for offsets 0..3 as of 2026-11-16T15:00:00+05:30",
+      "state": "OK",
+      "uncovered": {},
+      "value": 1.0,
+      "why": "gate coverage complete through offset 3 >= window 3",
+      "window_sessions": 3
+     },
+     "C_fresh": {
+      "median_age_days": 1.63,
+      "n_events_without_clock": 0,
+      "state": "OK",
+      "value": 1.0,
+      "why": "median last-checked age of 4 in-horizon event(s) = 1.63 days -> 1.000 (1 at <= 7 d, 0 at >= 35 d)"
+     },
+     "C_health": {
+      "fraction_ok": 0.8889,
+      "gate_feed_not_ok": [
+       {
+        "event_types": [
+         "RBI_MPC"
+        ],
+        "source_id": "RBI_PRESS_RSS",
+        "state": "NEVER_FETCHED",
+        "why": "feeds a gate-required event type"
+       }
+      ],
+      "horizon_warnings": [
+       {
+        "covers_to": "2026-12-31",
+        "days_remaining": 45,
+        "event_type": "GATE_SESSION_LIST",
+        "every_profile_blocked_from": "2026-12-31",
+        "first_profile_blocked_from": "2026-12-29",
+        "message": "NSE 2027 holiday list not loaded: from 2026-12-31 every profile is blocked by the event gate (STRICT_P1 from 2026-12-29, BALANCED_P1 from 2026-12-30, RELAXED_P1 from 2026-12-31; the gate's session list ends 2026-12-31)",
+        "profile_blocked_from": {
+         "BALANCED_P1": "2026-12-30",
+         "RELAXED_P1": "2026-12-31",
+         "STRICT_P1": "2026-12-29"
+        },
+        "remedy": "add the NSE 2027 trading-holiday list to backend/feed/calendar.py and 2027 to CALENDAR_COMPLETE_YEARS in backend/rules/experiment.py (a reviewed rules change)",
+        "session_list_end": "2026-12-31",
+        "sessions_remaining": 32,
+        "warning": "SESSION_LIST_ENDING"
+       }
+      ],
+      "pit_note": "point-in-time: feed health from fetch-log rows with fetched_at <= the decision instant only",
+      "sources": [
+       {
+        "event_types": [
+         "US_GDP",
+         "US_PCE"
+        ],
+        "source_id": "BEA_JSON",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "US_CPI",
+         "US_NFP"
+        ],
+        "source_id": "BLS_SCHEDULE",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "BOE_MPC"
+        ],
+        "source_id": "BOE_MPC_DATES",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "BOJ_MPM"
+        ],
+        "source_id": "BOJ_MPM_SCHEDULE",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "ECB_GC"
+        ],
+        "source_id": "ECB_GC_CALENDAR",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "US_FOMC"
+        ],
+        "source_id": "FED_FOMC",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "IN_CPI",
+         "IN_IIP",
+         "IN_GDP"
+        ],
+        "source_id": "MOSPI_ARC",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "RBI_MPC"
+        ],
+        "source_id": "RBI_MPC_SCHEDULE",
+        "state": "OK",
+        "value": 1.0
+       },
+       {
+        "event_types": [
+         "RBI_MPC"
+        ],
+        "source_id": "RBI_PRESS_RSS",
+        "state": "NEVER_FETCHED",
+        "value": 0.0
+       }
+      ],
+      "state": "OK",
+      "value": 0.6388888888888888,
+      "why": "8/9 enabled source(s) OK (STALE counts 0.5) = 0.889; -0.25 for 1 active horizon warning(s)"
+     },
+     "C_status": {
+      "n_confirmed": 2,
+      "n_events": 4,
+      "state": "OK",
+      "value": 0.7687614202825922,
+      "why": "CONFIRMED/REVISED share of in-horizon weight B*d(k) = 0.125/0.163 = 0.769"
+     }
+    },
+    "formula": "CC = 55*C_cov + 15*C_fresh + 15*C_health + 10*C_status + 5*C_cite",
+    "label": "PROVISIONAL",
+    "points": {
+     "C_cite": 0.0,
+     "C_cov": 55.0,
+     "C_fresh": 15.0,
+     "C_health": 9.5833,
+     "C_status": 7.6876
+    },
+    "profile_id": "STRICT_P1",
+    "score": 87.27,
+    "score_raw": 87.2709,
+    "state": "OK",
+    "sufficient": true,
+    "threshold": 70.0
+   }
+  },
+  "calendar_source": "event_calendar_v1 table (383 events, 205 schedule docs, calendar sha256 24bd944a3162020e)",
+  "composite": {
+   "BALANCED_P1": {
+    "band": "MODERATE",
+    "band_note": "Bands are display classifications only, never trading permissions: gate 13 (event_risk) is the sole trade arbiter.",
+    "display": "MODERATE (35.6)",
+    "formula": "C = 100 x (1 - (1 - SER/100) x (1 - 0.5 x SV/100))",
+    "gate_13": {
+     "note": "gate 13 is the sole trade arbiter; the composite is display only",
+     "reasons": [],
+     "rule_id": "IRON_CONDOR_V1_BALANCED",
+     "state": "passed",
+     "status": null,
+     "verdict": "PASS",
+     "version": 4,
+     "window_sessions": 2
+    },
+    "green_blockers": [],
+    "green_eligible": false,
+    "hold_extreme": null,
+    "holding_period_extreme": null,
+    "label": "PROVISIONAL",
+    "profile_id": "BALANCED_P1",
+    "reasons": [
+     "C = 100 x (1 - (1 - 9.2/100) x (1 - 0.5 x 58.1/100)) = 35.58"
+    ],
+    "rule_fired": 5,
+    "score": 35.6,
+    "state": "OK",
+    "tail_risk_chip": "RESEARCH_ONLY",
+    "tail_risk_display": "Research-only \u2014 evaluated and rejected"
+   },
+   "RELAXED_P1": {
+    "band": "MODERATE",
+    "band_note": "Bands are display classifications only, never trading permissions: gate 13 (event_risk) is the sole trade arbiter.",
+    "display": "MODERATE (35.6)",
+    "formula": "C = 100 x (1 - (1 - SER/100) x (1 - 0.5 x SV/100))",
+    "gate_13": {
+     "note": "gate 13 is the sole trade arbiter; the composite is display only",
+     "reasons": [],
+     "rule_id": "IRON_CONDOR_V1_RELAXED",
+     "state": "passed",
+     "status": null,
+     "verdict": "PASS",
+     "version": 4,
+     "window_sessions": 1
+    },
+    "green_blockers": [],
+    "green_eligible": false,
+    "hold_extreme": null,
+    "holding_period_extreme": null,
+    "label": "PROVISIONAL",
+    "profile_id": "RELAXED_P1",
+    "reasons": [
+     "C = 100 x (1 - (1 - 9.2/100) x (1 - 0.5 x 58.1/100)) = 35.58"
+    ],
+    "rule_fired": 5,
+    "score": 35.6,
+    "state": "OK",
+    "tail_risk_chip": "RESEARCH_ONLY",
+    "tail_risk_display": "Research-only \u2014 evaluated and rejected"
+   },
+   "STRICT_P1": {
+    "band": "MODERATE",
+    "band_note": "Bands are display classifications only, never trading permissions: gate 13 (event_risk) is the sole trade arbiter.",
+    "display": "MODERATE (35.6)",
+    "formula": "C = 100 x (1 - (1 - SER/100) x (1 - 0.5 x SV/100))",
+    "gate_13": {
+     "note": "gate 13 is the sole trade arbiter; the composite is display only",
+     "reasons": [],
+     "rule_id": "IRON_CONDOR_V1_STRICT",
+     "state": "passed",
+     "status": null,
+     "verdict": "PASS",
+     "version": 4,
+     "window_sessions": 3
+    },
+    "green_blockers": [],
+    "green_eligible": false,
+    "hold_extreme": null,
+    "holding_period_extreme": null,
+    "label": "PROVISIONAL",
+    "profile_id": "STRICT_P1",
+    "reasons": [
+     "C = 100 x (1 - (1 - 9.2/100) x (1 - 0.5 x 58.1/100)) = 35.58"
+    ],
+    "rule_fired": 5,
+    "score": 35.6,
+    "state": "OK",
+    "tail_risk_chip": "RESEARCH_ONLY",
+    "tail_risk_display": "Research-only \u2014 evaluated and rejected"
+   }
+  },
+  "coverage": {
+   "calendar_available": true,
+   "covered_through_offset": 3,
+   "reason": "calendar complete for offsets 0..3 as of 2026-11-16T15:00:00+05:30",
+   "sessions": {
+    "0": "2026-11-16",
+    "1": "2026-11-17",
+    "2": "2026-11-18",
+    "3": "2026-11-19"
+   },
+   "uncovered": {}
+  },
+  "decision_date": "2026-11-15",
+  "decision_session": "2026-11-16",
+  "decision_ts_ist": "2026-11-16T15:00:00+05:30",
+  "decision_ts_utc": "2026-11-16T09:30:00+00:00",
+  "horizons": {},
+  "horizons_requested": [],
+  "knowledge_instant_utc": "2026-11-16T09:30:00+00:00",
+  "label": "PROVISIONAL",
+  "permissions": {
+   "BALANCED_P1": {
+    "composite_display": "MODERATE (35.6)",
+    "composite_state": "OK",
+    "gate_state": "passed",
+    "gate_status": null,
+    "note": "gate 13 (event_risk) only: ALLOW means the event gate passes at this session's 15:00 IST decision; the other gates still decide. The composite band never grants or withholds permission.",
+    "permission": "ALLOW",
+    "profile_id": "BALANCED_P1",
+    "reasons": [],
+    "rule_id": "IRON_CONDOR_V1_BALANCED",
+    "verdict": "PASS",
+    "version": 4,
+    "window_sessions": 2
+   },
+   "RELAXED_P1": {
+    "composite_display": "MODERATE (35.6)",
+    "composite_state": "OK",
+    "gate_state": "passed",
+    "gate_status": null,
+    "note": "gate 13 (event_risk) only: ALLOW means the event gate passes at this session's 15:00 IST decision; the other gates still decide. The composite band never grants or withholds permission.",
+    "permission": "ALLOW",
+    "profile_id": "RELAXED_P1",
+    "reasons": [],
+    "rule_id": "IRON_CONDOR_V1_RELAXED",
+    "verdict": "PASS",
+    "version": 4,
+    "window_sessions": 1
+   },
+   "STRICT_P1": {
+    "composite_display": "MODERATE (35.6)",
+    "composite_state": "OK",
+    "gate_state": "passed",
+    "gate_status": null,
+    "note": "gate 13 (event_risk) only: ALLOW means the event gate passes at this session's 15:00 IST decision; the other gates still decide. The composite band never grants or withholds permission.",
+    "permission": "ALLOW",
+    "profile_id": "STRICT_P1",
+    "reasons": [],
+    "rule_id": "IRON_CONDOR_V1_STRICT",
+    "verdict": "PASS",
+    "version": 4,
+    "window_sessions": 3
+   }
+  },
+  "profiles": {
+   "BALANCED_P1": 2,
+   "RELAXED_P1": 1,
+   "STRICT_P1": 3
+  },
+  "scheduled_event_risk": {
+   "band": "LOW",
+   "band_floor": null,
+   "beyond_horizon": [
+    {
+     "base_importance": 0.85,
+     "cluster_key": "RBI_FAMILY:2026-12-04",
+     "conflict": null,
+     "decay": 0.0,
+     "event_date": "2026-12-04",
+     "event_type": "RBI_MPC",
+     "event_uid": "RBI_MPC:2026-12",
+     "flags": [
+      "multi-day meeting 2026-12-02..2026-12-04: only the decision scores",
+      "merged: gate record (v1) + event_v2 \u2014 scored once"
+     ],
+     "gate_required": true,
+     "impact_session": "2026-12-04",
+     "instant_utc": "2026-12-04T04:30:00+00:00",
+     "known_at": "2026-03-23T18:29:59+00:00",
+     "meeting_end": "2026-12-04",
+     "meeting_start": "2026-12-02",
+     "offset": 13,
+     "sep_bonus": false,
+     "source_url": "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=62422",
+     "sources": [
+      "event_calendar_v1 (gate)",
+      "event_v2:RBI_MPC_SCHEDULE"
+     ],
+     "state": "OK",
+     "status": "CONFIRMED",
+     "status_factor": 1.0,
+     "status_grade": "confirmed",
+     "timed": true,
+     "title": "RBI Monetary Policy Committee meeting, December 2, 3 and 4, 2026 (policy decision ~10:00 IST on 2026-12-04)",
+     "untimed_haircut": null,
+     "w": 0.0,
+     "why": "B(RBI_MPC)=0.85 x d(13)=0.000 x s(CONFIRMED)=1.00 = 0.0000 (offset 13 beyond the H=10 horizon: listed, scores 0)"
+    },
+    {
+     "base_importance": 0.45,
+     "cluster_key": "US_NFP:2026-12-07",
+     "conflict": null,
+     "decay": 0.0,
+     "event_date": "2026-12-04",
+     "event_type": "US_NFP",
+     "event_uid": "US_NFP:2026-11",
+     "flags": [
+      "merged: gate record (v1) + event_v2 \u2014 scored once"
+     ],
+     "gate_required": true,
+     "impact_session": "2026-12-07",
+     "instant_utc": "2026-12-04T13:30:00+00:00",
+     "known_at": "2026-02-07T20:50:57+00:00",
+     "meeting_end": null,
+     "meeting_start": null,
+     "offset": 14,
+     "sep_bonus": false,
+     "source_url": "https://web.archive.org/web/20260207205057/https://www.bls.gov/schedule/news_release/empsit.htm",
+     "sources": [
+      "event_calendar_v1 (gate)",
+      "event_v2:BLS_SCHEDULE"
+     ],
+     "state": "OK",
+     "status": "CONFIRMED",
+     "status_factor": 1.0,
+     "status_grade": "confirmed",
+     "timed": true,
+     "title": "US Non-farm Payrolls (BLS Employment Situation, reference month November 2026)",
+     "untimed_haircut": null,
+     "w": 0.0,
+     "why": "B(US_NFP)=0.45 x d(14)=0.000 x s(CONFIRMED)=1.00 = 0.0000 (offset 14 beyond the H=10 horizon: listed, scores 0)"
+    },
+    {
+     "base_importance": 0.8500000000000001,
+     "cluster_key": "FOMC_FAMILY:2026-12-10",
+     "conflict": null,
+     "decay": 0.0,
+     "event_date": "2026-12-09",
+     "event_type": "US_FOMC",
+     "event_uid": "US_FOMC:2026-12",
+     "flags": [
+      "multi-day meeting 2026-12-08..2026-12-09: only the decision scores",
+      "merged: gate record (v1) + event_v2 \u2014 scored once"
+     ],
+     "gate_required": true,
+     "impact_session": "2026-12-10",
+     "instant_utc": "2026-12-09T19:00:00+00:00",
+     "known_at": "2024-08-09T17:30:00+00:00",
+     "meeting_end": "2026-12-09",
+     "meeting_start": "2026-12-08",
+     "offset": 17,
+     "sep_bonus": true,
+     "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240809a.htm",
+     "sources": [
+      "event_calendar_v1 (gate)",
+      "event_v2:FED_FOMC"
+     ],
+     "state": "OK",
+     "status": "CONFIRMED",
+     "status_factor": 1.0,
+     "status_grade": "confirmed",
+     "timed": true,
+     "title": "FOMC meeting December 8-9 2026 (SEP)",
+     "untimed_haircut": null,
+     "w": 0.0,
+     "why": "B(US_FOMC)=0.85 incl. +0.05 SEP x d(17)=0.000 x s(CONFIRMED)=1.00 = 0.0000 (offset 17 beyond the H=10 horizon: listed, scores 0)"
+    },
+    {
+     "base_importance": 0.55,
+     "cluster_key": "US_CPI:2026-12-11",
+     "conflict": null,
+     "decay": 0.0,
+     "event_date": "2026-12-10",
+     "event_type": "US_CPI",
+     "event_uid": "US_CPI:2026-11",
+     "flags": [
+      "merged: gate record (v1) + event_v2 \u2014 scored once"
+     ],
+     "gate_required": true,
+     "impact_session": "2026-12-11",
+     "instant_utc": "2026-12-10T13:30:00+00:00",
+     "known_at": "2026-02-07T07:02:02+00:00",
+     "meeting_end": null,
+     "meeting_start": null,
+     "offset": 18,
+     "sep_bonus": false,
+     "source_url": "https://web.archive.org/web/20260207070202/https://www.bls.gov/schedule/news_release/cpi.htm",
+     "sources": [
+      "event_calendar_v1 (gate)",
+      "event_v2:BLS_SCHEDULE"
+     ],
+     "state": "OK",
+     "status": "CONFIRMED",
+     "status_factor": 1.0,
+     "status_grade": "confirmed",
+     "timed": true,
+     "title": "US CPI release (BLS Consumer Price Index, reference month November 2026)",
+     "untimed_haircut": null,
+     "w": 0.0,
+     "why": "B(US_CPI)=0.55 x d(18)=0.000 x s(CONFIRMED)=1.00 = 0.0000 (offset 18 beyond the H=10 horizon: listed, scores 0)"
+    },
+    {
+     "base_importance": 0.35,
+     "cluster_key": "IN_CPI_FAMILY:2026-12-14",
+     "conflict": {
+      "event_v2": {
+       "event_date": "2026-12-12",
+       "event_uid": "IN_CPI:2026-12",
+       "impact_session": "2026-12-14",
+       "status": "PROVISIONAL"
+      },
+      "gate": {
+       "event_date": "2026-12-14",
+       "impact_session": "2026-12-15"
+      },
+      "kinds": [
+       "date: event_v2 2026-12-12 vs gate 2026-12-14"
+      ],
+      "members": [
+       {
+        "event_date": "2026-12-12",
+        "event_uid": "IN_CPI:2026-12",
+        "impact_session": "2026-12-14",
+        "source": "event_v2",
+        "status": "PROVISIONAL",
+        "timed": true
+       },
+       {
+        "event_date": "2026-12-14",
+        "event_uid": null,
+        "impact_session": "2026-12-15",
+        "source": "gate",
+        "status": "CONFIRMED",
+        "timed": true
+       }
+      ],
+      "resolution": "scored once at the EARLIEST impact session; status downgraded to PROVISIONAL while the sources disagree (data-quality \u00a74)",
+      "scored_at_session": "2026-12-14"
+     },
+     "decay": 0.0,
+     "event_date": "2026-12-12",
+     "event_type": "IN_CPI",
+     "event_uid": "IN_CPI:2026-12",
+     "flags": [
+      "merged: gate record (v1) + event_v2 \u2014 scored once",
+      "SOURCE_CONFLICT: date: event_v2 2026-12-12 vs gate 2026-12-14"
+     ],
+     "gate_required": true,
+     "impact_session": "2026-12-14",
+     "instant_utc": "2026-12-12T10:30:00+00:00",
+     "known_at": "2026-02-03T18:29:59+00:00",
+     "meeting_end": null,
+     "meeting_start": null,
+     "offset": 19,
+     "sep_bonus": false,
+     "source_url": "https://www.mospi.gov.in/uploads/documents/releaseCalender/1770135307928-ARC%202026-27%20Final%2003022026.pdf",
+     "sources": [
+      "event_calendar_v1 (gate)",
+      "event_v2:MOSPI_ARC"
+     ],
+     "state": "OK",
+     "status": "PROVISIONAL",
+     "status_factor": 0.85,
+     "status_grade": "provisional_or_estimated",
+     "timed": true,
+     "title": "All India Consumer Price Index (CPI) \u2014 MoSPI",
+     "untimed_haircut": null,
+     "w": 0.0,
+     "why": "B(IN_CPI)=0.35 x d(19)=0.000 x s(PROVISIONAL)=0.85 = 0.0000 (offset 19 beyond the H=10 horizon: listed, scores 0)"
+    },
+    {
+     "base_importance": 0.1,
+     "cluster_key": "BOE_MPC:2026-12-18",
+     "conflict": null,
+     "decay": 0.0,
+     "event_date": "2026-12-17",
+     "event_type": "BOE_MPC",
+     "event_uid": "BOE_MPC:2026-12",
+     "flags": [],
+     "gate_required": false,
+     "impact_session": "2026-12-18",
+     "instant_utc": "2026-12-17T12:00:00+00:00",
+     "known_at": null,
+     "meeting_end": null,
+     "meeting_start": null,
+     "offset": 23,
+     "sep_bonus": false,
+     "source_url": "https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates",
+     "sources": [
+      "event_v2:BOE_MPC_DATES"
+     ],
+     "state": "OK",
+     "status": "CONFIRMED",
+     "status_factor": 1.0,
+     "status_grade": "confirmed",
+     "timed": true,
+     "title": "Bank of England MPC rate decision (12:00 London) \u2014 December MPC Summary and minutes",
+     "untimed_haircut": null,
+     "w": 0.0,
+     "why": "B(BOE_MPC)=0.10 x d(23)=0.000 x s(CONFIRMED)=1.00 = 0.0000 (offset 23 beyond the H=10 horizon: listed, scores 0)"
+    },
+    {
+     "base_importance": 0.2,
+     "cluster_key": "ECB_GC:2026-12-18",
+     "conflict": null,
+     "decay": 0.0,
+     "event_date": "2026-12-17",
+     "event_type": "ECB_GC",
+     "event_uid": "ECB_GC:2026-12",
+     "flags": [
+      "multi-day meeting 2026-12-16..2026-12-17: only the decision scores"
+     ],
+     "gate_required": false,
+     "impact_session": "2026-12-18",
+     "instant_utc": "2026-12-17T13:15:00+00:00",
+     "known_at": null,
+     "meeting_end": "2026-12-17",
+     "meeting_start": "2026-12-16",
+     "offset": 23,
+     "sep_bonus": false,
+     "source_url": "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html",
+     "sources": [
+      "event_v2:ECB_GC_CALENDAR"
+     ],
+     "state": "OK",
+     "status": "CONFIRMED",
+     "status_factor": 1.0,
+     "status_grade": "confirmed",
+     "timed": true,
+     "title": "ECB Governing Council monetary policy meeting (rate decision 14:15 CET, press conference 14:45 CET)",
+     "untimed_haircut": null,
+     "w": 0.0,
+     "why": "B(ECB_GC)=0.20 x d(23)=0.000 x s(CONFIRMED)=1.00 = 0.0000 (offset 23 beyond the H=10 horizon: listed, scores 0)"
+    },
+    {
+     "base_importance": 0.3,
+     "cluster_key": "BOJ_MPM:2026-12-18",
+     "conflict": null,
+     "decay": 0.0,
+     "event_date": "2026-12-18",
+     "event_type": "BOJ_MPM",
+     "event_uid": "BOJ_MPM:2026-12",
+     "flags": [
+      "multi-day meeting 2026-12-17..2026-12-18: only the decision scores"
+     ],
+     "gate_required": false,
+     "impact_session": "2026-12-18",
+     "instant_utc": null,
+     "known_at": null,
+     "meeting_end": "2026-12-18",
+     "meeting_start": "2026-12-17",
+     "offset": 23,
+     "sep_bonus": false,
+     "source_url": "https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm",
+     "sources": [
+      "event_v2:BOJ_MPM_SCHEDULE"
+     ],
+     "state": "OK",
+     "status": "CONFIRMED",
+     "status_factor": 1.0,
+     "status_grade": "confirmed",
+     "timed": false,
+     "title": "BoJ Monetary Policy Meeting \u2014 statement on final day, time unfixed (~midday JST, intraday for NIFTY)",
+     "untimed_haircut": 0.95,
+     "w": 0.0,
+     "why": "B(BOJ_MPM)=0.30 x d(23)=0.000 x s(CONFIRMED)=1.00 x untimed x0.95 = 0.0000 (offset 23 beyond the H=10 horizon: listed, scores 0)"
+    },
+    {
+     "base_importance": 0.25,
+     "cluster_key": "BEA_FAMILY:2026-12-24",
+     "conflict": null,
+     "decay": 0.0,
+     "event_date": "2026-12-23",
+     "event_type": "US_GDP",
+     "event_uid": "US_GDP:2026-12",
+     "flags": [],
+     "gate_required": false,
+     "impact_session": "2026-12-24",
+     "instant_utc": "2026-12-23T13:30:00+00:00",
+     "known_at": null,
+     "meeting_end": null,
+     "meeting_start": null,
+     "offset": 27,
+     "sep_bonus": false,
+     "source_url": "https://apps.bea.gov/API/signup/release_dates.json",
+     "sources": [
+      "event_v2:BEA_JSON"
+     ],
+     "state": "OK",
+     "status": "CONFIRMED",
+     "status_factor": 1.0,
+     "status_grade": "confirmed",
+     "timed": true,
+     "title": "US GDP release (BEA Gross Domestic Product)",
+     "untimed_haircut": null,
+     "w": 0.0,
+     "why": "B(US_GDP)=0.25 x d(27)=0.000 x s(CONFIRMED)=1.00 = 0.0000 (offset 27 beyond the H=10 horizon: listed, scores 0)"
+    },
+    {
+     "base_importance": 0.25,
+     "cluster_key": "BEA_FAMILY:2026-12-24",
+     "conflict": null,
+     "decay": 0.0,
+     "event_date": "2026-12-23",
+     "event_type": "US_PCE",
+     "event_uid": "US_PCE:2026-12",
+     "flags": [],
+     "gate_required": false,
+     "impact_session": "2026-12-24",
+     "instant_utc": "2026-12-23T13:30:00+00:00",
+     "known_at": null,
+     "meeting_end": null,
+     "meeting_start": null,
+     "offset": 27,
+     "sep_bonus": false,
+     "source_url": "https://apps.bea.gov/API/signup/release_dates.json",
+     "sources": [
+      "event_v2:BEA_JSON"
+     ],
+     "state": "OK",
+     "status": "CONFIRMED",
+     "status_factor": 1.0,
+     "status_grade": "confirmed",
+     "timed": true,
+     "title": "US PCE release (BEA Personal Income and Outlays)",
+     "untimed_haircut": null,
+     "w": 0.0,
+     "why": "B(US_PCE)=0.25 x d(27)=0.000 x s(CONFIRMED)=1.00 = 0.0000 (offset 27 beyond the H=10 horizon: listed, scores 0)"
+    },
+    {
+     "base_importance": 0.08,
+     "cluster_key": "IN_CPI_FAMILY:2026-12-29",
+     "conflict": null,
+     "decay": 0.0,
+     "event_date": "2026-12-28",
+     "event_type": "IN_IIP",
+     "event_uid": "IN_IIP:2026-12",
+     "flags": [],
+     "gate_required": false,
+     "impact_session": "2026-12-29",
+     "instant_utc": "2026-12-28T10:30:00+00:00",
+     "known_at": null,
+     "meeting_end": null,
+     "meeting_start": null,
+     "offset": 29,
+     "sep_bonus": false,
+     "source_url": "https://www.mospi.gov.in/uploads/documents/releaseCalender/1791356248513-ARC_2026_27_Sept_2026.pdf",
+     "sources": [
+      "event_v2:MOSPI_ARC"
+     ],
+     "state": "OK",
+     "status": "PROVISIONAL",
+     "status_factor": 0.85,
+     "status_grade": "provisional_or_estimated",
+     "timed": true,
+     "title": "All India Index of Industrial Production (IIP) \u2014 MoSPI",
+     "untimed_haircut": null,
+     "w": 0.0,
+     "why": "B(IN_IIP)=0.08 x d(29)=0.000 x s(PROVISIONAL)=0.85 = 0.0000 (offset 29 beyond the H=10 horizon: listed, scores 0)"
+    }
+   ],
+   "clusters": [
+    {
+     "cluster_key": "BEA_FAMILY:2026-11-26",
+     "impact_session": "2026-11-26",
+     "members": [
+      {
+       "event_type": "US_GDP",
+       "event_uid": "US_GDP:2026-11",
+       "sources": [
+        "event_v2:BEA_JSON"
+       ],
+       "title": "US GDP release (BEA Gross Domestic Product)",
+       "w": 0.0625
+      },
+      {
+       "event_type": "US_PCE",
+       "event_uid": "US_PCE:2026-11",
+       "sources": [
+        "event_v2:BEA_JSON"
+       ],
+       "title": "US PCE release (BEA Personal Income and Outlays)",
+       "w": 0.0625
+      }
+     ],
+     "offset": 7,
+     "rule": "max of members (no double counting, \u00a75)",
+     "w": 0.0625
+    },
+    {
+     "cluster_key": "IN_CPI_FAMILY:2026-11-30",
+     "impact_session": "2026-11-30",
+     "members": [
+      {
+       "event_type": "IN_IIP",
+       "event_uid": "IN_IIP:2026-11",
+       "sources": [
+        "event_v2:MOSPI_ARC"
+       ],
+       "title": "All India Index of Industrial Production (IIP) \u2014 MoSPI",
+       "w": 0.010709
+      }
+     ],
+     "offset": 9,
+     "rule": "single member",
+     "w": 0.010709
+    },
+    {
+     "cluster_key": "IN_GDP:2026-12-01",
+     "impact_session": "2026-12-01",
+     "members": [
+      {
+       "event_type": "IN_GDP",
+       "event_uid": "IN_GDP:2026-27:Q2",
+       "sources": [
+        "event_v2:MOSPI_ARC"
+       ],
+       "title": "Quarterly Estimates of GDP (Q2) \u2014 MoSPI, FY 2026-27",
+       "w": 0.02125
+      }
+     ],
+     "offset": 10,
+     "rule": "single member",
+     "w": 0.02125
+    }
+   ],
+   "coverage_gaps": [],
+   "events": [
+    {
+     "base_importance": 0.25,
+     "cluster_key": "BEA_FAMILY:2026-11-26",
+     "conflict": null,
+     "decay": 0.25,
+     "event_date": "2026-11-25",
+     "event_type": "US_GDP",
+     "event_uid": "US_GDP:2026-11",
+     "flags": [],
+     "gate_required": false,
+     "impact_session": "2026-11-26",
+     "instant_utc": "2026-11-25T13:30:00+00:00",
+     "known_at": null,
+     "meeting_end": null,
+     "meeting_start": null,
+     "offset": 7,
+     "sep_bonus": false,
+     "source_url": "https://apps.bea.gov/API/signup/release_dates.json",
+     "sources": [
+      "event_v2:BEA_JSON"
+     ],
+     "state": "OK",
+     "status": "CONFIRMED",
+     "status_factor": 1.0,
+     "status_grade": "confirmed",
+     "timed": true,
+     "title": "US GDP release (BEA Gross Domestic Product)",
+     "untimed_haircut": null,
+     "w": 0.0625,
+     "why": "B(US_GDP)=0.25 x d(7)=0.250 x s(CONFIRMED)=1.00 = 0.0625"
+    },
+    {
+     "base_importance": 0.25,
+     "cluster_key": "BEA_FAMILY:2026-11-26",
+     "conflict": null,
+     "decay": 0.25,
+     "event_date": "2026-11-25",
+     "event_type": "US_PCE",
+     "event_uid": "US_PCE:2026-11",
+     "flags": [],
+     "gate_required": false,
+     "impact_session": "2026-11-26",
+     "instant_utc": "2026-11-25T13:30:00+00:00",
+     "known_at": null,
+     "meeting_end": null,
+     "meeting_start": null,
+     "offset": 7,
+     "sep_bonus": false,
+     "source_url": "https://apps.bea.gov/API/signup/release_dates.json",
+     "sources": [
+      "event_v2:BEA_JSON"
+     ],
+     "state": "OK",
+     "status": "CONFIRMED",
+     "status_factor": 1.0,
+     "status_grade": "confirmed",
+     "timed": true,
+     "title": "US PCE release (BEA Personal Income and Outlays)",
+     "untimed_haircut": null,
+     "w": 0.0625,
+     "why": "B(US_PCE)=0.25 x d(7)=0.250 x s(CONFIRMED)=1.00 = 0.0625"
+    },
+    {
+     "base_importance": 0.2,
+     "cluster_key": "IN_GDP:2026-12-01",
+     "conflict": null,
+     "decay": 0.125,
+     "event_date": "2026-11-30",
+     "event_type": "IN_GDP",
+     "event_uid": "IN_GDP:2026-27:Q2",
+     "flags": [],
+     "gate_required": false,
+     "impact_session": "2026-12-01",
+     "instant_utc": "2026-11-30T10:30:00+00:00",
+     "known_at": null,
+     "meeting_end": null,
+     "meeting_start": null,
+     "offset": 10,
+     "sep_bonus": false,
+     "source_url": "https://www.mospi.gov.in/uploads/documents/releaseCalender/1791356248513-ARC_2026_27_Sept_2026.pdf",
+     "sources": [
+      "event_v2:MOSPI_ARC"
+     ],
+     "state": "OK",
+     "status": "PROVISIONAL",
+     "status_factor": 0.85,
+     "status_grade": "provisional_or_estimated",
+     "timed": true,
+     "title": "Quarterly Estimates of GDP (Q2) \u2014 MoSPI, FY 2026-27",
+     "untimed_haircut": null,
+     "w": 0.02125,
+     "why": "B(IN_GDP)=0.20 x d(10)=0.125 x s(PROVISIONAL)=0.85 = 0.0213"
+    },
+    {
+     "base_importance": 0.08,
+     "cluster_key": "IN_CPI_FAMILY:2026-11-30",
+     "conflict": null,
+     "decay": 0.15749,
+     "event_date": "2026-11-28",
+     "event_type": "IN_IIP",
+     "event_uid": "IN_IIP:2026-11",
+     "flags": [],
+     "gate_required": false,
+     "impact_session": "2026-11-30",
+     "instant_utc": "2026-11-28T10:30:00+00:00",
+     "known_at": null,
+     "meeting_end": null,
+     "meeting_start": null,
+     "offset": 9,
+     "sep_bonus": false,
+     "source_url": "https://www.mospi.gov.in/uploads/documents/releaseCalender/1791356248513-ARC_2026_27_Sept_2026.pdf",
+     "sources": [
+      "event_v2:MOSPI_ARC"
+     ],
+     "state": "OK",
+     "status": "PROVISIONAL",
+     "status_factor": 0.85,
+     "status_grade": "provisional_or_estimated",
+     "timed": true,
+     "title": "All India Index of Industrial Production (IIP) \u2014 MoSPI",
+     "untimed_haircut": null,
+     "w": 0.010709,
+     "why": "B(IN_IIP)=0.08 x d(9)=0.157 x s(PROVISIONAL)=0.85 = 0.0107"
+    }
+   ],
+   "formula": "SER = 100 x (1 - prod_c (1 - w_c)); w_c = max member w (earnings exception)",
+   "horizon_sessions": 10,
+   "label": "PROVISIONAL",
+   "lookahead_truncated": false,
+   "reasons": [],
+   "score": 9.2,
+   "score_lower_bound": null,
+   "score_raw": 9.224821914062497,
+   "session": "2026-11-16",
+   "state": "OK",
+   "unmapped_tail": []
+  },
+  "states": [
+   "OK",
+   "UNKNOWN",
+   "RESEARCH_ONLY",
+   "UNAVAILABLE",
+   "RISK_ASSESSMENT_INCOMPLETE"
+  ],
+  "surprise_vulnerability": {
+   "as_of": "2026-11-16T15:00:00+05:30",
+   "band": "ELEVATED",
+   "components": [
+    {
+     "contribution": 4.37,
+     "direction": "1-pct",
+     "driver_text": "Near-expiry ATM IV (12.71%) in its 65th percentile of the prior 252 sessions (low IV = cheap gamma for a short-vol seller)",
+     "label": "IV percentile",
+     "name": "iv_percentile",
+     "observation_date": "2026-11-13",
+     "percentile": 0.6507936507936508,
+     "reason": "iv_atm=0.1271 on 2026-11-13 ranked over 252 prior sessions of vol_feature_history (bhavcopy_eod, method vol_history_v1)",
+     "score": 0.3492063492063492,
+     "source": "vol_feature_history (bhavcopy_eod, method vol_history_v1): iv_atm of the previous session's row, ranked over its 252 prior sessions (IV percentile recomputed; stored iv_percentile not read)",
+     "state": "OK",
+     "value": 0.127111,
+     "window_n": 252
+    },
+    {
+     "contribution": 9.92,
+     "direction": "1-pct",
+     "driver_text": "VRP z-score (-0.45) in its 21st percentile of the prior 252 sessions (low VRP = thin premium cushion if a shock lands)",
+     "label": "VRP z-score",
+     "name": "vrp_z",
+     "observation_date": "2026-11-13",
+     "percentile": 0.20634920634920634,
+     "reason": "vrp_z=-0.4519 on 2026-11-13 ranked over 252 prior sessions of vol_feature_history (bhavcopy_eod, method vol_history_v1)",
+     "score": 0.7936507936507937,
+     "source": "vol_feature_history (bhavcopy_eod, method vol_history_v1): vrp_z recomputed from vrp of the previous session's row, ranked over its 252 prior sessions",
+     "state": "OK",
+     "value": -0.451884,
+     "window_n": 252
+    },
+    {
+     "contribution": 8.63,
+     "direction": "pct",
+     "driver_text": "India VIX (15.49) in its 69th percentile of the prior 252 sessions",
+     "label": "India VIX level",
+     "name": "vix_level",
+     "observation_date": "2026-11-13",
+     "percentile": 0.6904761904761905,
+     "reason": "India VIX close 15.49 on 2026-11-13 ranked over 252 prior closes",
+     "score": 0.6904761904761905,
+     "source": "india_vix_daily.close (close strictly before D)",
+     "state": "OK",
+     "value": 15.49,
+     "window_n": 252
+    },
+    {
+     "contribution": 6.05,
+     "direction": "pct",
+     "driver_text": "India VIX 5-session change (-0.6%) in its 48th percentile of the prior 252 sessions",
+     "label": "India VIX 5-session change",
+     "name": "vix_change_5d",
+     "observation_date": "2026-11-13",
+     "percentile": 0.48412698412698413,
+     "reason": "5-session VIX log change -0.0058 on 2026-11-13 ranked over 252 prior changes",
+     "score": 0.48412698412698413,
+     "source": "india_vix_daily.close, ln(C_t / C_t\u22125)",
+     "state": "OK",
+     "value": -0.005793,
+     "window_n": 252
+    },
+    {
+     "contribution": 3.03,
+     "direction": "pct",
+     "driver_text": "Term-structure slope (near ATM IV \u2212 VIX = -2.78 vol pts) in its 24th percentile of the prior 252 sessions",
+     "label": "Term-structure slope",
+     "name": "term_structure_slope",
+     "observation_date": "2026-11-13",
+     "percentile": 0.24206349206349206,
+     "reason": "ts_slope=-0.02779 on 2026-11-13 ranked over 252 prior sessions of vol_feature_history (bhavcopy_eod, method vol_history_v1)",
+     "score": 0.24206349206349206,
+     "source": "vol_feature_history (bhavcopy_eod, method vol_history_v1): ts_slope of the previous session's row, ranked over its 252 prior sessions; positive = backwardation (see DEVIATIONS)",
+     "state": "OK",
+     "value": -0.027789,
+     "window_n": 252
+    },
+    {
+     "contribution": 9.97,
+     "direction": "pct",
+     "driver_text": "25-delta risk-reversal skew |z| (z = +0.97) in its 80th percentile of the prior 252 sessions",
+     "label": "Skew richness",
+     "name": "skew_richness",
+     "observation_date": "2026-11-13",
+     "percentile": 0.7976190476190477,
+     "reason": "rr_25_z=0.974 on 2026-11-13 ranked over 252 prior sessions of vol_feature_history (bhavcopy_eod, method vol_history_v1)",
+     "score": 0.7976190476190477,
+     "source": "vol_feature_history (bhavcopy_eod, method vol_history_v1): rr_25_z recomputed from rr_25 of the previous session's row, ranked over its 252 prior sessions, |z|",
+     "state": "OK",
+     "value": 0.973975,
+     "window_n": 252
+    },
+    {
+     "contribution": 7.39,
+     "direction": "pct",
+     "driver_text": "Forecast RV \u2212 ATM IV (+2.2 vol pts) in its 59th percentile of the prior 252 sessions",
+     "label": "Realised-vol gap",
+     "name": "realised_vol_gap",
+     "observation_date": "2026-11-13",
+     "percentile": 0.5912698412698413,
+     "reason": "forecast RV \u2212 ATM IV = +2.18 vol pts on 2026-11-13; 1126 OOS-scored forecasts before 2026-11-16 (registry #2)",
+     "score": 0.5912698412698413,
+     "source": "forecast/rv.py RV_HAR_V1@v1#912908cf5eae (rules-toml primary) \u2212 vol_feature_history (bhavcopy_eod, method vol_history_v1) iv_atm; authorise_point_forecast at D",
+     "state": "OK",
+     "value": 0.021757,
+     "window_n": 252
+    },
+    {
+     "contribution": null,
+     "direction": "pct",
+     "driver_text": null,
+     "label": "Liquidity stress",
+     "name": "liquidity_stress",
+     "observation_date": null,
+     "percentile": null,
+     "reason": "check_strategy_liquidity (quant/liquidity.py) is a per-candidate pass/fail check over a strategy's legs against the [liquidity] caps; SV is a market-state measure with no strategy candidate at this level, and the check returns no spread% to normalise \u2014 not evaluable from stored data without inventing a candidate",
+     "score": null,
+     "source": "quant/liquidity.check_strategy_liquidity",
+     "state": "UNKNOWN",
+     "value": null,
+     "window_n": null
+    },
+    {
+     "contribution": 8.75,
+     "direction": "direct",
+     "driver_text": "Regime R4 Strong Trend (breakout) maps to 0.70 fragility (PROVISIONAL map)",
+     "label": "Regime",
+     "name": "regime",
+     "observation_date": "2026-11-13",
+     "percentile": null,
+     "reason": "R4 Strong Trend (breakout), confidence 0.49",
+     "score": 0.7,
+     "source": "feature_snapshot.regime (quant/regime.classify_regime), PROVISIONAL map",
+     "state": "OK",
+     "value": "R4",
+     "window_n": null
+    }
+   ],
+   "data_through": "2026-11-13",
+   "decision_date": "2026-11-16",
+   "disclaimer": "Measures fragility if a shock occurs; not the probability of an unforeseen event",
+   "drivers": [
+    {
+     "contribution": 9.97,
+     "name": "skew_richness",
+     "text": "25-delta risk-reversal skew |z| (z = +0.97) in its 80th percentile of the prior 252 sessions"
+    },
+    {
+     "contribution": 9.92,
+     "name": "vrp_z",
+     "text": "VRP z-score (-0.45) in its 21st percentile of the prior 252 sessions (low VRP = thin premium cushion if a shock lands)"
+    },
+    {
+     "contribution": 8.75,
+     "name": "regime",
+     "text": "Regime R4 Strong Trend (breakout) maps to 0.70 fragility (PROVISIONAL map)"
+    }
+   ],
+   "history_backfilled": true,
+   "history_note": "SV percentiles use vol_feature_history (bhavcopy_eod EOD rows, method vol_history_v1) alone, for both the 252-observation window and the ranked previous-session observation; derived values (IV percentile, VRP z, risk-reversal z) are recomputed here from its raw columns.  Live intraday feature_snapshot values are NOT used for SV percentiles: the pre-set validation passed the raw features (iv_atm, rv_20, vrp, ts_slope, rr_25) against live but failed the derived ones (iv_rank, iv_percentile, vrp_z, bf_25, rr_25_z), because live derived values are ranked over only ~56 sessions of live history.  The regime component still reads feature_snapshot.regime (a classification, not a percentile).",
+   "indicator": "SURPRISE_VULNERABILITY",
+   "label": "PROVISIONAL",
+   "method": {
+    "deviations": [
+     "source: \u00a76 names feature_snapshot columns; every percentile component reads vol_feature_history (bhavcopy_eod, method vol_history_v1) instead \u2014 see HISTORY_NOTE for why.",
+     "term_structure_slope: vol_feature_history.ts_slope = iv_atm \u2212 VIX (compute_features), POSITIVE = backwardation (near IV above the 30-day VIX = inverted curve; quant/regime.py documents the same sign).  \u00a76 says 'inversion (negative) \u21d2 fragile: 1 \u2212 pct', which with the stored sign would score normal contango as fragile.  The \u00a76 SEMANTIC (inversion \u21d2 fragile) is implemented: score = pct(ts_slope).",
+     "iv_percentile: recomputed as the rank of the previous session's vol_feature_history.iv_atm within its 252 prior non-NULL iv_atm values (compute_features' convention); the stored iv_percentile column is not read.",
+     "vrp_z / skew_richness: vrp_z and rr_25_z are recomputed for every row from vol_feature_history.vrp / rr_25 with compute_features' formula ((x \u2212 mean) / std over the prior rows within 600 calendar days that have an iv_atm; minimum 10 / 5 obs; std \u2264 1e-10 \u21d2 0); a row whose 600-day lookback is not fully inside the read gets no z.  The stored z columns are not read.",
+     "realised_vol_gap: gap = HAR forecast vol (bars \u2264 the IV observation's session) \u2212 vol_feature_history.iv_atm, horizon h = round(t_years \u00d7 252) of that row's expiry; ranked over its own 252 prior gaps; the component exists only when authorise_point_forecast passes at D.",
+     "liquidity_stress: check_strategy_liquidity (quant/liquidity.py) is a per-candidate pass/fail check over a strategy's legs against the [liquidity] caps; SV is a market-state measure with no strategy candidate at this level, and the check returns no spread% to normalise \u2014 not evaluable from stored data without inventing a candidate \u2014 always UNKNOWN in Stage 4.",
+     "regime: the \u00a76 mapping is elided in the doc ('\u2026'); the full R1\u2013R8 map in REGIME_MAP is PROVISIONAL.",
+     "vix_change_5d: \u03945 = ln(C_t / C_{t\u22125}) (relative, scale-free across VIX regimes); PROVISIONAL."
+    ],
+    "history_rows_read": 1000,
+    "history_source": "vol_feature_history (bhavcopy_eod, method vol_history_v1)",
+    "max_unknown_core": 2,
+    "min_obs": 120,
+    "percentile": "mean(window < x), window strictly before the ranked observation",
+    "point_in_time": "only rows dated < decision date; ranked observation = previous session",
+    "window_obs": 252
+   },
+   "not_computed": [
+    {
+     "name": "market_breadth",
+     "reason": "no breadth data exists anywhere in the app (methodology \u00a76 deferred list)",
+     "state": "NOT_COMPUTED"
+    },
+    {
+     "name": "multi_expiry_term_curve",
+     "reason": "only the near-IV-vs-VIX proxy exists (feature_snapshot.ts_slope); a true multi-expiry IV term curve is not built (methodology \u00a76 deferred list)",
+     "state": "NOT_COMPUTED"
+    },
+    {
+     "name": "consensus_dispersion",
+     "reason": "needs event_outcome_v2 consensus capture, Stage 6+ (methodology \u00a76 deferred list)",
+     "state": "NOT_COMPUTED"
+    },
+    {
+     "name": "spot_forward_basis",
+     "reason": "not built in Stage 4 (methodology \u00a76: derivable from ChainSnapshot.spot/forward, deferred)",
+     "state": "NOT_COMPUTED"
+    }
+   ],
+   "provisional": true,
+   "reason": "100 \u00d7 mean of 8 available core components; excluded (UNKNOWN): liquidity_stress",
+   "reasons": [
+    "100 \u00d7 mean of 8 available core components; excluded (UNKNOWN): liquidity_stress"
+   ],
+   "score": 58.1,
+   "semantics": "Surprise Vulnerability: how fragile the current volatility/market state is IF a shock lands. It is NOT a probability that an unexpected event happens, it does not read the event calendar, and it is a display classification only \u2014 Gate 13 remains the sole trade arbiter. PROVISIONAL until Stage 6 calibration.",
+   "source": "vol_feature_history (bhavcopy_eod, method vol_history_v1)",
+   "state": "OK",
+   "unknown_components": [
+    {
+     "label": "Liquidity stress",
+     "name": "liquidity_stress",
+     "reason": "check_strategy_liquidity (quant/liquidity.py) is a per-candidate pass/fail check over a strategy's legs against the [liquidity] caps; SV is a market-state measure with no strategy candidate at this level, and the check returns no spread% to normalise \u2014 not evaluable from stored data without inventing a candidate"
+    }
+   ]
+  },
+  "tail_risk": {
+   "display": "Research-only \u2014 evaluated and rejected",
+   "is_composite_factor": false,
+   "models": [
+    {
+     "display": "Research-only \u2014 evaluated and rejected",
+     "model_id": "STRESS_TRANSITION_3S_V1",
+     "registry_rows": [
+      {
+       "config_hash": "cc343d1bb8a6",
+       "criteria_failed": [
+        "reliability_bins"
+       ],
+       "id": 4,
+       "status": "REJECTED",
+       "trained_until": "2026-11-11"
+      },
+      {
+       "config_hash": "44287238c92a",
+       "criteria_failed": [
+        "reliability_bins"
+       ],
+       "id": 3,
+       "status": "REJECTED",
+       "trained_until": "2026-11-11"
+      }
+     ],
+     "state": "RESEARCH_ONLY",
+     "value": null,
+     "version": 1
+    },
+    {
+     "display": "Research-only \u2014 evaluated and rejected",
+     "model_id": "SHORT_STRIKE_TOUCH_V1",
+     "registry_rows": [
+      {
+       "config_hash": "931da8e0cfdc",
+       "criteria_failed": [
+        "bss_vs_fold_climatology",
+        "log_loss_skill_vs_fold_climatology",
+        "ece_10_equal_count_bins",
+        "reliability_bins_ge_30",
+        "pass_region_honesty@0.40"
+       ],
+       "id": 6,
+       "status": "REJECTED",
+       "trained_until": "2026-11-06"
+      },
+      {
+       "config_hash": "ce16f199c066",
+       "criteria_failed": [
+        "bss_vs_fold_climatology",
+        "log_loss_skill_vs_fold_climatology",
+        "ece_10_equal_count_bins",
+        "reliability_bins_ge_30",
+        "pass_region_honesty@0.40"
+       ],
+       "id": 5,
+       "status": "REJECTED",
+       "trained_until": "2026-11-06"
+      }
+     ],
+     "state": "RESEARCH_ONLY",
+     "value": null,
+     "version": 1
+    },
+    {
+     "display": "Research-only \u2014 evaluated and rejected",
+     "model_id": "NET_EV_PATH_V1",
+     "registry_rows": [
+      {
+       "config_hash": "52fdcbd4b4f1",
+       "criteria_failed": [
+        "pit_ks_p",
+        "touch_abs_gap",
+        "touch_bss",
+        "dependency"
+       ],
+       "id": 8,
+       "status": "REJECTED",
+       "trained_until": "2026-11-06"
+      },
+      {
+       "config_hash": "47628c1cf03e",
+       "criteria_failed": [
+        "pit_ks_p",
+        "touch_abs_gap",
+        "touch_bss",
+        "dependency"
+       ],
+       "id": 7,
+       "status": "REJECTED",
+       "trained_until": "2026-11-06"
+      }
+     ],
+     "state": "RESEARCH_ONLY",
+     "value": null,
+     "version": 1
+    }
+   ],
+   "note": "Tail Risk is a state chip, never a composite factor: no CALIBRATED probability model (forecast_model_registry is the only source).",
+   "rv_point_forecasts": [
+    {
+     "authorised_for_display": true,
+     "model_id": "RV_HAR_V1",
+     "note": "status only \u2014 the RV number belongs to the forecast engine, not this tile",
+     "reason": "1126 OOS-scored forecasts before 2026-11-16 (registry #2)",
+     "registry_status": "OOS_EVALUATED",
+     "version": 1
+    },
+    {
+     "authorised_for_display": true,
+     "model_id": "RV_EWMA_V1",
+     "note": "status only \u2014 the RV number belongs to the forecast engine, not this tile",
+     "reason": "1347 OOS-scored forecasts before 2026-11-16 (registry #1)",
+     "registry_status": "OOS_EVALUATED",
+     "version": 1
+    }
+   ],
+   "state": "RESEARCH_ONLY",
+   "value": null
+  }
+ }
+}

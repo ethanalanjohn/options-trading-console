@@ -1,6 +1,10 @@
 # CALENDAR & EVENT RISK — Module Specification (Stage 1)
 
-Status: DESIGN — Stage 1 deliverable, 2026-11-13.
+Status (2026-11-15): Stages 1-7 live; calibration measured - SER/SV/COMPOSITE PROVISIONAL (failed pre-registered criteria), CC VALIDATED (definitional).
+
+Original status: DESIGN — Stage 1 deliverable, 2026-11-13. The design text below is kept
+as written; "As built" notes mark where the implementation differs. Stage 6 results:
+`HISTORICAL_EVENT_VALIDATION.md`.
 Scope: IronDesk CALENDAR & EVENT RISK module. Companion documents:
 `EVENT_SOURCE_REGISTER.md`, `EVENT_RISK_SCORING_METHODOLOGY.md`, `CALENDAR_DATA_QUALITY.md`.
 
@@ -67,6 +71,11 @@ Non-gate types (ECB, BoE, BoJ, BEA GDP/PCE, WPI, earnings, OPEC, GST, reconstitu
 live only in `event_v2` and feed the display/score, never the gate, until a future
 pre-registered rule change promotes one.
 
+*As built:* the `export.py` projection was **not built**. No code writes
+`event_calendar_v1` except `rules.events.seed_tables` from the cited
+`event_calendar_seed.toml`, so `event_v2` rows never reach gate 13. `event_v2` feeds the
+display and scores only.
+
 ### Reused as-is (from the audit)
 
 | Need | Reused component |
@@ -75,7 +84,7 @@ pre-registered rule change promotes one.
 | Gate storage + taxonomy | `event_calendar_v1`, `event_schedule_doc_v1`, `events.toml`, `event_calendar_seed.toml`, `research/event_sources/build_seed.py` |
 | Sessions, expiries, DTE | `backend/feed/calendar.py` (`is_trading_day`, `upcoming_weekly_expiries`, `upcoming_monthly_expiries`, `dte_effective`, `resolve_expiry`) |
 | Forecast authorisation (what may be labelled Validated) | `backend/forecast/registry.py` (`authorise_point_forecast`, `latest_matching`, statuses) |
-| Fragility / Surprise-Vulnerability inputs | `india_vix_daily`, `daily_ohlc`, `feature_snapshot` (iv_rank, iv_percentile, vrp_z, ts_slope, rr_25_z…), `s7_structure_sample`; functions `yang_zhang`, `HARForecaster.forecast`, `_atm_iv`, `_find_25d_ivs`, `check_strategy_liquidity`, `classify_regime` |
+| Fragility / Surprise-Vulnerability inputs | `india_vix_daily`, `daily_ohlc`, `feature_snapshot` (iv_rank, iv_percentile, vrp_z, ts_slope, rr_25_z…), `s7_structure_sample`; functions `yang_zhang`, `HARForecaster.forecast`, `_atm_iv`, `_find_25d_ivs`, `check_strategy_liquidity`, `classify_regime`. *As built:* SV percentiles read `vol_feature_history` only; `feature_snapshot` is read only for `regime` (`fragility.py`; `MARKET_FRAGILITY_METHODOLOGY.md`) |
 | NSE fetcher (Akamai cookie session) | existing option-chain fetcher in `backend/feed/nse_scrape.py` — reused later for `holiday-master` / board-meetings, never re-implemented |
 
 ### Extended additively
@@ -84,11 +93,19 @@ pre-registered rule change promotes one.
   `last_verified`; append-only SQLite triggers mirroring
   `trg_fmr_no_update` / `trg_fmr_no_delete` on `forecast_model_registry` (corrections
   enter as withdrawal + new row, now mechanically enforced).
+  *As built (Stage 5):* the stamp columns are `last_verified` and `seed_batch_id`;
+  `first_discovered` was **not** added (`rules/events.V1_STAMP_COLUMNS`).
 * Seed pipeline: verification pass that stamps `last_verified` and warns when any
   `covers_to` horizon falls inside the next N sessions (US_CPI coverage ends 2026-12-10,
   US_FOMC 2026-12-31 — today this expires silently).
+  *As built:* coverage was extended to US_CPI → 2027-12-10 and US_FOMC → 2027-12-31
+  (`51a5480`), and the horizon watch exists (`eventcal_horizon_watch`, daily 07:35 IST).
 * `experiment.py` `cal_source` provenance: extended with the seed-batch id that inserted
   each row group.
+  *As built:* deliberately **not** done, because it would change an existing provenance
+  field. The link runs the other way: `seed_verify.batches_for_fingerprint` resolves an
+  experiment's recorded calendar fingerprint to its seed batch(es)
+  (`backend/eventcal/seed_verify.py` docstring).
 * `/api/calendar/upcoming` and the in-flight G Trading Calendar tab: absorbed (§4, §5).
 
 ### Built new
@@ -133,6 +150,7 @@ backend/eventcal/
         manual.py    # manual-entry writer used by the admin route / CLI
     export.py        # projection of gate-type rows into seed-batch form →
                      # events.seed_tables() (insert-only, idempotent, cited only)
+                     # [as built: NOT built — see the §1 as-built note]
     verify.py        # re-fetch & compare pass; stamps last_verified; emits conflicts
     health.py        # per-source feed-health state machine (data-quality doc §5)
     scoring.py       # the four indicators + composite (methodology doc)
@@ -355,6 +373,9 @@ BEGIN SELECT RAISE(ABORT, 'event_revision_v2 is append-only'); END;
 -- withdrawal+insert for data fields, trigger allows UPDATE OF last_verified only).
 ```
 
+*As built:* the v1 update trigger also allows a write-once `seed_batch_id` stamp, and
+`last_verified` may only move forward (`rules/events._v1_pit_trigger_ddl`).
+
 PIT query contract (`store.as_of(db, instant)`): for each `event_uid`, the revision with
 the greatest `revision_seq` where `recorded_at <= instant`; rows whose first revision has
 `recorded_at > instant` do not exist at `instant`; `backfilled` heads additionally require
@@ -397,7 +418,9 @@ state OK, but missing coverage → `RISK_ASSESSMENT_INCOMPLETE` (never 0/LOW); (
 all three S7 models REJECTED the Tail Risk tile renders "Research-only — evaluated and
 rejected" and no number (snapshot test); (d) deleting `feature_snapshot` inputs for a
 date makes Surprise Vulnerability `UNKNOWN`, not LOW; (e) composite override table
-(methodology §8) exercised case by case.
+(methodology §8) exercised case by case. *As built:* SV's history inputs are
+`vol_feature_history` rows, so (d) applies to those; a missing `feature_snapshot`
+affects only the regime component.
 
 **Stage 5 — operations + PIT hardening.**
 APScheduler jobs `eventcal_refresh` (daily 07:30 IST, per-source cadence gating),
@@ -406,7 +429,8 @@ APScheduler jobs `eventcal_refresh` (daily 07:30 IST, per-source cadence gating)
 sessions → health warning surfaced in `/health` and the UI); v1-table additive columns +
 triggers; seed-pipeline verification pass; `cal_source` seed-batch linkage.
 *Acceptance:* (a) simulated clock at 2026-11-25 flags US_CPI horizon (2026-12-10) as
-expiring; (b) a source blocked twice in a row transitions health OK→STALE→BLOCKED and
+expiring (a test scenario on the horizon as it was then; the live US_CPI horizon is now
+2027-12-10); (b) a source blocked twice in a row transitions health OK→STALE→BLOCKED and
 Calendar Confidence drops accordingly; (c) v1 tables reject UPDATE/DELETE except the
 whitelisted `last_verified` stamp; (d) the gate's behaviour is bit-identical before/after
 (re-run `test_s4_gates.py`, `test_d2_indian_events.py` unchanged).
@@ -414,7 +438,7 @@ whitelisted `last_verified` stamp; (d) the gate's behaviour is bit-identical bef
 **Stage 6 — historical reconstruction + calibration + actuals.**
 `scripts/eventcal_backfill.py` builds PIT scores for every session 2021-02-15..2026-10-29
 (the s7_structure_sample range) using only `as_of()`-visible data; `event_outcome_v2` populated for past
-gate-type events from cited records; calibration per methodology §9 with pre-registered
+gate-type events from cited records; calibration per methodology §10 with pre-registered
 criteria; PROVISIONAL removed per-indicator only on pass. *Acceptance:* (a) backfilled
 score at any historical date uses zero rows with `first_discovered` after that date
 (leakage audit query returns empty); (b) hindsight-flagged (`backfilled` without PIT

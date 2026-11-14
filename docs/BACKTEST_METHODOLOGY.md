@@ -35,12 +35,12 @@ Every statement below was checked against the code named next to it. The rule de
 
 | Tier | Source | Label | What it can say |
 |---|---|---|---|
-| `daily` → `TIER_B_DAILY` | NSE F&O bhavcopy (`fo_bhavcopy_row`) | **DERIVED-EOD** on every evaluation, position, mark and report | A rejection funnel. It is not execution-grade and not a test of the intraday 10:00 rule |
-| `live` → `TIER_B_SNAPSHOT` | stored level-1 chain snapshots (`chain_snapshot`, `chain_row`) | no result label (`result_label` is NULL); reports carry the tier note "level-1 top of book sampled ~15–30 min apart" | The 10:00 snapshot rule, only on days the collector captured the selected expiry |
+| `daily` → `TIER_B_DAILY` | NSE F&O bhavcopy (`fo_bhavcopy_row`) | **DERIVED-EOD** on every evaluation, position, mark and report | A rejection funnel. It is not execution-grade and not a test of the intraday decision-time rule (10:00 in version 1; 15:00 in versions 2–4) |
+| `live` → `TIER_B_SNAPSHOT` | stored level-1 chain snapshots (`chain_snapshot`, `chain_row`) | no result label (`result_label` is NULL); reports carry the tier note "level-1 top of book sampled ~15–30 min apart" | The decision-time snapshot rule (10:00 in version 1; 15:00 in versions 2–4), only on days the collector captured the selected expiry |
 
 ### 3.1 Daily tier (DERIVED-EOD)
 
-- **Decision on day d** uses d's bhavcopy closes (`select.BhavcopyAdapter`). IV comes from the d−1 closes and the RV forecast from bars dated before d. The evaluator still records the decision instant as 10:00, because it requires the template time.
+- **Decision on day d** uses d's bhavcopy closes (`select.BhavcopyAdapter`). IV comes from the d−1 closes and the RV forecast from bars dated before d. The evaluator still records the decision instant as the template time (10:00 in version 1; 15:00 in versions 2–4, templates `IC_V1_T2`–`T4`), because it requires it.
 - **Execution:** an APPROVED entry fills at the **next session's traded closes** of the same four contracts (`DailyProvider.execute`).
   - The entry is refused, with no substitution and no later day, if any leg has no traded close on that session, if that session has no data, or if that session is on or after the time-exit session.
   - It is also refused if the exchange-printed lot on the execution session differs from the decision's lot, or if the net credit at those closes is not positive.
@@ -49,12 +49,14 @@ Every statement below was checked against the code named next to it. The rule de
 - **Order within a session:** decision → execute the previous session's approval at this close → mark earlier positions at this close.
 - **Under version 1 no daily evaluation can be APPROVED.** Gate 3 needs an exchange quote stamp and gate 5 needs bid/ask, and the bhavcopy has neither. The execution path is exercised only in tests, with a test-double evaluator that forces approvals (`tests/test_s5_experiment.py::ForceApprove`).
 
-### 3.2 Live tier (10:00 snapshot rule)
+### 3.2 Live tier (decision-time snapshot rule)
 
-- **Decision:** at 10:00:00 IST on the snapshot chain (`select.LiveSnapshotAdapter`).
-- **Fill:** an APPROVED entry fills at the decision snapshot's quotes: sell at bid, buy at ask (`LiveProvider.execute`). Gate 3 (I6) has already required those quotes to be stamped at or after 10:00 and no more than 60 s later.
-- **Marks:** every later ok snapshot of the position's expiry. Marks stamped before 10:00 are applied before the decision and the rest after it.
-- **Paper job:** `backend/rules/paper.py` applies the same rule every trading day in mode `paper` (scheduler ids `v1paper_eval` at 10:00 IST and `v1paper_mark_HHMM` on the 15-minute grid). The latest paper decision per variant is on the Trading Rules tab's "Today" card (`GET /api/paper/latest`).
+The decision time is the rule version's template `entry.decision_time`: 10:00:00 IST in version 1, 15:00:00 IST in versions 2–4 (`iron_condor_v1.toml`; an operational change, not performance-driven). The bullets below say "the decision time" for that instant.
+
+- **Decision:** at the decision time on the snapshot chain (`select.LiveSnapshotAdapter`).
+- **Fill:** an APPROVED entry fills at the decision snapshot's quotes: sell at bid, buy at ask (`LiveProvider.execute`). Gate 3 (I6) has already required those quotes to be stamped at or after the decision time and no more than 60 s later.
+- **Marks:** every later ok snapshot of the position's expiry. Marks stamped before the decision time are applied before the decision and the rest after it.
+- **Paper job:** `backend/rules/paper.py` applies the same rule every trading day in mode `paper` (scheduler ids `v1paper_eval` at the paper rule version's decision time, 15:00 IST for the current `paper_rule_version = 4` (`paper.decision_hm`; 10:00 under version 1), and `v1paper_mark_HHMM` on the 15-minute grid). The latest paper decision per variant is on the Trading Rules tab's "Today" card (`GET /api/paper/latest`).
 
 ### 3.3 DAILYRESEARCH research family (daily tier only)
 

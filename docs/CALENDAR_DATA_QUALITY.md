@@ -1,6 +1,8 @@
 # CALENDAR DATA QUALITY & POINT-IN-TIME LIFECYCLE (Stage 1)
 
-Status: DESIGN, 2026-11-13. Governs `event_v2` / `event_revision_v2` /
+Status (2026-11-15): Stages 1-7 live; calibration measured - SER/SV/COMPOSITE PROVISIONAL (failed pre-registered criteria), CC VALIDATED (definitional).
+
+Original status: DESIGN, 2026-11-13. Governs `event_v2` / `event_revision_v2` /
 `event_source_v2` / `event_fetch_log_v2` (DDL in `CALENDAR_EVENT_RISK_SPECIFICATION.md`
 §6) and the hardening of the existing `event_calendar_v1` / `event_schedule_doc_v1`.
 
@@ -222,7 +224,9 @@ Enumerated enforcement points (each is an acceptance test in the staged map):
    no-event-due cited-doc philosophy of commit 2425dd3.)
 6. **Scores never silently substitute:** no component ever defaults to 0, the median, or
    "last known" — a stale component past its window is UNKNOWN.
-7. **known_at-NULL rows** (46/363 today): remain PIT-invisible to the gate as now, but
+7. **known_at-NULL rows** (46/363 today — a Stage 1 figure whose basis is not stated;
+   the live `event_calendar_v1` has 383 rows, 1 with `known_at` NULL, read-only query
+   2026-11-14): remain PIT-invisible to the gate as now, but
    become *visible as a flagged gap* — counted in `C_cite`, listed in the health view —
    instead of silently absent.
 

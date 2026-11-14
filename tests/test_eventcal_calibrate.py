@@ -717,7 +717,7 @@ out.failed = calProv(true, 'CC');
 """
     r = UI.node_render(body, {}, tmp_path)
     prov = '>PROVISIONAL</span>'
-    assert prov in r["none"] and "until Stage 6 calibration" in r["none"]
+    assert prov in r["none"] and "unless the Stage 6 calibration validated its indicator" in r["none"]
     assert 'class="rk-val"' in r["serGate"] and ">VALIDATED</span>" in r["serGate"]
     assert prov in r["serMixed"] and "non-gate event weights not calibrated" in r["serMixed"]
     assert prov in r["serNoScope"]                               # no day scope: never VALIDATED

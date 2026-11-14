@@ -1,8 +1,13 @@
 # EVENT RISK SCORING METHODOLOGY (Stage 1 — PROVISIONAL design)
 
-Status: DESIGN, 2026-11-13. **Every numeric constant in this document is PROVISIONAL**:
+Status (2026-11-15): Stages 1-7 live; calibration measured - SER/SV/COMPOSITE PROVISIONAL (failed pre-registered criteria), CC VALIDATED (definitional).
+
+As built: implemented in Stage 4 (`901afa8`); the constants are still PROVISIONAL. The
+Stage 6 results are in `HISTORICAL_EVENT_VALIDATION.md`.
+
+Original status: DESIGN, 2026-11-13. **Every numeric constant in this document is PROVISIONAL**:
 chosen by reasoned heuristic, labelled PROVISIONAL in every display, and subject to the
-Stage 6 calibration (§9), which alone can remove the label. The structure (formulas,
+Stage 6 calibration (§10), which alone can remove the label. The structure (formulas,
 state machine, override rules) is the binding part; the constants are the tunable part.
 
 Decision instant convention: all "today"/offset-0 computations are anchored at the live
@@ -18,7 +23,7 @@ The four indicators and the composite:
 | Indicator | Range | Source of truth | Label today |
 |---|---|---|---|
 | Scheduled Event Risk (SER) | 0–100 | event_v2 calendar | PROVISIONAL |
-| Surprise Vulnerability (SV) | 0–100 | feature_snapshot + india_vix_daily + forecast engine | PROVISIONAL |
+| Surprise Vulnerability (SV) | 0–100 | vol_feature_history + india_vix_daily + forecast engine (feature_snapshot for regime only; §6 "Source amendment") | PROVISIONAL |
 | Tail Risk (TR) | state (+number only if authorised) | forecast_model_registry ONLY | honest registry states |
 | Calendar Confidence (CC) | 0–100 | coverage + health + provenance | PROVISIONAL |
 | Composite | banded + number | f(SER, SV, TR, CC) with overrides | PROVISIONAL |
@@ -217,6 +222,9 @@ CC = 55·C_cov + 15·C_fresh + 15·C_health + 10·C_status + 5·C_cite
 * `C_status` ∈ [0,1]: weight-weighted fraction of in-horizon events CONFIRMED/REVISED.
 * `C_cite` ∈ [0,1]: fraction of in-horizon events with non-NULL `known_at`
   (the 46/363 known_at-NULL class counts against this, surfaced instead of silent).
+  *As built:* "46/363" is a Stage 1 figure whose basis is not stated. The live
+  `event_calendar_v1` has 383 rows, 1 with `known_at` NULL (UNION_BUDGET 2025-02-01;
+  read-only query 2026-11-14; the same count is in the Stage 6 leakage audit).
 
 CC is a confidence, not a risk: it is labelled with confidence wording only, never a
 risk band word — **HIGH CONFIDENCE ≥ 85 · ADEQUATE 70–84 · INSUFFICIENT < 70**.
@@ -301,6 +309,13 @@ strictly prior to the decision session (no same-day value in its own window). Mi
 scoring starts 2021-07 at the earliest for full windows. No winsorisation beyond the
 percentile transform itself.
 
+*As built:* `feature_snapshot` starts 2026-07-27. The SV windows come from
+`vol_feature_history` (2021-01-01 onward) and `india_vix_daily` (2021-01-04 onward).
+Historically SV is measurable only from 2023-04-25: `liquidity_stress` is always
+UNKNOWN, `regime` is UNKNOWN before 2026-07-27, and the realised-vol gap needs HAR
+authorisation, which starts then (prereg §2.3). In the Stage 6 reconstruction, SV
+state was OK on 836 of 1403 sessions.
+
 ## 10. Calibration plan (Stage 6 — what removes PROVISIONAL)
 
 Pre-registered before any measurement (a `S7_PREREGISTRATION`-style doc,
@@ -323,7 +338,8 @@ Pre-registered before any measurement (a `S7_PREREGISTRATION`-style doc,
      next-5-session realized vol / HAR forecast ratio) ≥ 0.10, p < 0.05.
    * Composite: monotone non-decreasing decile curve of `s7_structure_sample` touch
      rate (isotonic violation ≤ 1 decile pair); CRITICAL-band structures touch at
-     ≥ 2× the LOW-band rate.
+     ≥ 2× the LOW-band rate. (CRITICAL is read as the **EXTREME** band, 80–100; prereg
+     §0, CMP-2.)
    * CC: on sessions where the gate said "calendar incomplete", CC < 70 in 100 % of
      cases (consistency check — definitional, must be exact).
 4. **Recording**: calibration results written append-only (either new rows in
@@ -333,3 +349,11 @@ Pre-registered before any measurement (a `S7_PREREGISTRATION`-style doc,
 5. **Outcome**: per-indicator promotion only. E.g. SER may become VALIDATED while SV
    stays PROVISIONAL. Constants may be re-fit ONCE on the first half of the sample and
    tested on the second (split pre-registered); further tuning restarts the process.
+
+**Outcome (measured 2026-11-14, `eventcal_calibration_v1` rows 1-4).** SER, SV and the
+composite failed their criteria and stay PROVISIONAL. CC passed its definitional
+consistency check and is VALIDATED with the scope "coverage consistency only". Rule 1b
+stays PROVISIONAL. The pre-registration measured both halves, so the re-fit option in
+item 5 is used up for the 2021-2026 sample (prereg §1.4): changed constants need a new
+pre-registration and are tested only on sessions after its freeze. Numbers:
+`HISTORICAL_EVENT_VALIDATION.md`.

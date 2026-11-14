@@ -476,13 +476,13 @@ class TestCalendarConfidence:
         assert rows(s, AL.K_CC) == []
 
 
-def _position(s, pid, status, expiry="2026-12-15"):
+def _position(s, pid, status, expiry="2026-12-15", mode="paper", experiment_id=None):
     s.execute(text(
-        "INSERT INTO shadow_position (id, rule_id, version, content_hash, mode, entry_evaluation_id, symbol, expiry, "
-        "legs_json, lots, lot_size, entry_ts_ist, entry_credit_gross_pts, entry_credit_net_inr, entry_costs_inr, "
-        "max_contractual_loss_inr, status, created_at) VALUES (:id, 'IRON_CONDOR_V1', 4, 'h', 'paper', 1, 'NIFTY', "
-        ":exp, '[]', 1, 65, '2026-12-01T15:00:00+05:30', 50, 3000, 100, 20000, :st, 'x')"),
-        {"id": pid, "exp": expiry, "st": status})
+        "INSERT INTO shadow_position (id, rule_id, version, content_hash, mode, experiment_id, entry_evaluation_id, "
+        "symbol, expiry, legs_json, lots, lot_size, entry_ts_ist, entry_credit_gross_pts, entry_credit_net_inr, "
+        "entry_costs_inr, max_contractual_loss_inr, status, created_at) VALUES (:id, 'IRON_CONDOR_V1', 4, 'h', :mode, "
+        ":eid, 1, 'NIFTY', :exp, '[]', 1, 65, '2026-12-01T15:00:00+05:30', 50, 3000, 100, 20000, :st, 'x')"),
+        {"id": pid, "exp": expiry, "st": status, "mode": mode, "eid": experiment_id})
     s.commit()
 
 
@@ -502,6 +502,26 @@ class TestOpenPositions:
         assert r.level == "WARN"                                 # offset 2
         out = gen(s, ist(2026, 12, 9), positions=AL.open_positions(s))
         assert [a for a in out["new_alerts"] if a["kind"] == AL.K_POSITION] == []   # same fact, no repeat
+
+    def test_only_paper_mode_positions_are_read(self, make_db):
+        """shadow_position also holds backtest and live_shadow rows: an OPEN
+        backtest / live_shadow position (same rule, same window) never raises
+        the paper-position alert; only mode = 'paper' does."""
+        from backend.rules.status import MODES
+        assert AL.PAPER_MODE in MODES and {"backtest", "live_shadow"} <= set(MODES)
+        s = make_db(v1_events=[FOMC])
+        _position(s, 1, "open", mode="backtest", experiment_id="EXP-1")
+        _position(s, 2, "open", mode="live_shadow")
+        assert AL.open_positions(s) == []
+        AL.generate(s, now=NOW, settings=CFG, sv_fn=sv_band("LOW"), readings_fn=lambda db: {})
+        s.commit()
+        assert rows(s, AL.K_POSITION) == []
+        _position(s, 3, "open", mode="paper")
+        assert [(p["id"], p["mode"]) for p in AL.open_positions(s)] == [(3, "paper")]
+        AL.generate(s, now=NOW + dt.timedelta(minutes=5), settings=CFG, sv_fn=sv_band("LOW"),
+                    readings_fn=lambda db: {})
+        s.commit()
+        assert [r.dedup_key.split("|")[1] for r in rows(s, AL.K_POSITION)] == ["3"]
 
     def test_position_exiting_before_the_event_is_quiet(self, make_db):
         s = make_db(v1_events=[FOMC])

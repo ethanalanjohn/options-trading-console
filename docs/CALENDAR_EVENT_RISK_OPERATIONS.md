@@ -1,9 +1,12 @@
 # CALENDAR & EVENT RISK: Operations Runbook
 
-Status: written 2026-11-14 against HEAD `c1293a3`. This runbook covers the scheduled
+Status (2026-11-15): Stages 1-7 live; calibration measured - SER/SV/COMPOSITE PROVISIONAL (failed pre-registered criteria), CC VALIDATED (definitional).
+
+Original status: written 2026-11-14 against HEAD `c1293a3`. This runbook covers the scheduled
 jobs, manual commands, configuration, health states, alerts, backup/restore and annual
 maintenance of the calendar module and its data dependencies. All calendar scores are
-**PROVISIONAL**. The Stage 6 calibration is **not measured**. Gate 13 is the only
+**PROVISIONAL**. The Stage 6 calibration is **not measured** (true when written; it was
+measured later on 2026-11-14, see §4.6). Gate 13 is the only
 event-related trade blocker (`CALENDAR_TRADING_RULES_INTEGRATION.md`).
 
 Paths are relative to the repo root (`irondesk/`). The live DB is `data/irondesk.db`.
@@ -272,13 +275,25 @@ and the scoring constants are frozen (`calibration_contracts.check_prereg_frozen
 2021-02-15..2026-10-29. Under prereg §5, **exactly one** reconstruction `run_key`,
 produced after the prereg commit from a fresh copy, may be measured.
 
-### 4.6 `eventcal_calibrate`: Stage 6 measurement (PLACEHOLDER)
+### 4.6 `eventcal_calibrate`: Stage 6 measurement
 
-**Does not exist at HEAD.** There is no `scripts/eventcal_calibrate.py`, and no
-`eventcal_calibration_v1` table in the live DB. Prereg §5 steps 5–6 specify what it
-must do: measure the one `run_key` only and refuse any other; compute §3 targets and
-§4 statistics in one pass; with `--register`, append one `eventcal_calibration_v1` row
-per indicator. Until it exists and has run, every indicator stays PROVISIONAL.
+*Update:* this section was a placeholder at `c1293a3`. The script was added in
+`057fc97` (with amendment A1) and has run once. Prereg §5 steps 5–6 specify what it
+does: measure the one `run_key` only and refuse any other; compute §3 targets and §4
+statistics in one pass; with `--register`, append one `eventcal_calibration_v1` row per
+indicator.
+
+```
+python -m scripts.eventcal_calibrate --db <copy> --run-key <key> --repo <git repo> \
+    [--register] [--json out.json] [--quiet]
+```
+
+It refuses a file named `irondesk.db`. Exit 0 = measured (and registered with
+`--register`), 2 = refused, 3 = that `run_key` is already registered. The single
+registered run (`ECAL-c461229d8c87b1107462976b`, rows 1-4, 2026-11-14) gave SER, SV and
+COMPOSITE PROVISIONAL and CC VALIDATED (coverage consistency only); see
+`HISTORICAL_EVENT_VALIDATION.md`. Measuring another run for the record needs a new
+frozen amendment first (prereg §5).
 
 ## 5. Alerts
 
@@ -301,7 +316,7 @@ the first run alerts exactly once.
 | `SURPRISE_VULNERABILITY_HIGH` | SV crosses into HIGH or EXTREME (vs the last **known** band) | **CRITICAL** for EXTREME, WARN for HIGH |
 | `TAIL_RISK_HIGH` | a CALIBRATED model's reading ≥ the emergency threshold. **Cannot fire today**: all S7 models are REJECTED | CRITICAL |
 | `CALENDAR_CONFIDENCE_LOW` | a profile's CC drops below 70 (unknown counts as below) | WARN |
-| `POSITION_EVENT_APPROACHING` | an open `shadow_position` holds through a high-impact event | **CRITICAL** if offset ≤ 1, else WARN |
+| `POSITION_EVENT_APPROACHING` | an open paper-mode `shadow_position` holds through a high-impact event | **CRITICAL** if offset ≤ 1, else WARN |
 | `ENTRY_BECAME_INELIGIBLE` | gate 13 for one of the next 5 decision sessions flips ALLOW → BLOCK | **CRITICAL** if the session is the current decision session, else WARN |
 | `ANNOUNCEMENT_DISCOVERED` | a new high-impact `event_v2` head | WARN |
 | `CALENDAR_HORIZON_WARNING` | a health horizon warning becomes active | WARN |

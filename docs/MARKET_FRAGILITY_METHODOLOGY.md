@@ -1,6 +1,13 @@
 # MARKET FRAGILITY METHODOLOGY: Surprise Vulnerability (SV)
 
-Status: **PROVISIONAL.** Written 2026-11-14 against HEAD `c1293a3`. Every SV number,
+Status (2026-11-15): Stages 1-7 live; calibration measured - SER/SV/COMPOSITE PROVISIONAL (failed pre-registered criteria), CC VALIDATED (definitional).
+
+**SV Stage 6 verdict: PROVISIONAL (FAIL).** The one pre-registered measurement
+(2026-11-14, run `ECAL-c461229d8c87b1107462976b`, `eventcal_calibration_v1` row 2) gave
+SV-1 IC −0.183 (required ≥ 0.10), p 0.181 (required < 0.05), n 178. See §11 and
+`docs/HISTORICAL_EVENT_VALIDATION.md` §5.
+
+Original status, as written before that measurement: **PROVISIONAL.** Written 2026-11-14 against HEAD `c1293a3`. Every SV number,
 band, constant and weight below is uncalibrated. The Stage 6 calibration is
 pre-registered (`docs/EVENTCAL_PREREGISTRATION.md`, frozen, sha256 pinned as
 `PREREG_SHA256` in `backend/eventcal/calibration_contracts.py`), but **it has not been
@@ -35,8 +42,9 @@ SV is **not**:
 * **Not a trading permission.** SV is a display classification. It never blocks or
   permits a trade. Gate 13 (`event_risk`, `backend/rules/evaluate.py`) is the sole
   event-related trade arbiter (see `CALENDAR_TRADING_RULES_INTEGRATION.md`).
-* **Not validated.** Its relation to any outcome (realised vol, touches, P&L) has not
-  been measured (Stage 6 pending).
+* **Not validated.** The one pre-registered test of SV against forward realised vol
+  failed (Stage 6, 2026-11-14: IC −0.183, p 0.181, n 178; §11). Its relation to
+  touches or P&L has not been tested on its own.
 
 SV does feed the display composite, `C = 100 × (1 − (1 − SER/100) × (1 − 0.5 × SV/100))`
 (`scoring._c_formula`, `SV_ALPHA = 0.5`, PROVISIONAL). A single EXTREME component
@@ -228,18 +236,44 @@ vrp, ts_slope, rr_25) against live but failed the derived ones (iv_rank,
 iv_percentile, vrp_z, bf_25, rr_25_z)". The stated cause: live derived values are
 ranked over only ~56 sessions of live history.
 
-**What is not on record.** The per-feature statistics (n, rank correlation, median
-|dP|, mean dP) are **not stored** in the repo, the docs or the DB. The script writes
-JSON only when given `--json`, and no such file is committed. This document therefore
-cannot quote them. The sample is small: a read-only query at HEAD finds 31 live dates
-with a near-tenor row in the 15:00–15:30 window (2026-07-28 .. 2026-11-13), of which
-30 have a backfill row. So n ≤ 30 per feature, just above `MIN_N = 20`. To reproduce
-the statistics, run on a copy:
+**Recorded statistics.** These were not saved in the repo when this document was first
+written. They come from one run of `scripts/validate_vol_history.py` with `--json` on a
+read-only `.backup` copy of the live DB, made 2026-11-14 (the script opens the DB with
+`mode=ro`). Settings as the script fixes them: thresholds rank corr ≥ 0.80, median
+|dP| ≤ 0.10, |mean dP| ≤ 0.05; `MIN_N` 20; history window 252, minimum 120; live
+collapse window [15:00:00, 15:30:00] IST; near tenor `dte_cal` ≤ 12.
+
+| Fact | Value |
+|---|---|
+| Backfill rows on the copy | 1445 |
+| Live dates with a collapsed near-tenor row | 31 |
+| Matched dates (live and backfill) | 29, 2026-07-28 .. 2026-11-12 |
+| Expiry mismatches among matched dates (counted, not dropped) | 6 |
+
+| Feature | n | Rank corr (P_live, P_bf) | Median \|dP\| | Mean dP | Verdict |
+|---|---|---|---|---|---|
+| `iv_atm` | 28 | 0.988 | 0.008 | +0.002 | PASS |
+| `rv_20` | 29 | 0.957 | 0.016 | −0.015 | PASS |
+| `vrp` | 28 | 0.950 | 0.022 | +0.014 | PASS |
+| `ts_slope` | 27 | 0.933 | 0.020 | +0.004 | PASS |
+| `rr_25` | 28 | 0.958 | 0.030 | −0.022 | PASS |
+| `iv_rank` | 21 | 0.883 | 0.341 | +0.310 | FAIL (median, mean) |
+| `iv_percentile` | 21 | 0.900 | 0.198 | +0.125 | FAIL (median, mean) |
+| `vrp_z` | 21 | 0.851 | 0.179 | −0.044 | FAIL (median) |
+| `bf_25` | 28 | 0.917 | 0.069 | +0.067 | FAIL (mean) |
+| `rr_25_z` | 25 | 0.767 | 0.123 | −0.103 | FAIL (corr, median, mean) |
+
+The verdicts match the PASS / FAIL split above. The "FAIL (…)" notes name the
+thresholds each feature missed, read from the numbers. Every n is at least 20 but at
+most 29. The sample covers one regime, Jul-Nov 2026. To reproduce the statistics, run
+on a copy:
 
 ```
 sqlite3 data/irondesk.db ".backup /tmp/irondesk_copy.db"
 python -m scripts.validate_vol_history --db /tmp/irondesk_copy.db --json /tmp/vol_validation.json
 ```
+
+A later copy holds more live dates, so its numbers will differ from the table.
 
 ### 6.3 Why SV percentiles use the backfill series exclusively
 
@@ -258,7 +292,7 @@ previous-session observation from `vol_feature_history` alone. Live
 2. **Even the MIXABLE raw features are different definitions.** Daily-tier ATM IV is
    interpolated between OTM closes, while live `iv_atm` is the CE+PE own-IV mean at
    the strike nearest the forward (`vol_features.py` docstring). A PASS means the
-   ranks agreed on ≤ 30 dates. It does not mean the values are identical. Mixing
+   ranks agreed on ≤ 29 dates (§6.2). It does not mean the values are identical. Mixing
    would "rank one definition inside a window of another" (`fragility.HISTORY_NOTE`).
 3. **The PIT convention needs an EOD observation of the previous session**, which the
    backfill provides. Live intraday values of session D would break §3.
@@ -350,19 +384,36 @@ that feeds `event_flag` has 0 rows, and no stored `feature_snapshot` row is R6
 (11076 rows, 0 with `event_flag > 0`, 0 with regime R6; read-only query 2026-11-14).
 The re-classification is therefore defensive.
 
-## 11. Stage 6 calibration (pre-registered, NOT measured)
+## 11. Stage 6 calibration (measured 2026-11-14: FAIL, stays PROVISIONAL)
 
 Prereg §4.2, criterion SV-1: on sessions with SER state OK and SER < 25.0 and SV state
 OK, Spearman IC(SV, ρ5) ≥ 0.10 **and** two-sided bootstrap p < 0.05. ρ5 is the
 next-5-session realised-vol ratio defined in prereg §3. With fewer than 100 sessions
 in the subset, SV-1 is not passed. A fail keeps PROVISIONAL and the numbers are
-published (prereg §7). **None of this has been run.** The measurement script does not
-exist at HEAD (`CALENDAR_EVENT_RISK_OPERATIONS.md` §4.6).
+published (prereg §7). (When this document was first written, none of this had been
+run.)
+
+**Result** (`eventcal_calibration_v1` row 2, verdict PROVISIONAL; details in
+`docs/HISTORICAL_EVENT_VALIDATION.md` §5):
+
+| | IC | p (bootstrap, L 21) | 95 % CI | n | Reading |
+|---|---|---|---|---|---|
+| SV-1, whole sample | −0.183 | 0.181 | [−0.444, 0.092] | 178 | **FAIL** |
+| H1 (reported only) | −0.316 | 0.437 | [−0.724, 0.251] | 44 | insufficient evidence (n < 100) |
+| H2 (reported only) | −0.184 | 0.260 | [−0.495, 0.145] | 134 | would fail |
+| `@C2C` secondary | −0.149 | 0.179 | [−0.369, 0.071] | 178 | would fail |
+| `@AUTH` secondary | −0.183 | 0.173 | [−0.434, 0.086] | 178 | would fail |
+
+The point estimate is negative but not significant. The sample starts 2023-04-25,
+because SV is UNKNOWN before the RV gap is authorised (§7). SV stays PROVISIONAL. Any
+new attempt needs a new pre-registration, tested only on sessions after its freeze
+date.
 
 ## 12. Limitations (stated plainly)
 
 * **Uncalibrated.** Weights (equal), directions, the regime map, the Δ5 definition and
-  the 2-UNKNOWN allowance are heuristics. No evidence yet links SV to outcomes.
+  the 2-UNKNOWN allowance are heuristics. The one pre-registered test found no evidence
+  that SV ranks forward realised vol over the HAR forecast (SV-1 FAIL, §11).
 * **Equal-weight mean of correlated inputs.** IV percentile, VIX level, VRP and the RV
   gap share the IV/VIX factor, so SV over-weights the vol-level factor. Nothing
   corrects for that.
@@ -380,9 +431,8 @@ exist at HEAD (`CALENDAR_EVENT_RISK_OPERATIONS.md` §4.6).
   `backend/eventcal/reconstruction.py` reports this as shipped behaviour. The same
   incomplete list can overstate `t_years` for pre-2025 rows
   (`inputs["time_to_expiry_note"]`).
-* **Validation is narrow.** Agreement with live was tested on ≤ 30 dates, in one
-  regime (Jul–Nov 2026), on the percentile scale only. The statistics are not on
-  record (§6.2).
+* **Validation is narrow.** Agreement with live was tested on ≤ 29 dates, in one
+  regime (Jul–Nov 2026), on the percentile scale only. The statistics are in §6.2.
 * **The regime component is live-only** (from 2026-07-27) and uses intraday-collapsed
   `feature_snapshot` rows, unlike the EOD backfill.
 * **Stale history is possible between verifies.** A re-ingested bhavcopy or a revised

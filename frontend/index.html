@@ -865,13 +865,20 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
      Gate 13 and the v1 event tables stay the sole trade arbiter.
 ══════════════════════════════════════════════════ -->
 <div class="page" id="page-calendar">
-  <div class="alert info"><span>Display only. Event-risk scores are <b>PROVISIONAL</b> (Stage 4 — uncalibrated until Stage 6). Bands are display classifications, never trading permissions: the entry decision is made by gate 13 against the v1 event tables at 15:00 IST. A missing input shows <b>UNKNOWN</b> (hatched grey) with its reason, and too little calendar confidence shows <b>RISK ASSESSMENT INCOMPLETE</b> — neither is ever LOW or green.</span></div>
+  <div class="alert info"><span>Display only. Event-risk scores are <b>PROVISIONAL</b> unless the Stage 6 pre-registered calibration validated the indicator (labels, observed and required numbers: STAGE 6 CALIBRATION below). Bands are display classifications, never trading permissions: the entry decision is made by gate 13 against the v1 event tables at 15:00 IST. A missing input shows <b>UNKNOWN</b> (hatched grey) with its reason, and too little calendar confidence shows <b>RISK ASSESSMENT INCOMPLETE</b> — neither is ever LOW or green.</span></div>
 
   <div class="card cal-strip" id="cal-strip">
     <div class="cal-strip-row"><span class="cal-strip-k">FEED HEALTH</span><span id="cal-health" style="display:contents"><span class="cal-load"><span class="spin"></span> loading /api/calendar/health…</span></span></div>
     <div class="cal-strip-row"><span class="cal-strip-k">GATE COVERAGE</span><span id="cal-cov" style="display:contents"><span class="cal-load"><span class="spin"></span> loading /api/calendar/coverage…</span></span></div>
   </div>
   <div id="cal-cov-banner"></div>
+
+  <!-- Stage 6 calibration (pre-registration §6-§7): per indicator its label AND every
+       criterion's observed vs required numbers, as GET /api/calendar/calibration gives them -->
+  <details class="card cal-fold" id="cal-calib-box" style="margin-bottom:10px">
+    <summary class="card-title" style="margin-bottom:0">STAGE 6 CALIBRATION — observed vs required <span class="badge-sm" id="cal-calib-sum">GET /api/calendar/calibration</span></summary>
+    <div id="cal-calib" class="mt8"><div class="cal-load"><span class="spin"></span> loading /api/calendar/calibration…</div></div>
+  </details>
 
   <!-- Part 12 ALERTS — in-app only: this panel + the tab badge (no e-mail / push / external service) -->
   <details class="card cal-fold" id="cal-alerts-box" open style="margin-bottom:10px">
@@ -914,7 +921,7 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
       <span class="rk rk-UNKNOWN" title="a component is missing: shown with its known floor (≥ band), never LOW">UNKNOWN</span>
       <span class="rk rk-INCOMPLETE" title="calendar coverage or confidence insufficient: no number, no band">INCOMPLETE</span>
       <span class="rk rk-MUTEDLOW" title="LOW band, but not green: the day's composite is not green-eligible (incomplete, unknown, a provisional/conflicting gate event, or a feed-health/horizon warning)">LOW · not green</span>
-      <span class="rk-prov" title="every score is PROVISIONAL until Stage 6 calibration">PROVISIONAL</span>
+      <span class="rk-prov" title="every score is PROVISIONAL unless the Stage 6 calibration validated its indicator">PROVISIONAL</span>
       <span class="rk rk-NA">no session</span>
     </div>
     <div class="spacer"></div>
@@ -1008,6 +1015,14 @@ label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
   <div class="card" style="margin-bottom:14px">
     <div class="card-title">Today — latest paper decision per variant <span class="badge-sm" id="tr-today-ts">—</span></div>
     <div id="tr-today"><div class="empty">Loading…</div></div>
+  </div>
+
+  <!-- beside the Today card (spec Stage 7 acceptance (a)): the strategy-specific composite for
+       the NEXT decision session — DISPLAY ONLY, its own fetches and error chips; it never
+       touches #tr-today (no decision row is altered, filtered or reordered) -->
+  <div class="card" style="margin-bottom:14px" id="tr-today-risk-card">
+    <div class="card-title">Event risk — next decision session, per profile <span class="badge-sm" id="tr-today-risk-ts">—</span> <span class="badge-sm">display only · gate 13 decides</span></div>
+    <div id="tr-today-risk"><div class="empty">Loading…</div></div>
   </div>
 
   <div class="tr-sub" id="tr-subtabs">
@@ -3078,7 +3093,7 @@ async function resetKS(){
 const CAL = {view:'month', month:null, day:null, at:0,
              up:null, upErr:null, health:null, healthErr:null, cov:null, covErr:null,
              ev:{}, byUid:{}, dayCov:{}, revs:{}, sel:null, sessIdx:null,
-             risk:{}, riskByDay:{}, dayRisk:{}, riskProfile:'BALANCED_P1', calib:null,
+             risk:{}, riskByDay:{}, dayRisk:{}, riskProfile:'BALANCED_P1', calib:null, calibErr:null,
              filt:{region:'', type:'', status:''}};
 const CAL_HORIZON_DAYS = 120;
 const CAL_RISK_RANGE_MAX_DAYS = 62;                 // /api/calendar/risk/range bound
@@ -3193,9 +3208,51 @@ function loadCalendar(force){
 // Stage 6 calibration labels (GET /api/calendar/calibration): a failed fetch, or no
 // calibration row, leaves every badge PROVISIONAL — never VALIDATED by default
 async function calLoadCalib(){
+  CAL.calibErr = null;
   try{ CAL.calib = await api('/api/calendar/calibration'); }
-  catch(e){ CAL.calib = null; }
+  catch(e){ CAL.calib = null; CAL.calibErr = e.message; }
+  calRenderCalib();
   calRender();
+}
+// the criteria table (pre-registration §7): label + observed vs required per criterion,
+// every string from the API escaped; a failed fetch is its own chip (labels stay PROVISIONAL)
+const CAL_CALIB_ORDER = ['SER','SV','COMPOSITE','CC'];
+function calCalibCritPill(c){
+  if(c.passed===true) return '<span class="tr-st ok">PASS</span>';
+  if(c.passed===false) return '<span class="tr-st rej">FAIL</span>';
+  return '<span class="tr-st na" title="insufficient evidence is not a pass">NOT PASSED · insufficient evidence</span>';
+}
+function calCalibLabelChip(r, rowsPresent){
+  return r && rowsPresent && r.label==='VALIDATED'
+    ? `<span class="rk-val" title="${escHtml(r.reason||'')}">VALIDATED</span>`
+    : `<span class="rk-prov" title="${escHtml((r && r.reason) || 'no Stage 6 calibration row')}">PROVISIONAL</span>`;
+}
+function calCalibHtml(cb, err){
+  if(err) return `<span class="cal-err">calibration status unavailable — /api/calendar/calibration: ${escHtml(err)} (every label stays PROVISIONAL; nothing else is affected)</span>`;
+  if(!cb) return '<div class="cal-load"><span class="spin"></span> loading /api/calendar/calibration…</div>';
+  const I = cb.indicators || {};
+  const keys = CAL_CALIB_ORDER.filter(k=>I[k]).concat(Object.keys(I).filter(k=>!CAL_CALIB_ORDER.includes(k)));
+  const rows = keys.map(k=>{
+    const r = I[k] || {}, crit = r.criteria || [];
+    const head = `<b>${escHtml(k)}</b> ${calCalibLabelChip(r, cb.rows_present)}<div class="tr-hash">${escHtml(r.scope_note||'')}${r.recorded_at ? ' · run '+escHtml(calStampText(r.recorded_at))+(r.row_id!=null ? ' #'+escHtml(r.row_id) : '') : ''}</div>`;
+    if(!crit.length) return `<tr><td class="cal-l">${head}</td><td colspan="4" class="cal-l tr-reason">${escHtml(r.reason||'no criterion recorded')}</td></tr>`;
+    return crit.map((c, i)=>{
+      const obs = typeof c.detail==='string' && c.detail ? c.detail : (c.observed_summary || '—');
+      return `<tr>${i===0 ? `<td class="cal-l" rowspan="${crit.length}">${head}</td>` : ''}<td class="cal-l tr-hash">${escHtml(c.name||'')}</td><td>${calCalibCritPill(c)}</td>
+        <td class="cal-l tr-reason" title="${escHtml(c.observed_summary||'')}">${escHtml(obs)}</td><td class="cal-l tr-reason">${escHtml(c.required||'')}</td></tr>`;
+    }).join('');
+  }).join('');
+  const r1b = cb.rule_1b || {}, trk = cb.tail_risk || {};
+  const extra = `<tr><td class="cal-l"><b>rule 1b</b> <span class="rk-prov">PROVISIONAL</span><div class="tr-hash">HOLD EXTREME / holding-period override</div></td><td colspan="4" class="cal-l tr-reason">${escHtml(r1b.reason||'always PROVISIONAL')}</td></tr>
+    <tr><td class="cal-l"><b>TAIL RISK</b></td><td colspan="4" class="cal-l tr-reason">${escHtml(trk.note||'not calibrated by Stage 6')}</td></tr>`;
+  return `<div class="tbl-wrap"><table class="tbl cal-ctbl"><thead><tr><th class="cal-l">indicator · label</th><th class="cal-l">criterion</th><th>result</th><th class="cal-l">observed</th><th class="cal-l">required</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="empty">no indicator in the response</td></tr>'}${extra}</tbody></table></div>
+    <div class="rk-why mt8">${cb.rows_present ? '' : 'No Stage 6 calibration row recorded: every indicator is PROVISIONAL. '}A label is VALIDATED only while its row passed every pre-registered criterion and the pre-registration and scoring-constant hashes still match (pre-registration ${escHtml(String(cb.prereg_sha256||'').slice(0,12))}… · constants ${escHtml(String(cb.live_config_hash||'').slice(0,12))}…). VALIDATED applies only within the scope named under each indicator. Bands describe; gate 13 decides.</div>`;
+}
+function calRenderCalib(){
+  el('cal-calib').innerHTML = calCalibHtml(CAL.calib, CAL.calibErr);
+  const I = (CAL.calib && CAL.calib.indicators) || {};
+  el('cal-calib-sum').textContent = CAL.calibErr ? 'unavailable — labels PROVISIONAL'
+    : (CAL.calib ? CAL_CALIB_ORDER.filter(k=>I[k]).map(k=>`${k} ${CAL.calib.rows_present && I[k].label==='VALIDATED' ? ('VALIDATED'+(I[k].scope_note ? ' ('+I[k].scope_note+')' : '')) : 'PROVISIONAL'}`).join(' · ') : 'GET /api/calendar/calibration');
 }
 async function calLoadHealth(){
   CAL.healthErr = null;
@@ -3476,14 +3533,14 @@ function calProfName(pid){ return String(pid||'').split('_')[0]; }
 // calibration row is VALIDATED under the live hashes (the API's label_for); SER and the
 // composite additionally need the day's SER to rest on gate-type clusters only, and the
 // composite needs that day's SER VALIDATED.  Rule 1b is always PROVISIONAL.
-function calCalibLabel(ind, scope){
-  const cb = CAL.calib, I = cb && cb.rows_present && cb.indicators ? cb.indicators : null;
+function calCalibLabel(ind, scope, cbIn){
+  const cb = cbIn!==undefined ? cbIn : CAL.calib, I = cb && cb.rows_present && cb.indicators ? cb.indicators : null;
   const r = I && I[ind];
   if(!r) return {label:'PROVISIONAL', why:null};
   if(r.label!=='VALIDATED') return {label:'PROVISIONAL', why:r.reason||null};
   if((ind==='SER' || ind==='COMPOSITE') && !(scope && scope.ser_gate_types_only===true))
     return {label:'PROVISIONAL', why:'non-gate event weights not calibrated (Stage 6 validated gate-type events only)'};
-  if(ind==='COMPOSITE' && calCalibLabel('SER', scope).label!=='VALIDATED')
+  if(ind==='COMPOSITE' && calCalibLabel('SER', scope, cb).label!=='VALIDATED')
     return {label:'PROVISIONAL', why:'COMPOSITE is VALIDATED only on days whose SER label is VALIDATED'};
   return {label:'VALIDATED', why:r.reason||('Stage 6 calibration passed'+(r.scope_note ? ' — '+r.scope_note : ''))};
 }
@@ -3496,7 +3553,7 @@ function calSerScope(ser){
 function calProv(full, ind, scope){
   const L = ind ? calCalibLabel(ind, scope) : {label:'PROVISIONAL', why:null};
   if(L.label==='VALIDATED') return `<span class="rk-val" title="${escHtml(L.why||'')}">${full ? 'VALIDATED' : 'V'}</span>`;
-  const t = L.why ? escHtml(L.why) : 'every score is PROVISIONAL until Stage 6 calibration';
+  const t = L.why ? escHtml(L.why) : 'every score is PROVISIONAL unless the Stage 6 calibration validated its indicator';
   return `<span class="rk-prov" title="${t}">${full ? 'PROVISIONAL' : 'P'}</span>`;
 }
 // an indicator value with its state: OK → band + number; otherwise UNKNOWN with
@@ -4364,6 +4421,7 @@ function trSortVariants(list, idOf){
 
 async function loadTradingRules(){
   trLoadToday();
+  trLoadTodayRisk();                   // display-only strip: its own fetches, never awaited by the rest
   await Promise.all([trLoadConfig(), trLoadExperiments(), trLoadModels()]);
   trSub(TR.sub);
 }
@@ -4514,6 +4572,77 @@ async function trLoadToday(){
     box.innerHTML = `<div class="muted" style="font-size:11px;margin-bottom:6px">${escHtml(d.decision_rule||'')} ${toggle}</div>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>variant</th><th>v</th><th>session</th><th>decision ts</th><th title="the value the iv_premium gate decided on (vol points): ATM IV − RV forecast for v1–v3; mean short-strike IV − RV forecast for v4 (K), with the ATM premium beside it for information">IV premium</th><th>status</th><th>first failed gate</th><th>reason</th><th>shadow position</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }catch(e){ box.innerHTML = `<div class="alert warn">Could not load /api/paper/latest: ${escHtml(e.message)}</div>`; }
+}
+
+// ── Event-risk strip beside the Today card (spec Stage 7 acceptance (a)) ──
+// GET /api/calendar/risk (default date = the NEXT decision session: composite and
+// gate-13 permission per profile) and GET /api/calendar/calibration (the COMPOSITE
+// label), each fetched on its own with its own error chip.  DISPLAY ONLY: it writes
+// #tr-today-risk alone and never reads or writes #tr-today or any decision row.
+// Bands describe; gate 13 decides.
+function trLoadTodayRisk(){
+  TR.tRisk = null; TR.tRiskErr = null; TR.tCalib = null; TR.tCalibErr = null;
+  trRenderTodayRisk();
+  api('/api/calendar/risk?horizons=none')
+    .then(d=>{ TR.tRisk = d; }, e=>{ TR.tRiskErr = e.message || String(e); })
+    .then(trRenderTodayRisk);
+  api('/api/calendar/calibration')
+    .then(d=>{ TR.tCalib = d; }, e=>{ TR.tCalibErr = e.message || String(e); })
+    .then(trRenderTodayRisk);
+}
+function trRenderTodayRisk(){
+  el('tr-today-risk').innerHTML = trTodayRiskHtml(TR.tRisk, TR.tRiskErr, TR.tCalib, TR.tCalibErr);
+  el('tr-today-risk-ts').textContent = TR.tRisk && TR.tRisk.decision_session ? `session ${TR.tRisk.decision_session}` : (TR.tRiskErr ? 'unavailable' : '—');
+}
+// the COMPOSITE label for the strip: calCalibLabel on the strip's own payload; a
+// recorded calibration that did not pass says so ("failed pre-registered calibration")
+function trTodayCompLabel(cb, cbErr, scope){
+  if(cbErr) return {label:'PROVISIONAL', failed:false, why:`calibration status unavailable (/api/calendar/calibration: ${cbErr}) — shown PROVISIONAL`};
+  if(!cb) return {label:'PROVISIONAL', failed:false, why:'loading /api/calendar/calibration…'};
+  const L = calCalibLabel('COMPOSITE', scope, cb);
+  const r = cb.rows_present && cb.indicators ? cb.indicators.COMPOSITE : null;
+  if(L.label!=='VALIDATED' && r && r.verdict && r.verdict!=='VALIDATED')
+    return {label:'PROVISIONAL', failed:true, why:`failed pre-registered calibration (Stage 6): ${r.reason||''}`};
+  return {label:L.label, failed:false, why:L.why || ''};
+}
+function trTodayProfiles(comps){
+  const ids = Object.keys(comps||{});
+  const ordered = TR_PROFILE_ORDER.map(p=>ids.find(k=>String(k).split('_')[0]===p)).filter(Boolean);
+  return ordered.concat(ids.filter(k=>!ordered.includes(k)));
+}
+function trTodayRiskHtml(r, err, cb, cbErr){
+  if(err) return `<span class="cal-err">event risk unavailable — /api/calendar/risk: ${escHtml(err)} (display only: the Today card and every decision are unaffected)</span>`;
+  if(!r) return '<div class="cal-load"><span class="spin"></span> /api/calendar/risk…</div>';
+  const comps = r.composite || {}, perms = r.permissions || {};
+  const L = trTodayCompLabel(cb, cbErr, calSerScope(r.scheduled_event_risk));
+  const labChip = L.label==='VALIDATED'
+    ? `<span class="rk-val" title="${escHtml(L.why)}">VALIDATED</span>`
+    : `<span class="rk-prov" title="${escHtml(L.why)}">PROVISIONAL</span>${L.failed ? ' <span class="tr-hash">failed pre-registered calibration</span>' : ''}`;
+  const calChip = cbErr ? ` <span class="cal-err">calibration unavailable — /api/calendar/calibration: ${escHtml(cbErr)}</span>` : '';
+  const pids = trTodayProfiles(comps);
+  const inc = pids.filter(pid=>(comps[pid]||{}).state==='RISK_ASSESSMENT_INCOMPLETE');
+  const banner = inc.length ? `<div class="alert warn"><span><b>RISK ASSESSMENT INCOMPLETE</b> — ${inc.map(pid=>escHtml(calProfName(pid))).join(', ')}: ${inc.map(pid=>((comps[pid]||{}).reasons||[]).map(escHtml).join('; ')).filter(Boolean).join(' | ') || 'calendar confidence too low or gate coverage missing'}</span></div>` : '';
+  const cells = pids.map(pid=>{
+    const c = comps[pid] || {}, p = perms[pid] || {};
+    const pill = p.permission==='ALLOW' ? '<span class="tr-st ok">ALLOW</span>' : p.permission==='BLOCK' ? '<span class="tr-st rej">BLOCK</span>' : `<span class="tr-st na">${trDash(p.permission||'UNAVAILABLE')}</span>`;
+    const why = (p.reasons||[]).length ? p.reasons.join('; ') : (p.verdict || '');
+    const marks = [];
+    if(c.extreme_component) marks.push(`<span class="rk rk-EXTREME" title="${escHtml('rule 1 outranks EXTREME, but the component is named, never hidden · '+(c.extreme_component.component||''))}">extreme component: ${escHtml(c.extreme_component.text||'')}</span>`);
+    if(c.hold_extreme) marks.push(`<span class="rk rk-EXTREME rk-hx" title="${escHtml((c.hold_extreme.detail||'')+' · PROVISIONAL (rule 1b)')}">HOLD EXTREME ${escHtml(c.hold_extreme.event||'')} ${escHtml(c.hold_extreme.date||'')}</span>`);
+    return `<div style="flex:1 1 180px;min-width:0;border:1px solid var(--border);border-radius:6px;padding:6px 8px">
+      <div><b>${escHtml(calProfName(pid))}</b> <span class="tr-hash">${escHtml(pid)}</span></div>
+      <div class="mt8">${calCompChip(comps[pid], calProfName(pid)+' composite')}</div>
+      ${marks.length ? `<div class="mt8">${marks.join(' ')}</div>` : ''}
+      <div class="mt8">gate 13 ${pill}${why ? `<div class="tr-reason" style="font-size:10px">${escHtml(why)}</div>` : ''}</div></div>`;
+  }).join('');
+  return `${banner}<div class="muted" style="font-size:11px;margin-bottom:6px">decision ${escHtml(calStampText(r.decision_ts_utc))} · composite ${labChip}${calChip} · <a href="#" onclick="trOpenCalib();return false">calibration on the calendar page ↗</a></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">${cells || '<div class="empty">no profile in the response</div>'}</div>
+    <div class="rk-why mt8">${escHtml((Object.values(perms)[0]||{}).note || r.band_note || '')}</div>`;
+}
+function trOpenCalib(){
+  switchTab('calendar');
+  const box = el('cal-calib-box'); if(box) box.open = true;
+  if(box && box.scrollIntoView) box.scrollIntoView({block:'start'});
 }
 
 // ── A: Strategy Configuration ──

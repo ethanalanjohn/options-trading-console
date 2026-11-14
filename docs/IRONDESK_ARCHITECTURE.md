@@ -78,7 +78,9 @@ scripts/rebuild_derived.py   recompute iv_own/features/regime for stored snapsho
 scripts/ingest_history.py    resumable NSE F&O bhavcopy (NIFTY OPTIDX, legacy+UDiFF) + India VIX
                              ingest (backend/history/); TIER_B_DAILY, EOD only
 scripts/history_report.py    read-only per-year coverage report of the history tables
-H2 capture (main._build_scheduler): snap_HHMM full passes at regular_times ∪ {v1_decision_time=10:00};
+H2 capture (main._build_scheduler): snap_HHMM full passes at regular_times ∪ {v1_decision_time=15:00
+                             (config.toml; the paper rule version's decision time wins if they disagree;
+                             15:00 for versions 2-4, 10:00 was version 1)};
                              mark_HHMM 15-min grid 09:30–15:15 (_mark_tick; mark_scope auto/full/band,
                              band = 7–21 DTE, chosen when the estimated pass exceeds mark_tick_budget_s);
                              one pass at a time (_PASS_LOCK); history_eod 18:45 Mon–Fri = H1 bhavcopy

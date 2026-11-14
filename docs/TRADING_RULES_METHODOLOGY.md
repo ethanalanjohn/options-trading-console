@@ -109,7 +109,10 @@ The planned S5 experiment record (rule hash + code sha + data-manifest hash) is 
 - **`rule_evaluation`:** one row per `(rule_id, version, mode, COALESCE(experiment_id,''), session_date)`, enforced by a unique expression index. `mode` is one of `backtest`, `paper` or `live_shadow`. There is a foreign key to `rule_version.content_hash`.
   - Each row stores the status, the first failing gate, `reasons_json`, and `metrics_json`, which covers every gate in order.
 - **`shadow_position` / `shadow_mark` (A11):** a separate paper ledger for each variant. A partial unique index allows only one `open` row per variant.
-  - The schema exists, but no code writes to these tables yet.
+  - Written by `rules/ledger.Ledger`, which the experiment runner (`rules/experiment.py`)
+    and the paper job (`rules/paper.py`) use. (An earlier version of this document said
+    no code wrote them.) Read-only query of the live DB, 2026-11-14: 9 `shadow_position`
+    rows, all `backtest` and closed, and 45 `shadow_mark` rows.
 - **Additive only:** all four tables are new and are created by `create_all_tables()`. No existing table is altered (`TestAdditiveCreation`).
 
 ## 5. Forecast models that feed the gates (S7)

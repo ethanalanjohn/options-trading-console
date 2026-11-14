@@ -564,12 +564,20 @@ def check_horizon(v: View, states: StateBook, health: Optional[dict] = None) -> 
     return out
 
 
+PAPER_MODE = "paper"                                       # backend/rules/status.MODES: backtest | paper | live_shadow
+
+
 def open_positions(db: Session) -> list[dict]:
-    """Every OPEN paper shadow position (the paper ledgers' positions)."""
+    """Every OPEN paper shadow position (the paper ledgers' positions).
+    shadow_position also holds backtest / live_shadow rows (column `mode`,
+    CHECK mode IN backend.rules.status.MODES): only mode = 'paper' is read,
+    so an open backtest position never raises a POSITION_EVENT_APPROACHING
+    alert."""
     if not _table_exists(db, "shadow_position"):
         return []                                          # no paper tables yet: no positions
     rows = db.execute(text("SELECT id, rule_id, version, mode, expiry, entry_ts_ist, lots, symbol "
-                           "FROM shadow_position WHERE status = 'open' ORDER BY id")).all()
+                           "FROM shadow_position WHERE status = 'open' AND mode = :mode ORDER BY id"),
+                      {"mode": PAPER_MODE}).all()
     return [{"id": r[0], "rule_id": r[1], "version": r[2], "mode": r[3], "expiry": r[4], "entry_ts_ist": r[5],
              "lots": r[6], "symbol": r[7]} for r in rows]
 

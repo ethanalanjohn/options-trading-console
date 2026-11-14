@@ -1,0 +1,1978 @@
+{
+ "_provenance": "GET /api/calendar/calibration response, computed 2026-11-14 by backend.eventcal.calibration_labels.calibration_status on a read-only sqlite .backup copy of the live database (eventcal_calibration_v1 rows 1-4); UI test fixture only",
+ "payload": {
+  "calibration_id": "EVENTCAL_CALIBRATION_V1",
+  "indicators": {
+   "CC": {
+    "config_hash_matches": true,
+    "criteria": [
+     {
+      "detail": "491/491 gate-incomplete pairs have CC_hist < 70; converse count 0 (must be 0; a nonzero count is a defect, not a criterion)",
+      "name": "CC-1",
+      "observed": {
+       "converse_count": 0,
+       "n_cc_hist_below_70": 491,
+       "n_gate_incomplete_pairs": 491,
+       "per_profile": {
+        "BALANCED_P1": {
+         "cc_hist_below_70": 163,
+         "converse_c_cov_0_with_gate_complete": 0,
+         "gate_incomplete": 163,
+         "gate_window_unavailable": 0
+        },
+        "RELAXED_P1": {
+         "cc_hist_below_70": 156,
+         "converse_c_cov_0_with_gate_complete": 0,
+         "gate_incomplete": 156,
+         "gate_window_unavailable": 0
+        },
+        "STRICT_P1": {
+         "cc_hist_below_70": 172,
+         "converse_c_cov_0_with_gate_complete": 0,
+         "gate_incomplete": 172,
+         "gate_window_unavailable": 0
+        }
+       },
+       "share": 1.0
+      },
+      "observed_summary": "share 1",
+      "passed": true,
+      "required": "share of gate-incomplete (session, profile) pairs with CC_hist < 70 = 100 %",
+      "status": "PASSED"
+     }
+    ],
+    "halves": {
+     "H1": [
+      {
+       "detail": "49/49 gate-incomplete pairs have CC_hist < 70; converse count 0 (must be 0; a nonzero count is a defect, not a criterion)",
+       "indicator": "CC",
+       "name": "CC-1",
+       "observed": {
+        "converse_count": 0,
+        "n_cc_hist_below_70": 49,
+        "n_gate_incomplete_pairs": 49,
+        "per_profile": {
+         "BALANCED_P1": {
+          "cc_hist_below_70": 16,
+          "converse_c_cov_0_with_gate_complete": 0,
+          "gate_incomplete": 16,
+          "gate_window_unavailable": 0
+         },
+         "RELAXED_P1": {
+          "cc_hist_below_70": 11,
+          "converse_c_cov_0_with_gate_complete": 0,
+          "gate_incomplete": 11,
+          "gate_window_unavailable": 0
+         },
+         "STRICT_P1": {
+          "cc_hist_below_70": 22,
+          "converse_c_cov_0_with_gate_complete": 0,
+          "gate_incomplete": 22,
+          "gate_window_unavailable": 0
+         }
+        },
+        "share": 1.0
+       },
+       "passed": true,
+       "reading": "would pass",
+       "required": "share of gate-incomplete (session, profile) pairs with CC_hist < 70 = 100 %",
+       "scope": "H1"
+      }
+     ],
+     "H2": [
+      {
+       "detail": "442/442 gate-incomplete pairs have CC_hist < 70; converse count 0 (must be 0; a nonzero count is a defect, not a criterion)",
+       "indicator": "CC",
+       "name": "CC-1",
+       "observed": {
+        "converse_count": 0,
+        "n_cc_hist_below_70": 442,
+        "n_gate_incomplete_pairs": 442,
+        "per_profile": {
+         "BALANCED_P1": {
+          "cc_hist_below_70": 147,
+          "converse_c_cov_0_with_gate_complete": 0,
+          "gate_incomplete": 147,
+          "gate_window_unavailable": 0
+         },
+         "RELAXED_P1": {
+          "cc_hist_below_70": 145,
+          "converse_c_cov_0_with_gate_complete": 0,
+          "gate_incomplete": 145,
+          "gate_window_unavailable": 0
+         },
+         "STRICT_P1": {
+          "cc_hist_below_70": 150,
+          "converse_c_cov_0_with_gate_complete": 0,
+          "gate_incomplete": 150,
+          "gate_window_unavailable": 0
+         }
+        },
+        "share": 1.0
+       },
+       "passed": true,
+       "reading": "would pass",
+       "required": "share of gate-incomplete (session, profile) pairs with CC_hist < 70 = 100 %",
+       "scope": "H2"
+      }
+     ],
+     "note": "reported only: the halves have no veto (\u00a71.4)"
+    },
+    "indicator": "CC",
+    "label": "VALIDATED",
+    "prereg_sha256_matches": true,
+    "reason": "CC VALIDATED \u2014 Stage 6 calibration passed (coverage consistency only); run 2026-11-14 #4",
+    "reconstruction_run_key": "ceaa1fe42e6d1144eef46b717ad313162ddedc288f2945f2d1e7e8e22b1a01b7",
+    "recorded_at": "2026-11-14T19:23:32+00:00",
+    "report_sha256": "2263b50f697f263880712cd1cd9c48389431b40e2a8f61418176dc9ee26be80c",
+    "row_id": 4,
+    "run_id": "ECAL-c461229d8c87b1107462976b",
+    "scope": "Calendar Confidence: coverage consistency only (\u00a74.4). CC_hist = 55*C_cov + 45 (\u00a72.4); a pass validates only that the coverage component reproduces the gate's fail-closed coverage. C_fresh, C_health, C_status and C_cite weights and green rendering are not validated by history.",
+    "scope_note": "coverage consistency only",
+    "verdict": "VALIDATED"
+   },
+   "COMPOSITE": {
+    "config_hash_matches": true,
+    "criteria": [
+     {
+      "detail": "3 violation(s) over 10 non-empty bins, n 556",
+      "name": "CMP-1#RELAXED_P1",
+      "observed": {
+       "bins": [
+        {
+         "bin": 1,
+         "n": 55,
+         "score_max": 27.8,
+         "score_min": 13.2,
+         "touch_rate": 0.4
+        },
+        {
+         "bin": 2,
+         "n": 56,
+         "score_max": 35.6,
+         "score_min": 27.9,
+         "touch_rate": 0.4642857142857143
+        },
+        {
+         "bin": 3,
+         "n": 54,
+         "score_max": 46.5,
+         "score_min": 35.8,
+         "touch_rate": 0.5370370370370371
+        },
+        {
+         "bin": 4,
+         "n": 57,
+         "score_max": 56.1,
+         "score_min": 46.6,
+         "touch_rate": 0.6140350877192983
+        },
+        {
+         "bin": 5,
+         "n": 56,
+         "score_max": 65.4,
+         "score_min": 56.2,
+         "touch_rate": 0.5178571428571429
+        },
+        {
+         "bin": 6,
+         "n": 55,
+         "score_max": 70.5,
+         "score_min": 65.5,
+         "touch_rate": 0.4
+        },
+        {
+         "bin": 7,
+         "n": 56,
+         "score_max": 76.0,
+         "score_min": 70.6,
+         "touch_rate": 0.44642857142857145
+        },
+        {
+         "bin": 8,
+         "n": 55,
+         "score_max": 80.8,
+         "score_min": 76.1,
+         "touch_rate": 0.4909090909090909
+        },
+        {
+         "bin": 9,
+         "n": 55,
+         "score_max": 87.1,
+         "score_min": 80.9,
+         "touch_rate": 0.4909090909090909
+        },
+        {
+         "bin": 10,
+         "n": 57,
+         "score_max": 96.3,
+         "score_min": 87.2,
+         "touch_rate": 0.3508771929824561
+        }
+       ],
+       "n": 556,
+       "nonempty": 10,
+       "violating_pairs": [
+        [
+         4,
+         5
+        ],
+        [
+         5,
+         6
+        ],
+        [
+         9,
+         10
+        ]
+       ],
+       "violations": 3
+      },
+      "observed_summary": "violations 3, n 556",
+      "passed": false,
+      "required": "violations <= 1 (>= 5 non-empty bins)",
+      "status": "FAILED"
+     },
+     {
+      "detail": "3 violation(s) over 10 non-empty bins, n 556",
+      "name": "CMP-1#BALANCED_P1",
+      "observed": {
+       "bins": [
+        {
+         "bin": 1,
+         "n": 55,
+         "score_max": 27.8,
+         "score_min": 13.2,
+         "touch_rate": 0.4
+        },
+        {
+         "bin": 2,
+         "n": 56,
+         "score_max": 35.6,
+         "score_min": 27.9,
+         "touch_rate": 0.4642857142857143
+        },
+        {
+         "bin": 3,
+         "n": 54,
+         "score_max": 46.5,
+         "score_min": 35.8,
+         "touch_rate": 0.5370370370370371
+        },
+        {
+         "bin": 4,
+         "n": 57,
+         "score_max": 56.1,
+         "score_min": 46.6,
+         "touch_rate": 0.6140350877192983
+        },
+        {
+         "bin": 5,
+         "n": 56,
+         "score_max": 65.4,
+         "score_min": 56.2,
+         "touch_rate": 0.5178571428571429
+        },
+        {
+         "bin": 6,
+         "n": 55,
+         "score_max": 70.5,
+         "score_min": 65.5,
+         "touch_rate": 0.4
+        },
+        {
+         "bin": 7,
+         "n": 56,
+         "score_max": 76.0,
+         "score_min": 70.6,
+         "touch_rate": 0.44642857142857145
+        },
+        {
+         "bin": 8,
+         "n": 55,
+         "score_max": 80.8,
+         "score_min": 76.1,
+         "touch_rate": 0.4909090909090909
+        },
+        {
+         "bin": 9,
+         "n": 55,
+         "score_max": 87.1,
+         "score_min": 80.9,
+         "touch_rate": 0.4909090909090909
+        },
+        {
+         "bin": 10,
+         "n": 57,
+         "score_max": 96.3,
+         "score_min": 87.2,
+         "touch_rate": 0.3508771929824561
+        }
+       ],
+       "n": 556,
+       "nonempty": 10,
+       "violating_pairs": [
+        [
+         4,
+         5
+        ],
+        [
+         5,
+         6
+        ],
+        [
+         9,
+         10
+        ]
+       ],
+       "violations": 3
+      },
+      "observed_summary": "violations 3, n 556",
+      "passed": false,
+      "required": "violations <= 1 (>= 5 non-empty bins)",
+      "status": "FAILED"
+     },
+     {
+      "detail": "3 violation(s) over 10 non-empty bins, n 556",
+      "name": "CMP-1#STRICT_P1",
+      "observed": {
+       "bins": [
+        {
+         "bin": 1,
+         "n": 55,
+         "score_max": 27.8,
+         "score_min": 13.2,
+         "touch_rate": 0.4
+        },
+        {
+         "bin": 2,
+         "n": 56,
+         "score_max": 35.6,
+         "score_min": 27.9,
+         "touch_rate": 0.4642857142857143
+        },
+        {
+         "bin": 3,
+         "n": 54,
+         "score_max": 46.5,
+         "score_min": 35.8,
+         "touch_rate": 0.5370370370370371
+        },
+        {
+         "bin": 4,
+         "n": 57,
+         "score_max": 56.1,
+         "score_min": 46.6,
+         "touch_rate": 0.6140350877192983
+        },
+        {
+         "bin": 5,
+         "n": 56,
+         "score_max": 65.4,
+         "score_min": 56.2,
+         "touch_rate": 0.5178571428571429
+        },
+        {
+         "bin": 6,
+         "n": 55,
+         "score_max": 70.5,
+         "score_min": 65.5,
+         "touch_rate": 0.4
+        },
+        {
+         "bin": 7,
+         "n": 56,
+         "score_max": 76.0,
+         "score_min": 70.6,
+         "touch_rate": 0.44642857142857145
+        },
+        {
+         "bin": 8,
+         "n": 55,
+         "score_max": 80.8,
+         "score_min": 76.1,
+         "touch_rate": 0.4909090909090909
+        },
+        {
+         "bin": 9,
+         "n": 55,
+         "score_max": 87.1,
+         "score_min": 80.9,
+         "touch_rate": 0.4909090909090909
+        },
+        {
+         "bin": 10,
+         "n": 57,
+         "score_max": 96.3,
+         "score_min": 87.2,
+         "touch_rate": 0.3508771929824561
+        }
+       ],
+       "n": 556,
+       "nonempty": 10,
+       "violating_pairs": [
+        [
+         4,
+         5
+        ],
+        [
+         5,
+         6
+        ],
+        [
+         9,
+         10
+        ]
+       ],
+       "violations": 3
+      },
+      "observed_summary": "violations 3, n 556",
+      "passed": false,
+      "required": "violations <= 1 (>= 5 non-empty bins)",
+      "status": "FAILED"
+     },
+     {
+      "detail": "not passed (insufficient evidence): EXTREME n 244, LOW n 8 (each needs >= 30)",
+      "name": "CMP-2#RELAXED_P1",
+      "observed": {
+       "ci95_rate_extreme_rate_low_ratio": [
+        [
+         0.40659083906747456,
+         0.597460264434911
+        ],
+        [
+         0.07692307692307693,
+         1.0
+        ],
+        [
+         0.47368421052631576,
+         6.636401994629842
+        ]
+       ],
+       "n_extreme": 244,
+       "n_low": 8,
+       "n_low_with_1b_ii_marker": 0,
+       "n_low_without_marker": 8,
+       "n_undefined": 1240,
+       "rate_extreme": 0.5,
+       "rate_low": 0.25,
+       "ratio": 2.0
+      },
+      "observed_summary": "ratio 2, rate_extreme 0.5, rate_low 0.25",
+      "passed": null,
+      "required": "rate_EXTREME >= 2 x rate_LOW and rate_EXTREME > rate_LOW (each group >= 30)",
+      "status": "NOT PASSED (insufficient evidence)"
+     },
+     {
+      "detail": "not passed (insufficient evidence): EXTREME n 241, LOW n 8 (each needs >= 30)",
+      "name": "CMP-2#BALANCED_P1",
+      "observed": {
+       "ci95_rate_extreme_rate_low_ratio": [
+        [
+         0.40948275862068967,
+         0.6085692618806875
+        ],
+        [
+         0.07692307692307693,
+         1.0
+        ],
+        [
+         0.47942375183969205,
+         6.705681818181818
+        ]
+       ],
+       "n_extreme": 241,
+       "n_low": 8,
+       "n_low_with_1b_ii_marker": 0,
+       "n_low_without_marker": 8,
+       "n_undefined": 1328,
+       "rate_extreme": 0.5062240663900415,
+       "rate_low": 0.25,
+       "ratio": 2.024896265560166
+      },
+      "observed_summary": "ratio 2.025, rate_extreme 0.5062, rate_low 0.25",
+      "passed": null,
+      "required": "rate_EXTREME >= 2 x rate_LOW and rate_EXTREME > rate_LOW (each group >= 30)",
+      "status": "NOT PASSED (insufficient evidence)"
+     },
+     {
+      "detail": "not passed (insufficient evidence): EXTREME n 237, LOW n 8 (each needs >= 30)",
+      "name": "CMP-2#STRICT_P1",
+      "observed": {
+       "ci95_rate_extreme_rate_low_ratio": [
+        [
+         0.4166666666666667,
+         0.6088709677419355
+        ],
+        [
+         0.07692307692307693,
+         1.0
+        ],
+        [
+         0.4907749077490775,
+         6.6954887218045105
+        ]
+       ],
+       "n_extreme": 237,
+       "n_low": 8,
+       "n_low_with_1b_ii_marker": 0,
+       "n_low_without_marker": 8,
+       "n_undefined": 1238,
+       "rate_extreme": 0.510548523206751,
+       "rate_low": 0.25,
+       "ratio": 2.042194092827004
+      },
+      "observed_summary": "ratio 2.042, rate_extreme 0.5105, rate_low 0.25",
+      "passed": null,
+      "required": "rate_EXTREME >= 2 x rate_LOW and rate_EXTREME > rate_LOW (each group >= 30)",
+      "status": "NOT PASSED (insufficient evidence)"
+     }
+    ],
+    "halves": {
+     "H1": [
+      {
+       "detail": "3 violation(s) over 10 non-empty bins, n 116",
+       "indicator": "COMPOSITE",
+       "name": "CMP-1#RELAXED_P1",
+       "observed": {
+        "bins": [
+         {
+          "bin": 1,
+          "n": 12,
+          "score_max": 29.4,
+          "score_min": 17.9,
+          "touch_rate": 0.75
+         },
+         {
+          "bin": 2,
+          "n": 11,
+          "score_max": 34.1,
+          "score_min": 29.9,
+          "touch_rate": 0.5454545454545454
+         },
+         {
+          "bin": 3,
+          "n": 11,
+          "score_max": 41.3,
+          "score_min": 35.0,
+          "touch_rate": 0.5454545454545454
+         },
+         {
+          "bin": 4,
+          "n": 12,
+          "score_max": 52.5,
+          "score_min": 41.4,
+          "touch_rate": 0.5833333333333334
+         },
+         {
+          "bin": 5,
+          "n": 12,
+          "score_max": 60.7,
+          "score_min": 53.1,
+          "touch_rate": 0.5833333333333334
+         },
+         {
+          "bin": 6,
+          "n": 11,
+          "score_max": 67.9,
+          "score_min": 62.5,
+          "touch_rate": 0.7272727272727273
+         },
+         {
+          "bin": 7,
+          "n": 12,
+          "score_max": 75.8,
+          "score_min": 69.1,
+          "touch_rate": 0.4166666666666667
+         },
+         {
+          "bin": 8,
+          "n": 11,
+          "score_max": 79.7,
+          "score_min": 76.0,
+          "touch_rate": 0.5454545454545454
+         },
+         {
+          "bin": 9,
+          "n": 12,
+          "score_max": 86.5,
+          "score_min": 80.1,
+          "touch_rate": 0.5833333333333334
+         },
+         {
+          "bin": 10,
+          "n": 12,
+          "score_max": 95.4,
+          "score_min": 87.2,
+          "touch_rate": 0.25
+         }
+        ],
+        "n": 116,
+        "nonempty": 10,
+        "violating_pairs": [
+         [
+          1,
+          2
+         ],
+         [
+          6,
+          7
+         ],
+         [
+          9,
+          10
+         ]
+        ],
+        "violations": 3
+       },
+       "passed": false,
+       "reading": "would fail",
+       "required": "violations <= 1 (>= 5 non-empty bins)",
+       "scope": "H1"
+      },
+      {
+       "detail": "3 violation(s) over 10 non-empty bins, n 116",
+       "indicator": "COMPOSITE",
+       "name": "CMP-1#BALANCED_P1",
+       "observed": {
+        "bins": [
+         {
+          "bin": 1,
+          "n": 12,
+          "score_max": 29.4,
+          "score_min": 17.9,
+          "touch_rate": 0.75
+         },
+         {
+          "bin": 2,
+          "n": 11,
+          "score_max": 34.1,
+          "score_min": 29.9,
+          "touch_rate": 0.5454545454545454
+         },
+         {
+          "bin": 3,
+          "n": 11,
+          "score_max": 41.3,
+          "score_min": 35.0,
+          "touch_rate": 0.5454545454545454
+         },
+         {
+          "bin": 4,
+          "n": 12,
+          "score_max": 52.5,
+          "score_min": 41.4,
+          "touch_rate": 0.5833333333333334
+         },
+         {
+          "bin": 5,
+          "n": 12,
+          "score_max": 60.7,
+          "score_min": 53.1,
+          "touch_rate": 0.5833333333333334
+         },
+         {
+          "bin": 6,
+          "n": 11,
+          "score_max": 67.9,
+          "score_min": 62.5,
+          "touch_rate": 0.7272727272727273
+         },
+         {
+          "bin": 7,
+          "n": 12,
+          "score_max": 75.8,
+          "score_min": 69.1,
+          "touch_rate": 0.4166666666666667
+         },
+         {
+          "bin": 8,
+          "n": 11,
+          "score_max": 79.7,
+          "score_min": 76.0,
+          "touch_rate": 0.5454545454545454
+         },
+         {
+          "bin": 9,
+          "n": 12,
+          "score_max": 86.5,
+          "score_min": 80.1,
+          "touch_rate": 0.5833333333333334
+         },
+         {
+          "bin": 10,
+          "n": 12,
+          "score_max": 95.4,
+          "score_min": 87.2,
+          "touch_rate": 0.25
+         }
+        ],
+        "n": 116,
+        "nonempty": 10,
+        "violating_pairs": [
+         [
+          1,
+          2
+         ],
+         [
+          6,
+          7
+         ],
+         [
+          9,
+          10
+         ]
+        ],
+        "violations": 3
+       },
+       "passed": false,
+       "reading": "would fail",
+       "required": "violations <= 1 (>= 5 non-empty bins)",
+       "scope": "H1"
+      },
+      {
+       "detail": "3 violation(s) over 10 non-empty bins, n 116",
+       "indicator": "COMPOSITE",
+       "name": "CMP-1#STRICT_P1",
+       "observed": {
+        "bins": [
+         {
+          "bin": 1,
+          "n": 12,
+          "score_max": 29.4,
+          "score_min": 17.9,
+          "touch_rate": 0.75
+         },
+         {
+          "bin": 2,
+          "n": 11,
+          "score_max": 34.1,
+          "score_min": 29.9,
+          "touch_rate": 0.5454545454545454
+         },
+         {
+          "bin": 3,
+          "n": 11,
+          "score_max": 41.3,
+          "score_min": 35.0,
+          "touch_rate": 0.5454545454545454
+         },
+         {
+          "bin": 4,
+          "n": 12,
+          "score_max": 52.5,
+          "score_min": 41.4,
+          "touch_rate": 0.5833333333333334
+         },
+         {
+          "bin": 5,
+          "n": 12,
+          "score_max": 60.7,
+          "score_min": 53.1,
+          "touch_rate": 0.5833333333333334
+         },
+         {
+          "bin": 6,
+          "n": 11,
+          "score_max": 67.9,
+          "score_min": 62.5,
+          "touch_rate": 0.7272727272727273
+         },
+         {
+          "bin": 7,
+          "n": 12,
+          "score_max": 75.8,
+          "score_min": 69.1,
+          "touch_rate": 0.4166666666666667
+         },
+         {
+          "bin": 8,
+          "n": 11,
+          "score_max": 79.7,
+          "score_min": 76.0,
+          "touch_rate": 0.5454545454545454
+         },
+         {
+          "bin": 9,
+          "n": 12,
+          "score_max": 86.5,
+          "score_min": 80.1,
+          "touch_rate": 0.5833333333333334
+         },
+         {
+          "bin": 10,
+          "n": 12,
+          "score_max": 95.4,
+          "score_min": 87.2,
+          "touch_rate": 0.25
+         }
+        ],
+        "n": 116,
+        "nonempty": 10,
+        "violating_pairs": [
+         [
+          1,
+          2
+         ],
+         [
+          6,
+          7
+         ],
+         [
+          9,
+          10
+         ]
+        ],
+        "violations": 3
+       },
+       "passed": false,
+       "reading": "would fail",
+       "required": "violations <= 1 (>= 5 non-empty bins)",
+       "scope": "H1"
+      },
+      {
+       "detail": "not passed (insufficient evidence): EXTREME n 121, LOW n 1 (each needs >= 30)",
+       "indicator": "COMPOSITE",
+       "name": "CMP-2#RELAXED_P1",
+       "observed": {
+        "ci95_rate_extreme_rate_low_ratio": [
+         [
+          0.4017361111111111,
+          0.6749288617886179
+         ],
+         [
+          1.0,
+          1.0
+         ],
+         [
+          0.4017361111111111,
+          0.6749288617886179
+         ]
+        ],
+        "n_extreme": 121,
+        "n_low": 1,
+        "n_low_with_1b_ii_marker": 0,
+        "n_low_without_marker": 1,
+        "n_undefined": 3504,
+        "rate_extreme": 0.5371900826446281,
+        "rate_low": 1.0,
+        "ratio": 0.5371900826446281
+       },
+       "passed": null,
+       "reading": "not passed (insufficient evidence)",
+       "required": "rate_EXTREME >= 2 x rate_LOW and rate_EXTREME > rate_LOW (each group >= 30)",
+       "scope": "H1"
+      },
+      {
+       "detail": "not passed (insufficient evidence): EXTREME n 118, LOW n 1 (each needs >= 30)",
+       "indicator": "COMPOSITE",
+       "name": "CMP-2#BALANCED_P1",
+       "observed": {
+        "ci95_rate_extreme_rate_low_ratio": [
+         [
+          0.4128490227363383,
+          0.6899980620155037
+         ],
+         [
+          1.0,
+          1.0
+         ],
+         [
+          0.4128490227363383,
+          0.6899980620155037
+         ]
+        ],
+        "n_extreme": 118,
+        "n_low": 1,
+        "n_low_with_1b_ii_marker": 0,
+        "n_low_without_marker": 1,
+        "n_undefined": 3597,
+        "rate_extreme": 0.5508474576271186,
+        "rate_low": 1.0,
+        "ratio": 0.5508474576271186
+       },
+       "passed": null,
+       "reading": "not passed (insufficient evidence)",
+       "required": "rate_EXTREME >= 2 x rate_LOW and rate_EXTREME > rate_LOW (each group >= 30)",
+       "scope": "H1"
+      },
+      {
+       "detail": "not passed (insufficient evidence): EXTREME n 114, LOW n 1 (each needs >= 30)",
+       "indicator": "COMPOSITE",
+       "name": "CMP-2#STRICT_P1",
+       "observed": {
+        "ci95_rate_extreme_rate_low_ratio": [
+         [
+          0.42205459770114945,
+          0.697346002621232
+         ],
+         [
+          1.0,
+          1.0
+         ],
+         [
+          0.42205459770114945,
+          0.697346002621232
+         ]
+        ],
+        "n_extreme": 114,
+        "n_low": 1,
+        "n_low_with_1b_ii_marker": 0,
+        "n_low_without_marker": 1,
+        "n_undefined": 3535,
+        "rate_extreme": 0.5614035087719298,
+        "rate_low": 1.0,
+        "ratio": 0.5614035087719298
+       },
+       "passed": null,
+       "reading": "not passed (insufficient evidence)",
+       "required": "rate_EXTREME >= 2 x rate_LOW and rate_EXTREME > rate_LOW (each group >= 30)",
+       "scope": "H1"
+      }
+     ],
+     "H2": [
+      {
+       "detail": "4 violation(s) over 10 non-empty bins, n 440",
+       "indicator": "COMPOSITE",
+       "name": "CMP-1#RELAXED_P1",
+       "observed": {
+        "bins": [
+         {
+          "bin": 1,
+          "n": 44,
+          "score_max": 27.2,
+          "score_min": 13.2,
+          "touch_rate": 0.3181818181818182
+         },
+         {
+          "bin": 2,
+          "n": 44,
+          "score_max": 35.9,
+          "score_min": 27.8,
+          "touch_rate": 0.4772727272727273
+         },
+         {
+          "bin": 3,
+          "n": 44,
+          "score_max": 47.5,
+          "score_min": 36.1,
+          "touch_rate": 0.5227272727272727
+         },
+         {
+          "bin": 4,
+          "n": 44,
+          "score_max": 56.7,
+          "score_min": 47.7,
+          "touch_rate": 0.5681818181818182
+         },
+         {
+          "bin": 5,
+          "n": 43,
+          "score_max": 65.6,
+          "score_min": 57.3,
+          "touch_rate": 0.4883720930232558
+         },
+         {
+          "bin": 6,
+          "n": 44,
+          "score_max": 70.6,
+          "score_min": 65.8,
+          "touch_rate": 0.36363636363636365
+         },
+         {
+          "bin": 7,
+          "n": 44,
+          "score_max": 76.0,
+          "score_min": 70.7,
+          "touch_rate": 0.45454545454545453
+         },
+         {
+          "bin": 8,
+          "n": 44,
+          "score_max": 80.9,
+          "score_min": 76.2,
+          "touch_rate": 0.4772727272727273
+         },
+         {
+          "bin": 9,
+          "n": 45,
+          "score_max": 87.2,
+          "score_min": 81.0,
+          "touch_rate": 0.4444444444444444
+         },
+         {
+          "bin": 10,
+          "n": 44,
+          "score_max": 96.3,
+          "score_min": 87.6,
+          "touch_rate": 0.38636363636363635
+         }
+        ],
+        "n": 440,
+        "nonempty": 10,
+        "violating_pairs": [
+         [
+          4,
+          5
+         ],
+         [
+          5,
+          6
+         ],
+         [
+          8,
+          9
+         ],
+         [
+          9,
+          10
+         ]
+        ],
+        "violations": 4
+       },
+       "passed": false,
+       "reading": "would fail",
+       "required": "violations <= 1 (>= 5 non-empty bins)",
+       "scope": "H2"
+      },
+      {
+       "detail": "4 violation(s) over 10 non-empty bins, n 440",
+       "indicator": "COMPOSITE",
+       "name": "CMP-1#BALANCED_P1",
+       "observed": {
+        "bins": [
+         {
+          "bin": 1,
+          "n": 44,
+          "score_max": 27.2,
+          "score_min": 13.2,
+          "touch_rate": 0.3181818181818182
+         },
+         {
+          "bin": 2,
+          "n": 44,
+          "score_max": 35.9,
+          "score_min": 27.8,
+          "touch_rate": 0.4772727272727273
+         },
+         {
+          "bin": 3,
+          "n": 44,
+          "score_max": 47.5,
+          "score_min": 36.1,
+          "touch_rate": 0.5227272727272727
+         },
+         {
+          "bin": 4,
+          "n": 44,
+          "score_max": 56.7,
+          "score_min": 47.7,
+          "touch_rate": 0.5681818181818182
+         },
+         {
+          "bin": 5,
+          "n": 43,
+          "score_max": 65.6,
+          "score_min": 57.3,
+          "touch_rate": 0.4883720930232558
+         },
+         {
+          "bin": 6,
+          "n": 44,
+          "score_max": 70.6,
+          "score_min": 65.8,
+          "touch_rate": 0.36363636363636365
+         },
+         {
+          "bin": 7,
+          "n": 44,
+          "score_max": 76.0,
+          "score_min": 70.7,
+          "touch_rate": 0.45454545454545453
+         },
+         {
+          "bin": 8,
+          "n": 44,
+          "score_max": 80.9,
+          "score_min": 76.2,
+          "touch_rate": 0.4772727272727273
+         },
+         {
+          "bin": 9,
+          "n": 45,
+          "score_max": 87.2,
+          "score_min": 81.0,
+          "touch_rate": 0.4444444444444444
+         },
+         {
+          "bin": 10,
+          "n": 44,
+          "score_max": 96.3,
+          "score_min": 87.6,
+          "touch_rate": 0.38636363636363635
+         }
+        ],
+        "n": 440,
+        "nonempty": 10,
+        "violating_pairs": [
+         [
+          4,
+          5
+         ],
+         [
+          5,
+          6
+         ],
+         [
+          8,
+          9
+         ],
+         [
+          9,
+          10
+         ]
+        ],
+        "violations": 4
+       },
+       "passed": false,
+       "reading": "would fail",
+       "required": "violations <= 1 (>= 5 non-empty bins)",
+       "scope": "H2"
+      },
+      {
+       "detail": "4 violation(s) over 10 non-empty bins, n 440",
+       "indicator": "COMPOSITE",
+       "name": "CMP-1#STRICT_P1",
+       "observed": {
+        "bins": [
+         {
+          "bin": 1,
+          "n": 44,
+          "score_max": 27.2,
+          "score_min": 13.2,
+          "touch_rate": 0.3181818181818182
+         },
+         {
+          "bin": 2,
+          "n": 44,
+          "score_max": 35.9,
+          "score_min": 27.8,
+          "touch_rate": 0.4772727272727273
+         },
+         {
+          "bin": 3,
+          "n": 44,
+          "score_max": 47.5,
+          "score_min": 36.1,
+          "touch_rate": 0.5227272727272727
+         },
+         {
+          "bin": 4,
+          "n": 44,
+          "score_max": 56.7,
+          "score_min": 47.7,
+          "touch_rate": 0.5681818181818182
+         },
+         {
+          "bin": 5,
+          "n": 43,
+          "score_max": 65.6,
+          "score_min": 57.3,
+          "touch_rate": 0.4883720930232558
+         },
+         {
+          "bin": 6,
+          "n": 44,
+          "score_max": 70.6,
+          "score_min": 65.8,
+          "touch_rate": 0.36363636363636365
+         },
+         {
+          "bin": 7,
+          "n": 44,
+          "score_max": 76.0,
+          "score_min": 70.7,
+          "touch_rate": 0.45454545454545453
+         },
+         {
+          "bin": 8,
+          "n": 44,
+          "score_max": 80.9,
+          "score_min": 76.2,
+          "touch_rate": 0.4772727272727273
+         },
+         {
+          "bin": 9,
+          "n": 45,
+          "score_max": 87.2,
+          "score_min": 81.0,
+          "touch_rate": 0.4444444444444444
+         },
+         {
+          "bin": 10,
+          "n": 44,
+          "score_max": 96.3,
+          "score_min": 87.6,
+          "touch_rate": 0.38636363636363635
+         }
+        ],
+        "n": 440,
+        "nonempty": 10,
+        "violating_pairs": [
+         [
+          4,
+          5
+         ],
+         [
+          5,
+          6
+         ],
+         [
+          8,
+          9
+         ],
+         [
+          9,
+          10
+         ]
+        ],
+        "violations": 4
+       },
+       "passed": false,
+       "reading": "would fail",
+       "required": "violations <= 1 (>= 5 non-empty bins)",
+       "scope": "H2"
+      },
+      {
+       "detail": "not passed (insufficient evidence): EXTREME n 123, LOW n 7 (each needs >= 30)",
+       "indicator": "COMPOSITE",
+       "name": "CMP-2#RELAXED_P1",
+       "observed": {
+        "ci95_rate_extreme_rate_low_ratio": [
+         [
+          0.3449490043710539,
+          0.6078431372549019
+         ],
+         [
+          0.06666666666666667,
+          1.0
+         ],
+         [
+          0.4439203354297694,
+          6.786206896551724
+         ]
+        ],
+        "n_extreme": 123,
+        "n_low": 7,
+        "n_low_with_1b_ii_marker": 0,
+        "n_low_without_marker": 7,
+        "n_undefined": 3618,
+        "rate_extreme": 0.4634146341463415,
+        "rate_low": 0.14285714285714285,
+        "ratio": 3.2439024390243905
+       },
+       "passed": null,
+       "reading": "not passed (insufficient evidence)",
+       "required": "rate_EXTREME >= 2 x rate_LOW and rate_EXTREME > rate_LOW (each group >= 30)",
+       "scope": "H2"
+      },
+      {
+       "detail": "not passed (insufficient evidence): EXTREME n 123, LOW n 7 (each needs >= 30)",
+       "indicator": "COMPOSITE",
+       "name": "CMP-2#BALANCED_P1",
+       "observed": {
+        "ci95_rate_extreme_rate_low_ratio": [
+         [
+          0.3469387755102041,
+          0.6095368558382257
+         ],
+         [
+          0.06666666666666667,
+          1.0
+         ],
+         [
+          0.4298756468680003,
+          6.79884892086331
+         ]
+        ],
+        "n_extreme": 123,
+        "n_low": 7,
+        "n_low_with_1b_ii_marker": 0,
+        "n_low_without_marker": 7,
+        "n_undefined": 3566,
+        "rate_extreme": 0.4634146341463415,
+        "rate_low": 0.14285714285714285,
+        "ratio": 3.2439024390243905
+       },
+       "passed": null,
+       "reading": "not passed (insufficient evidence)",
+       "required": "rate_EXTREME >= 2 x rate_LOW and rate_EXTREME > rate_LOW (each group >= 30)",
+       "scope": "H2"
+      },
+      {
+       "detail": "not passed (insufficient evidence): EXTREME n 123, LOW n 7 (each needs >= 30)",
+       "indicator": "COMPOSITE",
+       "name": "CMP-2#STRICT_P1",
+       "observed": {
+        "ci95_rate_extreme_rate_low_ratio": [
+         [
+          0.3453419147224457,
+          0.6086956521739131
+         ],
+         [
+          0.06666666666666667,
+          1.0
+         ],
+         [
+          0.43632092739475287,
+          6.77838345864661
+         ]
+        ],
+        "n_extreme": 123,
+        "n_low": 7,
+        "n_low_with_1b_ii_marker": 0,
+        "n_low_without_marker": 7,
+        "n_undefined": 3492,
+        "rate_extreme": 0.4634146341463415,
+        "rate_low": 0.14285714285714285,
+        "ratio": 3.2439024390243905
+       },
+       "passed": null,
+       "reading": "not passed (insufficient evidence)",
+       "required": "rate_EXTREME >= 2 x rate_LOW and rate_EXTREME > rate_LOW (each group >= 30)",
+       "scope": "H2"
+      }
+     ],
+     "note": "reported only: the halves have no veto (\u00a71.4)"
+    },
+    "indicator": "COMPOSITE",
+    "label": "PROVISIONAL",
+    "prereg_sha256_matches": true,
+    "reason": "COMPOSITE PROVISIONAL \u2014 Stage 6 calibration failed: CMP-1#RELAXED_P1: violations 3, n 556 (required violations <= 1 (>= 5 non-empty bins)); CMP-1#BALANCED_P1: violations 3, n 556 (required violations <= 1 (>= 5 non-empty bins)); CMP-1#STRICT_P1: violations 3, n 556 (required violations <= 1 (>= 5 non-empty bins)); CMP-2#RELAXED_P1: ratio 2, rate_extreme 0.5, rate_low 0.25 (required rate_EXTREME >= 2 x rate_LOW and rate_EXTREME > rate_LOW (each group >= 30)) \u2014 insufficient evidence; CMP-2#BALANCED_P1: ratio 2.025, rate_extreme 0.5062, rate_low 0.25 (required rate_EXTREME >= 2 x rate_LOW and rate_EXTREME > rate_LOW (each group >= 30)) \u2014 insufficient evidence; CMP-2#STRICT_P1: ratio 2.042, rate_extreme 0.5105, rate_low 0.25 (required rate_EXTREME >= 2 x rate_LOW and rate_EXTREME > rate_LOW (each group >= 30)) \u2014 insufficient evidence; run 2026-11-14 #3",
+    "reconstruction_run_key": "ceaa1fe42e6d1144eef46b717ad313162ddedc288f2945f2d1e7e8e22b1a01b7",
+    "recorded_at": "2026-11-14T19:23:32+00:00",
+    "report_sha256": "2263b50f697f263880712cd1cd9c48389431b40e2a8f61418176dc9ee26be80c",
+    "row_id": 3,
+    "run_id": "ECAL-c461229d8c87b1107462976b",
+    "scope": "Iron-condor composite per profile (RELAXED_P1, BALANCED_P1, STRICT_P1; all three must pass) against the s7_structure_sample touch outcome (\u00a73.4, \u00a74.3). Rule 1b (both tiers, 1b(i) and the 1b(ii) marker) stays PROVISIONAL whatever this verdict: no criterion for rule 1b is pre-registered (\u00a74.3); a COMPOSITE VALIDATED label never extends to rule 1b, and is shown only on days whose SER label is VALIDATED (\u00a76).",
+    "scope_note": "rule 1b excluded",
+    "verdict": "PROVISIONAL"
+   },
+   "SER": {
+    "config_hash_matches": true,
+    "criteria": [
+     {
+      "detail": "IC 0.035237 (required >= 0.15), p 0.290500 (required < 0.01), n 1157",
+      "name": "SER-1.IC",
+      "observed": {
+       "ci95": [
+        -0.029139333846482634,
+        0.10186103521343787
+       ],
+       "ic": 0.035236865116823536,
+       "n": 1157,
+       "n_undefined": 0,
+       "p": 0.2905,
+       "p_L10": 0.2926,
+       "p_L42": 0.2668,
+       "p_naive_spearmanr": 0.2310541369865286
+      },
+      "observed_summary": "ic 0.03524, p 0.2905, n 1157",
+      "passed": false,
+      "required": "IC >= 0.15 and two-sided bootstrap p < 0.01",
+      "status": "FAILED"
+     },
+     {
+      "detail": "ratio 1.097910 (required >= 1.8); top n 117 (SER >= 83.1), bottom n 133 (SER <= 0.0)",
+      "name": "SER-2.TAILRATIO",
+      "observed": {
+       "ci95_mean_top_mean_bottom_ratio": [
+        [
+         0.0054478775157730894,
+         0.008011186362363048
+        ],
+        [
+         0.004894266960431997,
+         0.0078005254088845165
+        ],
+        [
+         0.8186699882551259,
+         1.435162394022793
+        ]
+       ],
+       "m": 116,
+       "mean_bottom": 0.006285257506226691,
+       "mean_top": 0.006900645203316093,
+       "n": 1157,
+       "n_bottom": 133,
+       "n_top": 117,
+       "n_undefined": 0,
+       "ratio": 1.097909703218961,
+       "v_hi": 83.1,
+       "v_lo": 0.0
+      },
+      "observed_summary": "ratio 1.098, n 1157",
+      "passed": false,
+      "required": "mean(y1 | T) >= 1.8 x mean(y1 | B)",
+      "status": "FAILED"
+     },
+     {
+      "detail": "AUC 0.537756 (required >= 0.65), E=1 226, E=0 931",
+      "name": "SER-3.AUC",
+      "observed": {
+       "auc": 0.5377555773124341,
+       "ci95": [
+        0.49713994523789773,
+        0.5779336241751514
+       ],
+       "n_event": 226,
+       "n_non_event": 931,
+       "n_undefined": 0
+      },
+      "observed_summary": "auc 0.5378",
+      "passed": false,
+      "required": "AUC >= 0.65 (each class >= 30 sessions)",
+      "status": "FAILED"
+     }
+    ],
+    "halves": {
+     "H1": [
+      {
+       "detail": "IC 0.003102 (required >= 0.15), p 0.938100 (required < 0.01), n 642",
+       "indicator": "SER",
+       "name": "SER-1.IC",
+       "observed": {
+        "ci95": [
+         -0.07448202544739642,
+         0.08349841906730936
+        ],
+        "ic": 0.0031017487838068407,
+        "n": 642,
+        "n_undefined": 0,
+        "p": 0.9381,
+        "p_L10": 0.9506,
+        "p_L42": 0.9304,
+        "p_naive_spearmanr": 0.9374794322907858
+       },
+       "passed": false,
+       "reading": "would fail",
+       "required": "IC >= 0.15 and two-sided bootstrap p < 0.01",
+       "scope": "H1"
+      },
+      {
+       "detail": "ratio 0.852868 (required >= 1.8); top n 66 (SER >= 82.6), bottom n 80 (SER <= 0.0)",
+       "indicator": "SER",
+       "name": "SER-2.TAILRATIO",
+       "observed": {
+        "ci95_mean_top_mean_bottom_ratio": [
+         [
+          0.005118561581147448,
+          0.00781765751222099
+         ],
+         [
+          0.005477474506088078,
+          0.009388261714023793
+         ],
+         [
+          0.6568189494162673,
+          1.1975762760467876
+         ]
+        ],
+        "m": 65,
+        "mean_bottom": 0.007394316869030327,
+        "mean_top": 0.006306379571124038,
+        "n": 642,
+        "n_bottom": 80,
+        "n_top": 66,
+        "n_undefined": 0,
+        "ratio": 0.852868450571424,
+        "v_hi": 82.6,
+        "v_lo": 0.0
+       },
+       "passed": false,
+       "reading": "would fail",
+       "required": "mean(y1 | T) >= 1.8 x mean(y1 | B)",
+       "scope": "H1"
+      },
+      {
+       "detail": "AUC 0.521796 (required >= 0.65), E=1 124, E=0 518",
+       "indicator": "SER",
+       "name": "SER-3.AUC",
+       "observed": {
+        "auc": 0.521795989537925,
+        "ci95": [
+         0.46996451516554,
+         0.5722384386588536
+        ],
+        "n_event": 124,
+        "n_non_event": 518,
+        "n_undefined": 0
+       },
+       "passed": false,
+       "reading": "would fail",
+       "required": "AUC >= 0.65 (each class >= 30 sessions)",
+       "scope": "H1"
+      }
+     ],
+     "H2": [
+      {
+       "detail": "IC 0.078233 (required >= 0.15), p 0.128900 (required < 0.01), n 515",
+       "indicator": "SER",
+       "name": "SER-1.IC",
+       "observed": {
+        "ci95": [
+         -0.025097076782118276,
+         0.18185710959042534
+        ],
+        "ic": 0.07823274984815407,
+        "n": 515,
+        "n_undefined": 0,
+        "p": 0.1289,
+        "p_L10": 0.1344,
+        "p_L42": 0.1152,
+        "p_naive_spearmanr": 0.07609806109467904
+       },
+       "passed": false,
+       "reading": "would fail",
+       "required": "IC >= 0.15 and two-sided bootstrap p < 0.01",
+       "scope": "H2"
+      },
+      {
+       "detail": "ratio 1.469950 (required >= 1.8); top n 52 (SER >= 84.3), bottom n 53 (SER <= 0.0)",
+       "indicator": "SER",
+       "name": "SER-2.TAILRATIO",
+       "observed": {
+        "ci95_mean_top_mean_bottom_ratio": [
+         [
+          0.00490942448820191,
+          0.009348480293490266
+         ],
+         [
+          0.0034097992892926136,
+          0.00609495616789568
+         ],
+         [
+          0.9524838578100271,
+          2.2543881148637883
+         ]
+        ],
+        "m": 52,
+        "mean_bottom": 0.004611205637843844,
+        "mean_top": 0.006778243816937244,
+        "n": 515,
+        "n_bottom": 53,
+        "n_top": 52,
+        "n_undefined": 0,
+        "ratio": 1.4699504531545218,
+        "v_hi": 84.3,
+        "v_lo": 0.0
+       },
+       "passed": false,
+       "reading": "would fail",
+       "required": "mean(y1 | T) >= 1.8 x mean(y1 | B)",
+       "scope": "H2"
+      },
+      {
+       "detail": "AUC 0.555595 (required >= 0.65), E=1 102, E=0 413",
+       "indicator": "SER",
+       "name": "SER-3.AUC",
+       "observed": {
+        "auc": 0.5555951194036937,
+        "ci95": [
+         0.49102375785985486,
+         0.6194414518331159
+        ],
+        "n_event": 102,
+        "n_non_event": 413,
+        "n_undefined": 0
+       },
+       "passed": false,
+       "reading": "would fail",
+       "required": "AUC >= 0.65 (each class >= 30 sessions)",
+       "scope": "H2"
+      }
+     ],
+     "note": "reported only: the halves have no veto (\u00a71.4)"
+    },
+    "indicator": "SER",
+    "label": "PROVISIONAL",
+    "prereg_sha256_matches": true,
+    "reason": "SER PROVISIONAL \u2014 Stage 6 calibration failed: SER-1.IC: ic 0.03524, p 0.2905, n 1157 (required IC >= 0.15 and two-sided bootstrap p < 0.01); SER-2.TAILRATIO: ratio 1.098, n 1157 (required mean(y1 | T) >= 1.8 x mean(y1 | B)); SER-3.AUC: auc 0.5378 (required AUC >= 0.65 (each class >= 30 sessions)); run 2026-11-14 #1",
+    "reconstruction_run_key": "ceaa1fe42e6d1144eef46b717ad313162ddedc288f2945f2d1e7e8e22b1a01b7",
+    "recorded_at": "2026-11-14T19:23:32+00:00",
+    "report_sha256": "2263b50f697f263880712cd1cd9c48389431b40e2a8f61418176dc9ee26be80c",
+    "row_id": 1,
+    "run_id": "ECAL-c461229d8c87b1107462976b",
+    "scope": "Scheduled Event Risk on the gate's v1 calendar (seven gate types) at T(D) = 15:00 IST; validates 'SER on gate-type events' only (pre-registration \u00a72.2): every non-gate base weight, the earnings / BEA / IN_CPI-IIP / budget-survey family rules, status factors other than CONFIRMED and the SOURCE CONFLICT downgrade stay PROVISIONAL. Display: VALIDATED on a day only when every cluster contributing w_c > 0 is a gate type (\u00a76).",
+    "scope_note": "gate-type events only",
+    "verdict": "PROVISIONAL"
+   },
+   "SV": {
+    "config_hash_matches": true,
+    "criteria": [
+     {
+      "detail": "IC -0.183101 (required >= 0.1), p 0.180700 (required < 0.05), n 178",
+      "name": "SV-1.IC",
+      "observed": {
+       "ci95": [
+        -0.4443850493436315,
+        0.0924789800935789
+       ],
+       "ic": -0.18310072708290365,
+       "n": 178,
+       "n_undefined": 0,
+       "p": 0.1807,
+       "p_L10": 0.1469,
+       "p_L42": 0.1686,
+       "p_naive_spearmanr": 0.01443004653338253
+      },
+      "observed_summary": "ic -0.1831, p 0.1807, n 178",
+      "passed": false,
+      "required": "IC >= 0.1 and two-sided p < 0.05 on the SER < 25 subset (>= 100 sessions)",
+      "status": "FAILED"
+     }
+    ],
+    "halves": {
+     "H1": [
+      {
+       "detail": "not passed (insufficient evidence): subset n 44 < 100",
+       "indicator": "SV",
+       "name": "SV-1.IC",
+       "observed": {
+        "ci95": [
+         -0.724102623408313,
+         0.2513550614452516
+        ],
+        "ic": -0.31588963069011883,
+        "n": 44,
+        "n_undefined": 2465,
+        "p": 0.437,
+        "p_L10": 0.356,
+        "p_L42": 0.4683,
+        "p_naive_spearmanr": 0.03671930621258131
+       },
+       "passed": null,
+       "reading": "not passed (insufficient evidence)",
+       "required": "IC >= 0.1 and two-sided p < 0.05 on the SER < 25 subset (>= 100 sessions)",
+       "scope": "H1"
+      }
+     ],
+     "H2": [
+      {
+       "detail": "IC -0.183923 (required >= 0.1), p 0.260400 (required < 0.05), n 134",
+       "indicator": "SV",
+       "name": "SV-1.IC",
+       "observed": {
+        "ci95": [
+         -0.4946903322328536,
+         0.14527358628645817
+        ],
+        "ic": -0.183923496959281,
+        "n": 134,
+        "n_undefined": 0,
+        "p": 0.2604,
+        "p_L10": 0.2363,
+        "p_L42": 0.2464,
+        "p_naive_spearmanr": 0.03339478004829791
+       },
+       "passed": false,
+       "reading": "would fail",
+       "required": "IC >= 0.1 and two-sided p < 0.05 on the SER < 25 subset (>= 100 sessions)",
+       "scope": "H2"
+      }
+     ],
+     "note": "reported only: the halves have no veto (\u00a71.4)"
+    },
+    "indicator": "SV",
+    "label": "PROVISIONAL",
+    "prereg_sha256_matches": true,
+    "reason": "SV PROVISIONAL \u2014 Stage 6 calibration failed: SV-1.IC: ic -0.1831, p 0.1807, n 178 (required IC >= 0.1 and two-sided p < 0.05 on the SER < 25 subset (>= 100 sessions)); run 2026-11-14 #2",
+    "reconstruction_run_key": "ceaa1fe42e6d1144eef46b717ad313162ddedc288f2945f2d1e7e8e22b1a01b7",
+    "recorded_at": "2026-11-14T19:23:32+00:00",
+    "report_sha256": "2263b50f697f263880712cd1cd9c48389431b40e2a8f61418176dc9ee26be80c",
+    "row_id": 2,
+    "run_id": "ECAL-c461229d8c87b1107462976b",
+    "scope": "Surprise Vulnerability on the SER < 25 subset against next-5-session Yang-Zhang vol over the same-day HAR forecast (pre-registration \u00a73.3, \u00a74.2); components as reconstructed point-in-time (\u00a72.3).",
+    "scope_note": "SER < 25 subset",
+    "verdict": "PROVISIONAL"
+   }
+  },
+  "live_config_hash": "30b0761d76dc5af91d75d390b6d815b82547f537aa86e6c1381ed57e27ecf968",
+  "prereg_sha256": "e91d595f30572560e7c4b2b0fc1d4914ee44c4e093921913863120ab96111c42",
+  "rows_present": true,
+  "rule_1b": {
+   "label": "PROVISIONAL",
+   "reason": "rule 1b (both tiers) stays PROVISIONAL whatever the COMPOSITE verdict: no criterion for rule 1b is pre-registered (pre-registration \u00a74.3); its touch rates are reported only",
+   "reported_rates": {
+    "BALANCED_P1": {
+     "1b_i": {
+      "ci95_rate_a_rate_b_ratio": [
+       [
+        0.2833333333333333,
+        0.5636363636363636
+       ],
+       [
+        0.07142857142857142,
+        1.0
+       ],
+       [
+        0.3664558781258983,
+        5.913737811484288
+       ]
+      ],
+      "group_a": "rule 1b(i) structures",
+      "group_b": "LOW band, no marker",
+      "label": "PROVISIONAL",
+      "n_a": 74,
+      "n_b": 8,
+      "n_undefined": 1269,
+      "note": "reported only: rule 1b stays PROVISIONAL (\u00a74.3)",
+      "rate_a": 0.4189189189189189,
+      "rate_b": 0.25,
+      "ratio": 1.6756756756756757,
+      "reading": "rule 1b(i) structures = composites whose rule_fired is '1b' (the rule 1b(i) override decided the composite; a 1b(i) event under a rule-1 INCOMPLETE composite is not counted); comparison = state OK, band LOW, no rule 1b(ii) marker"
+     },
+     "1b_ii": {
+      "ci95_rate_a_rate_b_ratio": [
+       [
+        0.4375,
+        0.6030994346524774
+       ],
+       [
+        0.32914771400859705,
+        0.571507356106146
+       ],
+       [
+        0.9049616941721439,
+        1.5623254322776223
+       ]
+      ],
+      "group_a": "rule 1b(ii)-marked structures",
+      "group_b": "unmarked structures of the same band",
+      "label": "PROVISIONAL",
+      "n_a": 327,
+      "n_b": 326,
+      "n_undefined": 0,
+      "note": "reported only: rule 1b stays PROVISIONAL (\u00a74.3)",
+      "per_band": {
+       "ELEVATED": {
+        "n_marked": 45,
+        "n_unmarked": 52,
+        "rate_marked": 0.5555555555555556,
+        "rate_unmarked": 0.5576923076923077
+       },
+       "EXTREME": {
+        "n_marked": 175,
+        "n_unmarked": 66,
+        "rate_marked": 0.5314285714285715,
+        "rate_unmarked": 0.4393939393939394
+       },
+       "HIGH": {
+        "n_marked": 101,
+        "n_unmarked": 85,
+        "rate_marked": 0.504950495049505,
+        "rate_unmarked": 0.4117647058823529
+       },
+       "LOW": {
+        "n_marked": 0,
+        "n_unmarked": 8,
+        "rate_marked": null,
+        "rate_unmarked": 0.25
+       },
+       "MODERATE": {
+        "n_marked": 6,
+        "n_unmarked": 115,
+        "rate_marked": 0.16666666666666666,
+        "rate_unmarked": 0.4782608695652174
+       }
+      },
+      "rate_a": 0.5198776758409785,
+      "rate_b": 0.44785288609052654,
+      "ratio": 1.1608224307298387,
+      "reading": "marked = composites carrying the rule 1b(ii) marker with a band (any state); 'unmarked structures of the same band' = the unmarked touch rate per band, weighted by the marked structures' band mix (direct standardisation); a marked band with no unmarked structure makes the statistic undefined"
+     }
+    },
+    "RELAXED_P1": {
+     "1b_i": {
+      "ci95_rate_a_rate_b_ratio": [
+       [
+        0.2857142857142857,
+        0.5600329670329666
+       ],
+       [
+        0.07692307692307693,
+        1.0
+       ],
+       [
+        0.3695401337792642,
+        5.878955696202523
+       ]
+      ],
+      "group_a": "rule 1b(i) structures",
+      "group_b": "LOW band, no marker",
+      "label": "PROVISIONAL",
+      "n_a": 74,
+      "n_b": 8,
+      "n_undefined": 1321,
+      "note": "reported only: rule 1b stays PROVISIONAL (\u00a74.3)",
+      "rate_a": 0.4189189189189189,
+      "rate_b": 0.25,
+      "ratio": 1.6756756756756757,
+      "reading": "rule 1b(i) structures = composites whose rule_fired is '1b' (the rule 1b(i) override decided the composite; a 1b(i) event under a rule-1 INCOMPLETE composite is not counted); comparison = state OK, band LOW, no rule 1b(ii) marker"
+     },
+     "1b_ii": {
+      "ci95_rate_a_rate_b_ratio": [
+       [
+        0.43500739113616266,
+        0.5980722658634865
+       ],
+       [
+        0.328912911044978,
+        0.5725862524842358
+       ],
+       [
+        0.8991264311355934,
+        1.5506701327980685
+       ]
+      ],
+      "group_a": "rule 1b(ii)-marked structures",
+      "group_b": "unmarked structures of the same band",
+      "label": "PROVISIONAL",
+      "n_a": 330,
+      "n_b": 326,
+      "n_undefined": 0,
+      "note": "reported only: rule 1b stays PROVISIONAL (\u00a74.3)",
+      "per_band": {
+       "ELEVATED": {
+        "n_marked": 45,
+        "n_unmarked": 52,
+        "rate_marked": 0.5555555555555556,
+        "rate_unmarked": 0.5576923076923077
+       },
+       "EXTREME": {
+        "n_marked": 178,
+        "n_unmarked": 66,
+        "rate_marked": 0.5224719101123596,
+        "rate_unmarked": 0.4393939393939394
+       },
+       "HIGH": {
+        "n_marked": 101,
+        "n_unmarked": 85,
+        "rate_marked": 0.504950495049505,
+        "rate_unmarked": 0.4117647058823529
+       },
+       "LOW": {
+        "n_marked": 0,
+        "n_unmarked": 8,
+        "rate_marked": null,
+        "rate_unmarked": 0.25
+       },
+       "MODERATE": {
+        "n_marked": 6,
+        "n_unmarked": 115,
+        "rate_marked": 0.16666666666666666,
+        "rate_unmarked": 0.4782608695652174
+       }
+      },
+      "rate_a": 0.5151515151515151,
+      "rate_b": 0.44777598657510304,
+      "ratio": 1.1504670428884456,
+      "reading": "marked = composites carrying the rule 1b(ii) marker with a band (any state); 'unmarked structures of the same band' = the unmarked touch rate per band, weighted by the marked structures' band mix (direct standardisation); a marked band with no unmarked structure makes the statistic undefined"
+     }
+    },
+    "STRICT_P1": {
+     "1b_i": {
+      "ci95_rate_a_rate_b_ratio": [
+       [
+        0.2910529344073648,
+        0.5753424657534246
+       ],
+       [
+        0.07692307692307693,
+        1.0
+       ],
+       [
+        0.3779471544715447,
+        6.047715268886043
+       ]
+      ],
+      "group_a": "rule 1b(i) structures",
+      "group_b": "LOW band, no marker",
+      "label": "PROVISIONAL",
+      "n_a": 72,
+      "n_b": 8,
+      "n_undefined": 1253,
+      "note": "reported only: rule 1b stays PROVISIONAL (\u00a74.3)",
+      "rate_a": 0.4305555555555556,
+      "rate_b": 0.25,
+      "ratio": 1.7222222222222223,
+      "reading": "rule 1b(i) structures = composites whose rule_fired is '1b' (the rule 1b(i) override decided the composite; a 1b(i) event under a rule-1 INCOMPLETE composite is not counted); comparison = state OK, band LOW, no rule 1b(ii) marker"
+     },
+     "1b_ii": {
+      "ci95_rate_a_rate_b_ratio": [
+       [
+        0.44096972062119755,
+        0.6066214927393551
+       ],
+       [
+        0.3331856650959857,
+        0.5807146066048393
+       ],
+       [
+        0.9015196972433283,
+        1.5559582259960378
+       ]
+      ],
+      "group_a": "rule 1b(ii)-marked structures",
+      "group_b": "unmarked structures of the same band",
+      "label": "PROVISIONAL",
+      "n_a": 324,
+      "n_b": 325,
+      "n_undefined": 0,
+      "note": "reported only: rule 1b stays PROVISIONAL (\u00a74.3)",
+      "per_band": {
+       "ELEVATED": {
+        "n_marked": 45,
+        "n_unmarked": 52,
+        "rate_marked": 0.5555555555555556,
+        "rate_unmarked": 0.5576923076923077
+       },
+       "EXTREME": {
+        "n_marked": 172,
+        "n_unmarked": 65,
+        "rate_marked": 0.5348837209302325,
+        "rate_unmarked": 0.4461538461538462
+       },
+       "HIGH": {
+        "n_marked": 101,
+        "n_unmarked": 85,
+        "rate_marked": 0.504950495049505,
+        "rate_unmarked": 0.4117647058823529
+       },
+       "LOW": {
+        "n_marked": 0,
+        "n_unmarked": 8,
+        "rate_marked": null,
+        "rate_unmarked": 0.25
+       },
+       "MODERATE": {
+        "n_marked": 6,
+        "n_unmarked": 115,
+        "rate_marked": 0.16666666666666666,
+        "rate_unmarked": 0.4782608695652174
+       }
+      },
+      "rate_a": 0.5216049382716049,
+      "rate_b": 0.4515198021485319,
+      "ratio": 1.1552205147804744,
+      "reading": "marked = composites carrying the rule 1b(ii) marker with a band (any state); 'unmarked structures of the same band' = the unmarked touch rate per band, weighted by the marked structures' band mix (direct standardisation); a marked band with no unmarked structure makes the statistic undefined"
+     }
+    }
+   }
+  },
+  "tail_risk": {
+   "calibrated": false,
+   "note": "Tail Risk is not calibrated by Stage 6 (registry states only, pre-registration \u00a70)"
+  }
+ }
+}

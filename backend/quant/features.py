@@ -186,6 +186,12 @@ def _oi_metrics(rows, forward: float):
 
 def _event_flag(events: list, expiry_date: dt.date, today_date: dt.date) -> float:
     """Max impact-weight for events between today and expiry (inclusive)."""
+    # LEGACY PATH, DECISION OPEN (comment only; behaviour unchanged): `events`
+    # comes from the legacy event_calendar table (0 rows, no writer), so this
+    # returns 0.0 and regime R6 never fires.  Whether to retire this path or
+    # repoint it at event_calendar_v1 with PIT known_by() is the user's
+    # decision -- see docs/CALENDAR_TRADING_RULES_INTEGRATION.md §12.  Do not
+    # repopulate the legacy table (non-PIT data into feature_snapshot.event_flag).
     if not events:
         return 0.0
     max_w = 0.0
