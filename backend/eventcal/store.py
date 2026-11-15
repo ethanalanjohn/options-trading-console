@@ -286,6 +286,28 @@ def record_fetch_failure(db: Session, *, source_id: str, url: str, outcome: str,
     return row
 
 
+def record_detection(db: Session, *, source_id: str, url: str, outcome: str,
+                     content_sha256: Optional[str], events_seen: int,
+                     fetched_at: Optional[dt.datetime | str] = None,
+                     http_status: Optional[int] = 200,
+                     latency_ms: Optional[int] = None) -> EventFetchLogV2:
+    """A successful poll of a DETECTION channel (RBI_PRESS_RSS: press-release
+    items, no forward calendar) — ONE append-only fetch-log row, never an
+    event_v2 head or revision.  events_seen = items the channel's filter
+    matched; events_new / events_revised are 0 by construction.  Written
+    inside a SAVEPOINT like store.ingest, so a failed insert leaves nothing."""
+    if outcome not in ("ok", "unchanged"):
+        raise StoreError(f"detection outcome must be 'ok' or 'unchanged', not {outcome!r}")
+    with db.begin_nested():
+        row = EventFetchLogV2(source_id=source_id, url=url, http_status=http_status, outcome=outcome,
+                              fetched_at=_canon(fetched_at) if fetched_at is not None else utc_now_iso(),
+                              content_sha256=content_sha256, events_seen=events_seen, events_new=0,
+                              events_revised=0, latency_ms=latency_ms)
+        db.add(row)
+        db.flush()
+    return row
+
+
 def _match_head(db: Session, ev: NormalizedEvent) -> Optional[EventV2]:
     """The existing head this assertion is about: the fetcher's stable
     uid_hint when given, else the (event_type, event_date) head (dedup rule 1:
@@ -510,6 +532,6 @@ def as_of_from(revisions, backfilled, instant: dt.datetime | str) -> dict[str, E
 
 __all__ = ["StoreError", "TransitionError", "allowed_transition", "register_source", "get_head",
            "is_manual_source", "latest_official_revision", "MANUAL_SOURCE_PREFIX", "OVERRIDE_FIELDS",
-           "revisions_of", "insert_event", "revise_event", "record_fetch_failure", "ingest",
+           "revisions_of", "insert_event", "revise_event", "record_fetch_failure", "record_detection", "ingest",
            "revision_kind_counts", "VERIFY_NOTE", "REOPEN_NOTE", "reopens_manual_cancel",
            "as_of", "as_of_from", "utc_now_iso"]

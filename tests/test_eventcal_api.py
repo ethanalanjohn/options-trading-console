@@ -472,10 +472,15 @@ def test_health_honest_states_and_never_fetched(client):
     for sid in ["BEA_JSON", "BLS_SCHEDULE", "FED_FOMC", "MOSPI_ARC", "RBI_MPC_SCHEDULE",
                 "RBI_PRESS_RSS", "ECB_GC_CALENDAR", "BOE_MPC_DATES", "BOJ_MPM_SCHEDULE"]:
         assert sid in by_id, sid
-    # the detection channel was registered but never fetched: an honest state, not OK
+    # the detection channel is polled too (ingest_run.run_detection): this DB
+    # only replayed its saved feed, so it is REPLAY_ONLY like the feeds — one
+    # fetch-log row, zero calendar events, never a live success
     rss = by_id["RBI_PRESS_RSS"]
-    assert rss["state"] == "NEVER_FETCHED"
-    assert rss["last_fetch"] is None and rss["last_success"] is None
+    assert rss["state"] == "REPLAY_ONLY", rss["state"]
+    assert rss["last_fetch"]["url"].startswith("fixture:rbi_press_rss.xml")
+    assert rss["last_fetch"]["outcome"] in ("ok", "unchanged")
+    assert (rss["last_fetch"]["events_new"], rss["last_fetch"]["events_revised"]) == (0, 0)
+    assert rss["last_success"] is None
     # this DB was seeded ONLY by offline-fixture replays: never a live success —
     # REPLAY_ONLY, the replay rows labelled as such, no live last_success
     for sid in ["BEA_JSON", "BLS_SCHEDULE", "FED_FOMC", "MOSPI_ARC", "RBI_MPC_SCHEDULE",
@@ -733,14 +738,15 @@ def test_cli_summary_matches_fixture_goldens_then_all_unchanged(tmp_path, capsys
     assert set(rows) == set(FIXTURE_GOLDENS)               # every feed reported, none dropped
     for label, n in FIXTURE_GOLDENS.items():
         assert rows[label] == ("ok", n, n, 0, 0), label    # outcome, seen, new, revised, unchanged
-    assert f"9 feed(s): 9 succeeded, 0 FAILED; events new {total}, revised 0, unchanged 0" in out1
+    # 9 feeds + the RBI_PRESS_RSS detection poll (one row, zero events)
+    assert f"10 feed(s): 10 succeeded, 0 FAILED; events new {total}, revised 0, unchanged 0" in out1
 
     assert eventcal_ingest.main(["--db", str(dbp), "--offline-fixtures"]) == 0
     out2 = capsys.readouterr().out
     rows = _summary_rows(out2)
     for label, n in FIXTURE_GOLDENS.items():
         assert rows[label] == ("unchanged", n, 0, 0, n), label
-    assert f"9 feed(s): 9 succeeded, 0 FAILED; events new 0, revised 0, unchanged {total}" in out2
+    assert f"10 feed(s): 10 succeeded, 0 FAILED; events new 0, revised 0, unchanged {total}" in out2
 
     # the printed numbers are the DB's numbers
     from backend.eventcal.models import EventRevisionV2
@@ -751,7 +757,8 @@ def test_cli_summary_matches_fixture_goldens_then_all_unchanged(tmp_path, capsys
         outcomes = [r.outcome for r in s.execute(select(EventFetchLogV2)
                                                  .order_by(EventFetchLogV2.id)).scalars()]
     eng.dispose()
-    assert outcomes == ["ok"] * len(FIXTURE_GOLDENS) + ["unchanged"] * len(FIXTURE_GOLDENS)
+    n = len(FIXTURE_GOLDENS) + 1                           # + the detection poll's row
+    assert outcomes == ["ok"] * n + ["unchanged"] * n
 
 
 # ── §5.3: an enrichment failure never blanks the expiry ladder ───────────────

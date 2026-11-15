@@ -8,7 +8,11 @@ eventcal/jobs.py — Stage-5 scheduled operation of the event-calendar ingestion
                             quarterly) since its last LIVE fetch attempt in
                             event_fetch_log_v2 runs through store.ingest —
                             exactly the CLI's code path (eventcal/ingest_run.py),
-                            one feed's failure isolated from the next.
+                            one feed's failure isolated from the next; then
+                            every DUE detection channel (RBI_PRESS_RSS, daily)
+                            is polled by ingest_run.run_detection — one
+                            fetch-log row, never an event — under the same
+                            cadence / DISABLED / BLOCKED gating.
     eventcal_horizon_watch  daily 07:35 IST: feed health's horizon checks
                             (gate-type contiguous coverage, the gate's session
                             list end, source schedule horizons — 15 sessions)
@@ -16,7 +20,8 @@ eventcal/jobs.py — Stage-5 scheduled operation of the event-calendar ingestion
                             the same warnings on every read.
     eventcal_verify         weekly Sun 08:00 IST: every enabled feed re-fetched
                             regardless of cadence through the store's verify
-                            path (last_verified stamps), provider-conflict
+                            path (last_verified stamps; detection channels
+                            are not verified — they assert no events), provider-conflict
                             records (eventcal/conflicts.py), the head <->
                             revision consistency check (data-quality §3) and
                             the v1 seed-pipeline verification pass
@@ -96,6 +101,14 @@ _LOCK = threading.Lock()
 
 # Indirections so tests can pin the DB, the clock and the feeds.
 FEEDS: Sequence[IR.Feed] = IR.FEEDS
+DETECTIONS: Sequence[IR.Detection] = IR.DETECTIONS
+
+
+def _detections() -> list:
+    """Detection channels the refresh polls (one a test's FEEDS already
+    stands in for is left to that feed)."""
+    feed_ids = {f.source_id for f in FEEDS}
+    return [d for d in DETECTIONS if d.source_id not in feed_ids]
 
 
 def get_session():
@@ -273,11 +286,15 @@ def eventcal_refresh_job(trigger: str = "cron", now: Optional[dt.datetime] = Non
     try:
         with get_session() as db:
             IR.register_sources(db)
-            plan = source_plan(db, started, FEEDS)
+            dets = _detections()
+            plan = source_plan(db, started, [*FEEDS, *dets])
             due = [f for f in FEEDS if plan.get(f.source_id, {}).get("run")]
+            due_det = [d.source_id for d in dets if plan.get(d.source_id, {}).get("run")]
             for sid, p in plan.items():
                 log.info("%s [%s] %s: %s", JOB_REFRESH, trigger, sid, p["reason"])
             rows = IR.run_feeds(db, due, fetched_at=now) if due else []
+            if due_det:                                    # detection poll: fetch-log row only, never events
+                rows += IR.run_detections(db, due_det, fetched_at=now, detections=dets)
             _log_rows(JOB_REFRESH, rows)
             outcome = _feed_outcome(rows)
             totals = IR.summary_totals(rows)
@@ -562,7 +579,7 @@ def eventcal_verify_source_job(source_id: str, trigger: str = "manual", now: Opt
         _LOCK.release()
 
 
-__all__ = ["CADENCE_DAYS", "VERIFY_EVERY_DAYS", "JOB_REFRESH", "JOB_VERIFY", "JOB_HORIZON", "JOB_VERIFY_SOURCE",
+__all__ = ["DETECTIONS", "CADENCE_DAYS", "VERIFY_EVERY_DAYS", "JOB_REFRESH", "JOB_VERIFY", "JOB_HORIZON", "JOB_VERIFY_SOURCE",
            "eventcal_verify_source_job", "run_job_alerts",
            "source_plan", "eventcal_refresh_job", "eventcal_verify_job", "eventcal_horizon_watch_job",
            "eventcal_startup_catchup", "eventcal_seed_verify_job", "JOB_SEED_VERIFY", "verify_due", "horizon_watch_due", "head_consistency",

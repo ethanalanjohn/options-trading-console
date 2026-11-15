@@ -257,6 +257,9 @@ def queue_verify_source(db: Session, source_id: str, *, entered_by: str, reason:
     if db.execute(select(EventSourceV2).where(EventSourceV2.source_id == source_id)).scalar_one_or_none() is None:
         raise LookupError(f"unknown source {source_id!r} (not in event_source_v2)")
     feeds = [f.label for f in IR.FEEDS if f.source_id == source_id]
+    if not feeds and source_id in IR.DETECTION_SOURCE_IDS:
+        raise AdminError(f"{source_id} is a detection channel (no calendar events): nothing to verify; "
+                         f"re-poll it with `python -m scripts.eventcal_ingest --db <db> --source {source_id}`")
     if not feeds:
         raise AdminError(f"{source_id} has no automated feed (a manual source): nothing to verify")
     if source_id in service.config_disabled_sources():

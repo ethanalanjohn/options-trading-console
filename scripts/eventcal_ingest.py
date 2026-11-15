@@ -25,6 +25,12 @@ store.ingest path with zero network — the mode the API tests seed from.
 --verify runs the weekly verify pass by hand (re-fetch, last_verified stamps,
 provider-conflict detection) — the eventcal_verify job's code.
 
+Detection channels (RBI_PRESS_RSS: press-release RSS, no forward calendar) are
+polled after the feeds — ingest_run.run_detection: one fetch-log row, zero
+events — on a plain run (or --source RBI_PRESS_RSS), replayed from
+tests/fixtures/eventcal/rbi_press_rss.xml under --offline-fixtures, and
+skipped under --verify (nothing to verify).
+
 Every register entry (EVENT_SOURCE_REGISTER.md) is upserted into
 event_source_v2 first, so /api/calendar/health reports a source that was
 registered but never fetched as NEVER_FETCHED instead of omitting it.
@@ -77,12 +83,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = p.parse_args(argv)
 
     feeds = FEEDS
+    detections = list(IR.DETECTION_SOURCE_IDS)
     if args.source:
         wanted = {s.upper() for s in args.source}
         unknown = wanted - set(KNOWN_SOURCE_IDS)
         if unknown:
             p.error(f"unknown --source {sorted(unknown)}; known: {KNOWN_SOURCE_IDS}")
         feeds = [f for f in FEEDS if f.source_id in wanted]
+        detections = [d for d in detections if d in wanted]
+    skipped_detections = detections if args.verify else []
+    if args.verify:                                        # a detection channel has nothing to verify
+        detections = []
 
     db_path = Path(args.db)
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -96,12 +107,17 @@ def main(argv: Optional[list[str]] = None) -> int:
         _register_sources(db)
         rows = IR.run_feeds(db, feeds, offline=args.offline_fixtures, manifest_=manifest,
                             fixtures_dir=fixtures_dir, verify=args.verify)
+        if detections:
+            rows += IR.run_detections(db, detections, offline=args.offline_fixtures,
+                                      fixtures_dir=fixtures_dir)
         conflicts = None
         if args.verify:
             from backend.eventcal import conflicts as CF
             conflicts = CF.record_conflicts(db, entered_by="manual:eventcal_ingest --verify")
             db.commit()
     _print_summary(rows)
+    for sid in skipped_detections:
+        print(f"-- {sid}: skipped under --verify (detection channel: no calendar events to verify)")
     if conflicts is not None:
         print(f"-- conflicts: {conflicts['detected']} detected, {len(conflicts['opened'])} opened, "
               f"{len(conflicts['closed'])} closed, {conflicts['open']} open")

@@ -20,12 +20,25 @@ printed as "revised".  Each summary row now carries
               or a weekly eventcal_verify stamp of an identical assertion)
 derived from event_revision_v2 by fetch_log_id (store.revision_kind_counts) —
 the numbers are the DB's numbers, never re-derived.
+
+Detection channels (DETECTIONS; today only RBI_PRESS_RSS) are polled by the
+same callers but are NOT feeds: they assert no forward calendar, so they never
+go through run_fetch / store.ingest (whose contract is 'events or raise').
+run_detection() fetches (or replays) the channel, applies its keyword filter
+and writes exactly ONE event_fetch_log_v2 row (store.record_detection: 'ok',
+or 'unchanged' when the content sha equals the last success of the same kind
+— live vs replay), events_seen = filter matches, new/revised = 0, and never an
+event_v2 head or revision.  Failures are logged exactly as run_fetch logs them
+(parse_failed / blocked / timeout) and committed, so feed health reads the
+channel like any other source.
 """
 from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import time
 import tomllib
+import urllib.error
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional, Sequence
@@ -54,7 +67,7 @@ from .service import REPLAY_URL_PREFIX  # noqa: E402
 # ── source register rows (EVENT_SOURCE_REGISTER.md, verified 2026-11-13) ──────
 # Upserted (insert-if-absent) so feed health can name every source honestly,
 # including ones never fetched (RBI_PRESS_RSS is a detection channel with no
-# forward calendar: registered, not ingested here).
+# forward calendar: polled by run_detection below, never ingested as events).
 
 REGISTER = [
     dict(source_id="BEA_JSON", name="US BEA release-dates JSON", tier=1, country="USA",
@@ -85,7 +98,8 @@ REGISTER = [
          country="India", url=rbi_mod.RSS_URL, feed_type="rss",
          access_policy="public feed, generic UA", refresh_cadence="daily",
          verified_at="2026-11-13",
-         notes="confirmation/detection only — no forward calendar; not ingested by this CLI"),
+         notes="confirmation/detection only — no forward calendar; polled (run_detection), "
+               "fetch-logged, never ingested as events"),
     dict(source_id="ECB_GC_CALENDAR", name="ECB Governing Council meeting calendar", tier=1,
          country="Eurozone", url=EcbGcFetcher.url, feed_type="html",
          access_policy="public page, generic UA", refresh_cadence="weekly",
@@ -145,7 +159,24 @@ FEEDS = [
 ]
 
 
-KNOWN_SOURCE_IDS = sorted({f.source_id for f in FEEDS})
+# ── detection channels (polled + fetch-logged; never ingested as events) ─────
+
+@dataclass(frozen=True)
+class Detection:
+    source_id: str
+    label: str
+    fixture: str                     # file under tests/fixtures/eventcal/
+    manifest_key: str                # MANIFEST.toml section
+    url: str
+
+
+DETECTIONS = (
+    Detection(rbi_mod.RSS_SOURCE_ID, rbi_mod.RSS_SOURCE_ID, "rbi_press_rss.xml", "rbi_press_rss",
+              rbi_mod.RSS_URL),
+)
+DETECTION_SOURCE_IDS = tuple(d.source_id for d in DETECTIONS)
+
+KNOWN_SOURCE_IDS = sorted({f.source_id for f in FEEDS} | set(DETECTION_SOURCE_IDS))
 
 
 def manifest(fixtures_dir: Path = FIXTURES) -> dict:
@@ -280,6 +311,146 @@ def run_feeds(db, feeds: Sequence[Feed], **kw) -> list[dict]:
 SUCCESS_OUTCOMES = ("ok", "unchanged")
 
 
+# ── detection poll ────────────────────────────────────────────────────────────
+
+MATCHES_KEPT = 10                     # matched items echoed into the summary (titles only)
+
+
+def _is_replay_url(url: Optional[str]) -> bool:
+    return (url or "").lower().startswith(REPLAY_URL_PREFIX.lower())
+
+
+def _last_success_sha(db, source_id: str, *, replay: bool) -> Optional[str]:
+    """content_sha256 of the source's latest 'ok'/'unchanged' row of the same
+    kind (live rows for a live poll, replay rows for a replay)."""
+    rows = db.execute(select(EventFetchLogV2)
+                      .where(EventFetchLogV2.source_id == source_id,
+                             EventFetchLogV2.outcome.in_(SUCCESS_OUTCOMES))
+                      .order_by(EventFetchLogV2.id.desc())).scalars()
+    for r in rows:
+        if _is_replay_url(r.url) == replay:
+            return r.content_sha256
+    return None
+
+
+def _manifest_entry(path: Path, det: Detection) -> Optional[dict]:
+    """The MANIFEST.toml row of a replayed detection fixture (next to it), if any."""
+    try:
+        man = manifest(path.parent)
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    entry = man.get(det.manifest_key)
+    if entry and entry.get("file", path.name) == path.name:
+        return entry
+    return next((e for e in man.values() if isinstance(e, dict) and e.get("file") == path.name), None)
+
+
+def detection_row(det: Detection, log, items, matched) -> dict:
+    """A detection poll's summary row, in the feed summary's shape: seen =
+    keyword-filter matches; new / revised / verified / unchanged are 0 — a
+    detection channel asserts no events."""
+    return {"label": det.label, "source_id": det.source_id, "outcome": log.outcome, "kind": "detection",
+            "seen": log.events_seen, "new": 0, "revised": 0, "verified": 0, "unchanged": 0,
+            "revised_by_kind": {}, "fetch_log_id": log.id, "error": None,
+            "items": len(items), "mpc_related": [{"title": it.title, "pub_ts_utc": it.pub_ts_utc,
+                                                  "link": it.link} for it in matched[:MATCHES_KEPT]],
+            "note": f"detection only: {len(items)} item(s), {len(matched)} MPC-related; no events written"}
+
+
+def run_detection(db, *, fetched_at: Optional[dt.datetime] = None,
+                  offline_path: Optional[Path | str] = None,
+                  det: Optional["Detection"] = None) -> dict:
+    """Poll the RBI press-release RSS detection channel (or replay
+    `offline_path`, a saved copy of the feed) and write exactly ONE
+    event_fetch_log_v2 row; NEVER an event_v2 head or revision.
+
+    Success: outcome 'ok', or 'unchanged' when the content sha equals the
+    latest success of the same kind (live / replay); events_seen = number of
+    MPC-related items (rbi.mpc_related), events_new = events_revised = 0.
+    A replay is logged under REPLAY_URL_PREFIX (feed health: REPLAY_ONLY, never
+    OK) at its MANIFEST.toml fetched_at, after the manifest sha check.
+    Failure: ParseError -> parse_failed; HTTP 402/403/429 -> blocked; other
+    HTTPError / URLError / OSError / timeout -> timeout (run_fetch's rules),
+    committed via persist_failure.  NEVER raises: a failure is a FAILED
+    summary row, the session left usable.  `det` defaults to DETECTIONS[0]
+    (RBI_PRESS_RSS, the only channel and the only live client today)."""
+    det = det or DETECTIONS[0]
+    before = 0
+    replay = offline_path is not None
+    url = det.url
+    try:
+        before = max_log_id(db, det.source_id)
+        if replay:
+            path = Path(offline_path)
+            url = f"{REPLAY_URL_PREFIX}{path.name} (offline-fixture replay of {det.url})"
+            entry = _manifest_entry(path, det) or {}
+            if fetched_at is None and entry.get("fetched_at_utc"):
+                fetched_at = dt.datetime.fromisoformat(entry["fetched_at_utc"].replace("Z", "+00:00"))
+            http_status = entry.get("http_status")
+            raw = path.read_bytes()
+            sha = hashlib.sha256(raw).hexdigest()
+            latency_ms = None
+            if entry.get("sha256") and sha != entry["sha256"]:
+                msg = (f"fixture sha256 mismatch: {path.name} is {sha}, MANIFEST.toml "
+                       f"[{det.manifest_key}] says {entry['sha256']} — fixture changed without its "
+                       "manifest row; not parsed")
+                store.record_fetch_failure(db, source_id=det.source_id, url=url, outcome="parse_failed",
+                                           error=msg, fetched_at=fetched_at)
+                raise RuntimeError(msg)
+            try:
+                items = rbi_mod.parse_rss(raw)
+            except Exception as exc:
+                store.record_fetch_failure(db, source_id=det.source_id, url=url, outcome="parse_failed",
+                                           error=f"{type(exc).__name__}: {exc}", fetched_at=fetched_at,
+                                           http_status=http_status)
+                raise
+        else:
+            client = rbi_mod.RbiPressRss()
+            t0 = time.monotonic()
+            try:
+                items, sha, http_status = client.fetch_items()
+            except ParseError as exc:                      # run_fetch's failure contract, verbatim
+                store.record_fetch_failure(db, source_id=det.source_id, url=url, outcome="parse_failed",
+                                           error=str(exc), fetched_at=fetched_at)
+                raise
+            except urllib.error.HTTPError as exc:
+                store.record_fetch_failure(db, source_id=det.source_id, url=url,
+                                           outcome="blocked" if exc.code in BLOCKED_HTTP_STATUSES else "timeout",
+                                           error=f"{type(exc).__name__}: {exc}", fetched_at=fetched_at,
+                                           http_status=exc.code)
+                raise
+            except (TimeoutError, OSError) as exc:
+                store.record_fetch_failure(db, source_id=det.source_id, url=url, outcome="timeout",
+                                           error=f"{type(exc).__name__}: {exc}", fetched_at=fetched_at)
+                raise
+            latency_ms = int((time.monotonic() - t0) * 1000)
+        matched = rbi_mod.mpc_related(items)
+        last = _last_success_sha(db, det.source_id, replay=replay)
+        outcome = "unchanged" if last is not None and last == sha else "ok"
+        log = store.record_detection(db, source_id=det.source_id, url=url, outcome=outcome,
+                                     content_sha256=sha, events_seen=len(matched), fetched_at=fetched_at,
+                                     http_status=http_status, latency_ms=latency_ms)
+        db.commit()
+        return detection_row(det, log, items, matched)
+    except Exception as exc:
+        extra = persist_failure(db, det, before, exc, url=url, fetched_at=fetched_at)
+        return failed_row(det, exc, extra)
+
+
+def run_detections(db, ids: Optional[Sequence[str]] = None, *, offline: bool = False,
+                   fixtures_dir: Path = FIXTURES, fetched_at: Optional[dt.datetime] = None,
+                   detections: Optional[Sequence["Detection"]] = None) -> list[dict]:
+    """Every detection channel in `ids` (default all) of `detections`
+    (default DETECTIONS), each isolated."""
+    rows = []
+    for det in (DETECTIONS if detections is None else detections):
+        if ids is not None and det.source_id not in ids:
+            continue
+        rows.append(run_detection(db, fetched_at=fetched_at, det=det,
+                                  offline_path=(fixtures_dir / det.fixture) if offline else None))
+    return rows
+
+
 def summary_totals(rows: Sequence[dict]) -> dict:
     ok = [r for r in rows if r["outcome"] in SUCCESS_OUTCOMES]
     tot = lambda k: sum(r.get(k) or 0 for r in ok)         # noqa: E731
@@ -293,7 +464,7 @@ def format_summary(rows: Sequence[dict]) -> str:
     lines = [f"{'source':<24} {'outcome':<14} {'seen':>5} {'new':>5} {'revised':>7} {'unchanged':>9} "
              f"{'verified':>8}  note"]
     for r in rows:
-        note = (r.get("error") or "")[:100]
+        note = (r.get("error") or r.get("note") or "")[:100]
         kinds = r.get("revised_by_kind") or {}
         if kinds:
             note = (" ".join(f"{k}={n}" for k, n in kinds.items()) + ("; " + note if note else ""))[:100]
@@ -307,7 +478,8 @@ def format_summary(rows: Sequence[dict]) -> str:
     return "\n".join(lines)
 
 
-__all__ = ["REGISTER", "Feed", "FEEDS", "KNOWN_SOURCE_IDS", "FIXTURES", "REPLAY_URL_PREFIX",
+__all__ = ["REGISTER", "Feed", "FEEDS", "Detection", "DETECTIONS", "DETECTION_SOURCE_IDS",
+           "run_detection", "run_detections", "detection_row", "KNOWN_SOURCE_IDS", "FIXTURES", "REPLAY_URL_PREFIX",
            "manifest", "register_sources", "summary_row", "replay_url", "run_offline", "run_online",
            "max_log_id", "persist_failure", "failed_row", "run_feed", "run_feeds", "summary_totals",
            "format_summary", "SUCCESS_OUTCOMES"]

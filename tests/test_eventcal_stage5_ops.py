@@ -134,6 +134,7 @@ def wired(monkeypatch):
                 s.close()
         monkeypatch.setattr(jobs, "get_session", gs)
         monkeypatch.setattr(jobs, "FEEDS", feeds)
+        monkeypatch.setattr(jobs, "DETECTIONS", ())       # the real RSS poll is network: never here
         monkeypatch.setattr(jobs, "_now", lambda: state["now"].astimezone(UTC))
         monkeypatch.setattr(store, "utc_now_iso",
                             lambda: state["now"].astimezone(UTC).isoformat(timespec="seconds"))

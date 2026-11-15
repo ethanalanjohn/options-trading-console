@@ -559,6 +559,7 @@ def wired(tmp_path, monkeypatch):
             s.close()
     monkeypatch.setattr(jobs, "get_session", gs)
     monkeypatch.setattr(jobs, "FEEDS", [])
+    monkeypatch.setattr(jobs, "DETECTIONS", ())           # the real RSS poll is network: never here
     monkeypatch.setattr(jobs, "_now", lambda: state["now"])
     monkeypatch.setattr(SV, "_now", lambda: state["now"])
     yield state
