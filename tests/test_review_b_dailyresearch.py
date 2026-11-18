@@ -149,8 +149,9 @@ class TestRunnerTransactions:
         eng = _wal_engine(tmp_path, "conc.db")
         days = SESSIONS[:6]
         _bhav(eng, [d for d in days if d != dt.date(2026, 10, 29)])
-        rules = ["IRON_CONDOR_V1_BALANCED", "IRON_CONDOR_V1_STRICT", "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH",
-                 "IRON_CONDOR_V1_RELAXED_NOFORECAST"][:n_rules]
+        # one template per run: pinned to version 4 (NOFORECAST has no version 5, A17)
+        rules = ["IRON_CONDOR_V1_BALANCED@4", "IRON_CONDOR_V1_STRICT@4", "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@4",
+                 "IRON_CONDOR_V1_RELAXED_NOFORECAST@4"][:n_rules]
         w = Writer(str(tmp_path / "conc.db"))
         w.start()
         try:
@@ -263,7 +264,8 @@ class TestPrimariesUnaffected:
         assert len(got) == 12 and not set(R_IDS) & {r.rule_id for r in registry.RULE_VERSIONS}
         versions = sorted({r.version for r in registry.RULE_VERSIONS})
         assert versions[:3] == [1, 2, 3]
-        assert len(registry.RULE_VERSIONS) == 12 * len(versions)          # 12 variants per version
+        # 12 variants per version 1-4; version 5 (A17): 3 primaries + 3 NOADX15
+        assert len(registry.RULE_VERSIONS) == sum(12 if v <= 4 else 6 for v in versions)
         for v in versions:                                                # the family exists for each
             assert [r.rule_id for r in registry.research_rules(v)] == list(R_IDS)
         for rid in PINNED_HASHES:

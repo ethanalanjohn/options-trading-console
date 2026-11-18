@@ -325,6 +325,15 @@ IV_MEASURE_ATM = "atm"
 IV_MEASURE_SHORT_STRIKES_MEAN = "short_strikes_mean"
 IV_PREMIUM_MEASURES: tuple[str, ...] = (IV_MEASURE_ATM, IV_MEASURE_SHORT_STRIKES_MEAN)
 
+# Version 5 (A17, 2026-11-18): the clock on which the iv_premium gate compares
+# the implied vol with the RV forecast, and the horizon of that gate's RV term.
+IV_CLOCK_TRADING_WEIGHTED_RAW = "trading_weighted_raw"   # v1-v4: stored IV as solved (legacy default)
+IV_CLOCK_SESSION_MATCHED = "session_matched"             # v5: IV rescaled to per-return units (A17)
+IV_PREMIUM_CLOCKS: tuple[str, ...] = (IV_CLOCK_TRADING_WEIGHTED_RAW, IV_CLOCK_SESSION_MATCHED)
+IV_RV_HORIZON_TIME_EXIT = "decision_to_time_exit"        # v1-v4: sessions D..E (legacy default)
+IV_RV_HORIZON_EXPIRY = "decision_to_expiry"              # v5: sessions D..X (A17)
+IV_PREMIUM_RV_HORIZONS: tuple[str, ...] = (IV_RV_HORIZON_TIME_EXIT, IV_RV_HORIZON_EXPIRY)
+
 # Field metadata for a field ADDED after versions were registered: the
 # canonical JSON (and so every hash) omits the field while it holds this
 # legacy default, so the versions defined before it existed keep their
@@ -349,10 +358,29 @@ class ForecastQualityRule:
     #                         decision snapshot / session the legs came from;
     #                         needs the strikes gate to have passed
     iv_premium_measure: str = field(default=IV_MEASURE_ATM, metadata={OMIT_IF_LEGACY_DEFAULT: True})
+    # Version 5 (A17, 2026-11-18):
+    #   iv_premium_clock      "trading_weighted_raw" (v1-v4, legacy default, omitted
+    #                         from their canonical JSON): the stored IV as solved on
+    #                         the trading_weighted_252 clock.  "session_matched"
+    #                         (v5): IV × sqrt(T_used·252 / N), N = close-to-close
+    #                         return units from the IV's as_of to settlement, so the
+    #                         implied variance is on the RV forecast's per-return clock.
+    #   iv_premium_rv_horizon "decision_to_time_exit" (v1-v4, legacy default):
+    #                         h = sessions D..E.  "decision_to_expiry" (v5):
+    #                         h = return dates D..X.  Governs ONLY the RV term of
+    #                         the iv_premium gate (never the S7 inputs / marks).
+    iv_premium_clock: str = field(default=IV_CLOCK_TRADING_WEIGHTED_RAW, metadata={OMIT_IF_LEGACY_DEFAULT: True})
+    iv_premium_rv_horizon: str = field(default=IV_RV_HORIZON_TIME_EXIT, metadata={OMIT_IF_LEGACY_DEFAULT: True})
 
     def __post_init__(self):
         _need(self.iv_premium_measure in IV_PREMIUM_MEASURES,
               f"iv_premium_measure must be one of {IV_PREMIUM_MEASURES}, got {self.iv_premium_measure!r}")
+        _need(self.iv_premium_clock in IV_PREMIUM_CLOCKS,
+              f"iv_premium_clock must be one of {IV_PREMIUM_CLOCKS}, got {self.iv_premium_clock!r}")
+        _need(self.iv_premium_rv_horizon in IV_PREMIUM_RV_HORIZONS,
+              f"iv_premium_rv_horizon must be one of {IV_PREMIUM_RV_HORIZONS}, got {self.iv_premium_rv_horizon!r}")
+        _need(self.iv_premium_clock != IV_CLOCK_SESSION_MATCHED or self.iv_premium_measure == IV_MEASURE_SHORT_STRIKES_MEAN,
+              "the session_matched IV clock is defined for the short_strikes_mean measure only (A17)")
 
 
 @dataclass(frozen=True)
@@ -405,9 +433,21 @@ class StrategyTemplate:
     stress_event: StressEventDefinition
     cost_model_id: str
     execution_assumptions_id: str
+    # Version 5 (A17, 2026-11-18): the toggleable entry gates this template's
+    # rule HAS.  A gate not listed is absent from the rule (never evaluated,
+    # never recorded) — not "unavailable" and not "disabled".  Legacy default
+    # = every toggleable gate (v1-v4), omitted from their canonical JSON.
+    entry_gates: tuple[str, ...] = field(default=TOGGLEABLE_GATES, metadata={OMIT_IF_LEGACY_DEFAULT: True})
 
     def __post_init__(self):
         _need(self.structure == "iron_condor", f"unsupported structure {self.structure!r}")
+        bad = [g for g in self.entry_gates if g not in TOGGLEABLE_GATES]
+        _need(bool(self.entry_gates) and not bad,
+              f"{self.template_id}: entry_gates must be a non-empty subset of {TOGGLEABLE_GATES}, got "
+              f"{list(self.entry_gates)}")
+        _need(len(set(self.entry_gates)) == len(self.entry_gates), f"{self.template_id}: entry_gates has duplicates")
+        # canonical order, so the hash does not depend on how the file lists them
+        object.__setattr__(self, "entry_gates", tuple(g for g in TOGGLEABLE_GATES if g in self.entry_gates))
         from .status import is_valid_status
 
         def walk(obj: Any, path: str) -> None:
@@ -599,9 +639,14 @@ class RuleVersion:
         _need(self.kind in KINDS, f"kind must be one of {KINDS}")
         _need((self.kind == "ablation") == (self.ablation_of is not None),
               "an ablation names the primary it ablates (ablation_of); a primary does not")
+        tg = self.template.entry_gates
         if self.kind == "primary":
-            _need(set(self.profile.enabled_gates) == set(TOGGLEABLE_GATES),
-                  f"{self.rule_id}: a primary rule must enable every entry gate")
+            # v1-v4: the profile enables all six gates = the template's six.
+            # v5 (A17): the template has three; the reused P1 profile enables
+            # all six, and the three the template lacks are ABSENT (the
+            # profile's stress / touch / EV values are inert, see gates).
+            _need(set(tg) <= set(self.profile.enabled_gates),
+                  f"{self.rule_id}: a primary rule must enable every entry gate of its template")
             _need(self.research is None, f"{self.rule_id}: a primary rule cannot carry a research regime")
         ids = [a.id for a in self.assumptions]
         _need(len(ids) == len(set(ids)), "duplicate assumption ids")
@@ -653,7 +698,21 @@ class RuleVersion:
 
     @property
     def disabled_gates(self) -> tuple[str, ...]:
-        return tuple(g for g in TOGGLEABLE_GATES if g not in self.profile.enabled_gates)
+        """Gates the template HAS that this profile switches off (v1-v4: of all
+        six; v5: of template.entry_gates — an absent gate is not 'disabled')."""
+        return tuple(g for g in self.template.entry_gates if g not in self.profile.enabled_gates)
+
+    @property
+    def gates(self) -> tuple[str, ...]:
+        """The toggleable entry gates this rule version EVALUATES: the
+        template's entry_gates that the profile enables (v1-v4: the profile's
+        enabled_gates; v5: never stress / touch / EV)."""
+        return tuple(g for g in self.template.entry_gates if g in self.profile.enabled_gates)
+
+    @property
+    def absent_gates(self) -> tuple[str, ...]:
+        """Toggleable gates that are not part of this rule at all (v5, A17)."""
+        return tuple(g for g in TOGGLEABLE_GATES if g not in self.template.entry_gates)
 
     def summary(self) -> dict:
         return {

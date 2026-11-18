@@ -49,6 +49,12 @@ IST = pytz.timezone("Asia/Kolkata")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PREREG_PATH = REPO_ROOT / "docs" / "S7_PREREGISTRATION.md"
 PREREG_RELPATH = "docs/S7_PREREGISTRATION.md"
+# The rule version the S7 models (STRESS / TOUCH / EV) are built on and bound
+# to (registry rows #3-#8; eventcal.calibration.FROZEN_S7_RULES_REF names
+# IRON_CONDOR_V1_BALANCED@v4).  Pinned 2026-11-18 when version 5 (A17, which has
+# no S7 gates) became the latest / paper version, so registering v5 changes no
+# model identity and no v4 reason.  Every "default rule" of the S7 code uses it.
+S7_RULE_VERSION = 4
 # sha256 of docs/S7_PREREGISTRATION.md at freeze (2026-11-12).  Changing the
 # document changes this constant AND the model versions — never silently.
 PREREG_SHA256 = "83f8c9a843feab0d58fcf17db88d6dd287ce6c0b792a2c1c4f6de63e3980ed3c"

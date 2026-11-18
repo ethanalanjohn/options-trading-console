@@ -33,6 +33,14 @@ Every input says honestly whether it is available, and why not:
                chain, as the daily ATM IV uses D−1's own forward), because
                D-selected strikes can sit at a very different delta on D−1.  The ATM premium is
                still built and recorded as an informational metric.
+  iv_premium, version 5 (A17, template iv_premium_clock "session_matched")
+               the version-4 short-strike IVs rescaled to the RV forecast's
+               per-return clock: iv × sqrt(T_used·252 / N).  T_used = the T
+               the IVs were solved with (live chain_snapshot.dte_eff, daily
+               ExpiryChain.T_years of the IV session); N =
+               session_units_to_settlement (below); the gate's RV term over
+               h = expiry_horizon_sessions (D..X).  R = return_date_index:
+               the gate's session list ∪ MUHURAT_SESSIONS.
   adx15        forecast/bars.adx_at_decision on 15-min bars of live spot
                samples; otherwise REJECTED_FEATURE_UNAVAILABLE with the gap
                reason.  Bhavcopy era: always unavailable (no intraday bars;
@@ -151,6 +159,113 @@ def holding_horizon_sessions(decision_date: dt.date, expiry: dt.date,
     return h, f"{h} sessions {decision_date}..{E} (time exit 15:00 on {E}; {src})"
 
 
+# ── version 5 (A17): the session-matched clock ─────────────────────────────────
+
+def return_date_index(sessions: Sequence[dt.date]) -> list[dt.date]:
+    """R = the gate's session list ∪ forecast.stress_labels.MUHURAT_SESSIONS:
+    the close-to-close return dates the RV forecaster counts (a Muhurat close
+    stays in the price series even where it has no bhavcopy rows)."""
+    from backend.forecast.stress_labels import MUHURAT_SESSIONS
+    return sorted(set(sessions) | set(MUHURAT_SESSIONS))
+
+
+def _settle_fraction(settle: dt.time) -> float:
+    """g_X: the share of the 09:15-15:30 session up to settlement (1.0 at 15:30)."""
+    from backend.quant import pricing
+    return 1.0 - pricing._session_fraction_remaining(settle)
+
+
+def session_units_to_settlement(as_of: Optional[dt.datetime], expiry: Optional[dt.date], R: Sequence[dt.date], *,
+                                settle: Optional[dt.time] = None, is_trading_day=None
+                                ) -> tuple[Optional[float], str]:
+    """(N, description) or (None, why unavailable): the number of close-to-close
+    return units from `as_of` (the instant the IV was solved for) to the
+    expiry's settlement, on the return-date index R (A17).
+
+      case A  as_of.date < X: X ∈ R, as_of.date ∈ R and is_trading_day(as_of.date)
+              are required; N = f(as_of) + #{r ∈ R: as_of.date < r < X} + g_X
+      case B  as_of.date = X: N = (settle − as_of) / 375 min; ≤ 0 → unavailable
+      case C  as_of at or after the settlement → unavailable
+    f = pricing._session_fraction_remaining (the IV clock's own term), g_X =
+    the session share up to settlement.  Never a fallback."""
+    from backend.quant import pricing
+    if as_of is None:
+        return None, "the IVs have no as_of instant"
+    if expiry is None:
+        return None, "no selected expiry"
+    if is_trading_day is None:
+        from backend.feed.calendar import is_trading_day
+    settle = settle or pricing._settlement_time(None)
+    now = pricing._as_ist_datetime(as_of)
+    d0 = now.date()
+    settle_dt = dt.datetime.combine(expiry, settle)
+    if now >= settle_dt:
+        return None, f"as_of {now.isoformat()} is at or after the expiry settlement {settle_dt.isoformat()} (case C)"
+    open_dt = dt.datetime.combine(expiry, pricing.SESSION_OPEN_IST)
+    session_s = pricing._SESSION_SECONDS
+    if d0 == expiry:
+        n = (settle_dt - max(now, open_dt)).total_seconds() / session_s
+        if not (n > 0):
+            return None, f"as_of {now.isoformat()} leaves no session time before settlement (case B, N = {n:g})"
+        return n, f"N = {n:.7f}: the expiry session's remaining share at {now.time()} (case B)"
+    rs = sorted(set(R))
+    if not rs or rs[-1] < expiry:
+        return None, (f"return-date index ends at {rs[-1] if rs else None}, before expiry {expiry}: N is not known "
+                      f"from it")
+    if expiry not in set(rs):
+        return None, f"expiry {expiry} is not a session of the return-date index"
+    if d0 not in set(rs):
+        return None, f"the IV as_of date {d0} is not a session of the return-date index"
+    if not is_trading_day(d0):
+        return None, (f"the IV as_of date {d0} is in the return-date index but not a trading day per "
+                      f"feed.calendar (the IV clock's f term): predicates disagree")
+    f = pricing._session_fraction_remaining(now.time())
+    between = sum(1 for r in rs if d0 < r < expiry)
+    g = _settle_fraction(settle)
+    n = f + between + g
+    return n, (f"N = {n:.7f} = f {f:.7f} (as_of {now.isoformat()}) + {between} return dates in ({d0}, {expiry}) "
+               f"+ g_X {g:g} (settlement {settle.strftime('%H:%M')}) (case A)")
+
+
+def expiry_horizon_sessions(decision_date: dt.date, expiry: Optional[dt.date],
+                            R: Sequence[dt.date]) -> tuple[Optional[int], str]:
+    """h_v5 = #{r ∈ R: D ≤ r ≤ X} (the option's own span; A17).  R must reach X
+    and X must be in R."""
+    if expiry is None:
+        return None, "no selected expiry"
+    rs = sorted(set(R))
+    if not rs or rs[-1] < expiry:
+        return None, f"return-date index ends at {rs[-1] if rs else None}, before expiry {expiry}"
+    if expiry not in set(rs):
+        return None, f"expiry {expiry} is not a session of the return-date index"
+    if expiry < decision_date:
+        return None, f"expiry {expiry} precedes the decision date"
+    h = sum(1 for r in rs if decision_date <= r <= expiry)
+    return h, f"{h} return dates {decision_date}..{expiry} (decision to expiry, A17)"
+
+
+def return_index_consistency(R: Sequence[dt.date], bar_dates: Sequence[dt.date], after: dt.date,
+                             through: dt.date) -> Optional[str]:
+    """None, or why the return-date index disagrees with the daily_ohlc dates
+    the forecaster indexes on (after, min(through, last bar)] (A17: then the
+    gate is unavailable)."""
+    bd = sorted(set(bar_dates))
+    if not bd:
+        return None
+    hi = min(through, bd[-1])
+    lo = max(after + dt.timedelta(days=1), bd[0])          # only where bars are stored
+    if hi < lo:
+        return None
+    a = {r for r in R if lo <= r <= hi}
+    b = {x for x in bd if lo <= x <= hi}
+    if a == b:
+        return None
+    only_r, only_b = sorted(a - b), sorted(b - a)
+    return (f"return-date index and daily_ohlc dates disagree on ({after}, {hi}]: "
+            f"in R only {[x.isoformat() for x in only_r[:5]]}, in daily_ohlc only "
+            f"{[x.isoformat() for x in only_b[:5]]}")
+
+
 def iv_premium_input(decision_ts: dt.datetime, iv: IVObservation, rv_fc, auth, *, horizon_desc: str,
                      max_quote_age_s: int = 60) -> ForecastInput:
     """ForecastInput(value = (IV − RV_forecast) × 100 vol points)."""
@@ -226,7 +341,11 @@ def live_strike_ivs(chain, expiry: Optional[dt.date], decision_ts: dt.datetime, 
         why = (f"snapshot {ec.snapshot_id} captured {(ec.captured_ts_ist - decision_ts).total_seconds():.0f}s after "
                f"the decision (> {max_quote_age_s}s): look-ahead")
     return StrikeIVInput(rv_forecast, expiry, _iv_tuple(ec.rows), ec.captured_ts_ist, src,
-                         snapshot_id=ec.snapshot_id, unavailable_reason=why)
+                         snapshot_id=ec.snapshot_id, unavailable_reason=why,
+                         # v5 (A17): the T the snapshot IVs were solved with
+                         # (chain_snapshot.dte_eff) at the instant they were
+                         # solved for (data_ts_ist, as quant/pipeline uses)
+                         t_used_years=ec.T_years, clock_as_of=ec.data_ts_ist)
 
 
 def daily_strike_ivs(bhav_adapter, session_date: dt.date, expiry: Optional[dt.date], sessions: Sequence[dt.date],
@@ -278,7 +397,9 @@ def daily_strike_ivs(bhav_adapter, session_date: dt.date, expiry: Optional[dt.da
     return StrikeIVInput(rv_forecast, expiry, _iv_tuple(r for r in ec.rows if r.traded), ec.captured_ts_ist,
                          f"{IV_SOURCE_DAILY_STRIKES}, session {prev}",
                          unavailable_reason="; ".join(why) or None, detail=tuple(detail),
-                         strike_basis=STRIKE_BASIS_IV_SESSION_WINGS, measured_strikes=tuple(measured))
+                         strike_basis=STRIKE_BASIS_IV_SESSION_WINGS, measured_strikes=tuple(measured),
+                         # v5 (A17): the IV session's own T (15:30 close, f = 0)
+                         t_used_years=ec.T_years, clock_as_of=ec.captured_ts_ist)
 
 
 def adx15_input(reading) -> FeatureInput:
@@ -578,6 +699,7 @@ def log_warning(msg: str) -> None:
 
 
 __all__ = ["IVObservation", "atm_iv_from_rows", "live_atm_iv", "daily_atm_iv", "holding_horizon_sessions",
-           "iv_premium_input", "rv_forecast_input", "live_strike_ivs", "daily_strike_ivs", "adx15_input",
+           "iv_premium_input", "rv_forecast_input", "return_date_index", "session_units_to_settlement",
+           "expiry_horizon_sessions", "return_index_consistency", "live_strike_ivs", "daily_strike_ivs", "adx15_input",
            "unbuilt_forecast_input", "s7_forecast_input", "sigma_from_rv_input", "RVContext", "S7Inputs", "S7_SOURCE",
            "ADX_BHAVCOPY_REASON", "ATM_MAX_DIST_FRAC"]

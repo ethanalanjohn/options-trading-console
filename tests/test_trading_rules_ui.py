@@ -249,7 +249,11 @@ class TestDecisionLogApi:
                                               "WHERE experiment_id = :e", e=eid)}
         for row in ev["evaluations"]:
             m = json.loads(stored[row["id"]]["metrics_json"])
-            assert row["gates"] == {g: m[g]["state"] for g in R.GATE_ORDER}
+            # version 5 (A17): gates the rule does not have are not stored → "absent"
+            from backend.rules import registry
+            absent = set(registry.get_rule("IRON_CONDOR_V1_STRICT").absent_gates)      # the run's (latest) version
+            assert row["gates"] == {g: (m[g]["state"] if g in m else "absent") for g in R.GATE_ORDER}
+            assert {g for g in R.GATE_ORDER if g not in m} == absent
             iv = next((x for x in m["iv_premium"]["metrics"] if x["name"] == "iv_minus_forecast_rv"), {})
             assert row["signals"]["iv_premium_volpts"]["value"] == iv.get("value")
             assert row["signals"]["iv_premium_volpts"]["threshold"] == iv.get("threshold")
@@ -315,7 +319,7 @@ class TestPaperLatest:
         job = TestPaperJob()
         # the configured paper rule version (15:00 decision since version 2, 2026-11-12)
         pv = paper_rule_version()
-        assert pv == 4                       # the shipped value (2026-11-12); pinned in test_rules_v4
+        assert pv == 5                       # the shipped value (v4 2026-11-12, v5 2026-11-18); pinned in test_rules_v5
         hh, mm, _ = (int(x) for x in paper_rules()[0].template.entry.decision_time.split(":"))
         at = dt.time(hh, mm)
         assert at == dt.time(15, 0)
@@ -328,7 +332,7 @@ class TestPaperLatest:
         assert out["decision_rule"].startswith("15:00 IST")
         assert {v["version"] for v in out["variants"]} == {pv} and all(v["paper_active"] for v in out["variants"])
         assert out["latest_session"] == "2026-11-03"
-        assert len(out["variants"]) == 12 and {v["session_date"] for v in out["variants"]} == {"2026-11-03"}
+        assert len(out["variants"]) == len(paper_rules()) and {v["session_date"] for v in out["variants"]} == {"2026-11-03"}
         stored = {r["rule_id"]: r for r in _q(eng, "SELECT rule_id, status, first_failed_gate, decision_ts_ist "
                                                     "FROM rule_evaluation WHERE mode = 'paper' AND "
                                                     "session_date = '2026-11-03'")}

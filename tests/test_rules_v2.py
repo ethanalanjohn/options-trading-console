@@ -253,6 +253,11 @@ class TestLoader:
 
     def test_research_family_versions_key_selects_primaries(self):
         raw = _raw()
+        # versions 1-4 only (version 5, A17, has its own regime: deriving a v1-v4
+        # regime onto v5 fails the regime/gates check before the duplicate one)
+        raw["rules"] = [r for r in raw["rules"] if r["version"] <= 4]
+        raw["version_assumptions"] = [a for a in raw["version_assumptions"] if a["version"] <= 4]
+        raw["research_families"] = [f for f in raw["research_families"] if 5 not in f.get("versions", [])]
         for fam in raw["research_families"]:
             fam.pop("versions")
         with pytest.raises(RuleDefinitionError, match="duplicate"):   # both families on both versions
@@ -423,7 +428,8 @@ class TestPaperOnVersion2:
         out = run_paper_evaluation(eng, now=IST.localize(dt.datetime(2026, 11, 2, 15, 21)), wait_s=0)
         st = _q(eng, "SELECT status, first_failed_gate, decision_ts_ist, reasons_json FROM rule_evaluation "
                      "WHERE mode = 'paper'")
-        assert len(st) == 12 and {s[0] for s in st} == {status}
+        from backend.rules.paper import paper_rules
+        assert len(st) == len(paper_rules()) and {s[0] for s in st} == {status}
         assert all(why in s[3] for s in st), st[0][3][:400]
         assert {s[2] for s in st} == {"2026-11-02T15:00:00+05:30"}            # never re-timed to 15:21
         assert _q(eng, "SELECT COUNT(*) FROM shadow_position")[0][0] == 0

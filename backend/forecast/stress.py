@@ -479,11 +479,13 @@ class StressTransitionV1:
 
     @classmethod
     def from_rules(cls, rule_version: Optional[int] = None) -> "StressTransitionV1":
-        """Parameters from the rule version's template [stress_event] block (default: the paper version)."""
+        """Parameters from the rule version's template [stress_event] block
+        (default: s7_contracts.S7_RULE_VERSION = 4, the version the model is
+        registered on; it was the paper version until version 5, 2026-11-18)."""
         from backend.rules import registry as RR
         if rule_version is None:
-            from backend.rules.paper import paper_rule_version
-            rule_version = paper_rule_version()
+            from .s7_contracts import S7_RULE_VERSION
+            rule_version = S7_RULE_VERSION
         rv = RR.primary_rules(rule_version)[0]
         return cls(SL.StressParams.from_definition(rv.template.stress_event), rule_version=rule_version)
 

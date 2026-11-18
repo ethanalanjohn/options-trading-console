@@ -44,7 +44,11 @@ from tests.test_s5_experiment import FROM, TO, _bhav, _engine
 
 IST = pytz.timezone("Asia/Kolkata")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-LATEST = max(r.version for r in registry.RULE_VERSIONS)
+# The rule version these S7 gate tests evaluate: the S7 rule version (4).
+# Version 5 (A17, 2026-11-18) has no stress / touch / EV gates (absent), so
+# the latest version can no longer carry them; v1-v4 behaviour is what is tested.
+from backend.forecast.s7_contracts import S7_RULE_VERSION
+LATEST = S7_RULE_VERSION
 
 
 def _ts(d: dt.date, h: int, m: int = 0) -> dt.datetime:

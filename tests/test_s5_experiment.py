@@ -140,7 +140,12 @@ def paper_decision_time() -> dt.time:
     return dt.time(*decision_hm())
 
 
-RULES = ["IRON_CONDOR_V1_BALANCED", "IRON_CONDOR_V1_STRICT", "IRON_CONDOR_V1_BALANCED_NOFORECAST_NOADX15"]
+# unversioned → the latest version; the research ablation of the latest
+# version (v5, A17: NOADX15 — v5 has no NOFORECAST_NOADX15, its stress / touch /
+# EV gates are not part of the rule)
+RESEARCH_ABLATION = ("IRON_CONDOR_V1_BALANCED_NOADX15" if LATEST >= 5
+                     else "IRON_CONDOR_V1_BALANCED_NOFORECAST_NOADX15")
+RULES = ["IRON_CONDOR_V1_BALANCED", "IRON_CONDOR_V1_STRICT", RESEARCH_ABLATION]
 
 
 def _run(eng, **kw):
@@ -208,8 +213,11 @@ class TestRunnerCoverage:
         # 2026-11-12: the default is the LATEST version only (one template per
         # run); earlier versions stay runnable by name ('RULE_ID@1')
         versions = sorted({r.version for r in registry.RULE_VERSIONS})
-        assert versions == list(range(1, LATEST + 1))                 # 12 variants in every version
-        assert len(X.default_rules()) == 12 and len(registry.RULE_VERSIONS) == 12 * len(versions)
+        assert versions == list(range(1, LATEST + 1))
+        # 12 variants in versions 1-4; version 5 (A17) has 3 primaries + 3 NOADX15
+        per = {v: len([r for r in registry.RULE_VERSIONS if r.version == v]) for v in versions}
+        assert per == {v: (12 if v <= 4 else 6) for v in versions}
+        assert len(X.default_rules()) == per[LATEST]
         assert {r.version for r in X.default_rules()} == {LATEST}
         assert len({r.template_hash for r in X.default_rules()}) == 1
         assert {r.kind for r in X.default_rules()} == {"primary", "ablation"}
@@ -614,14 +622,16 @@ class TestPaperJob:
         self._live_day(eng, day, at=at)
         now = IST.localize(dt.datetime.combine(day, at)) + dt.timedelta(minutes=2)
         out = run_paper_evaluation(eng, now=now, wait_s=0)
-        assert len(out["variants"]) == 12 and out["rule_version"] == pv
+        from backend.rules.paper import paper_rules
+        n = len(paper_rules())                                # 12 in v1-v4, 6 in v5 (A17)
+        assert len(out["variants"]) == n and out["rule_version"] == pv
         rows = _q(eng, "SELECT COUNT(*), COUNT(DISTINCT rule_id) FROM rule_evaluation WHERE mode = 'paper' AND "
                        "experiment_id IS NULL AND session_date = '2026-11-11'")[0]
-        assert rows == (12, 12)
-        assert _q(eng, "SELECT COUNT(*) FROM shadow_ledger WHERE mode = 'paper'")[0][0] == 12
+        assert rows == (n, n)
+        assert _q(eng, "SELECT COUNT(*) FROM shadow_ledger WHERE mode = 'paper'")[0][0] == n
         again = run_paper_evaluation(eng, now=now + dt.timedelta(minutes=30), wait_s=0)
         assert all(v.startswith("no-op") for v in again["variants"].values())
-        assert _q(eng, "SELECT COUNT(*) FROM rule_evaluation WHERE mode = 'paper'")[0][0] == 12
+        assert _q(eng, "SELECT COUNT(*) FROM rule_evaluation WHERE mode = 'paper'")[0][0] == n
         # and the UNIQUE key itself refuses a second row for the day
         assert _q(eng, "SELECT DISTINCT version FROM rule_evaluation WHERE mode = 'paper'") == [(pv,)]
         rv = registry.get_rule("IRON_CONDOR_V1_BALANCED", pv)

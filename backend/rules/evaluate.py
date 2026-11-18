@@ -43,6 +43,12 @@ unavailable (APPROVED only when no gate failed).
        RV forecast, from `iv_premium_short_strikes` (same snapshot / session
        as the legs); a missing short-leg IV is unavailable, never ATM; the
        ATM premium is recorded as the informational atm_iv_minus_forecast_rv.
+       Version 5 (A17, iv_premium_clock "session_matched"): each short IV is
+       rescaled to the RV forecast's per-return clock, iv × sqrt(T_used·252/N)
+       (T_used = the T the IV was solved with, N = close-to-close return units
+       from the IV's as_of to settlement, both from the StrikeIVInput), and the
+       RV term is over D..X (iv_premium_rv_horizon "decision_to_expiry");
+       missing T_used / N is unavailable, never the raw premium.
  10  adx15              REJECTED_ADX / _FEATURE_UNAVAILABLE (A10)   —
  11  stress_probability  REJECTED_STRESS_PROBABILITY / _FORECAST_UNAVAILABLE  —
  12  touch_probability   REJECTED_TOUCH_PROBABILITY / _FORECAST_UNAVAILABLE   4
@@ -50,7 +56,10 @@ unavailable (APPROVED only when no gate failed).
  14  expected_value      REJECTED_EXPECTED_VALUE / _FORECAST_UNAVAILABLE      7
 
 Gates 9–14 can be switched off by the profile (ablations); a disabled gate
-records state "disabled" and never decides the status.  A gate whose
+records state "disabled" and never decides the status.  Version 5 (A17): a
+toggleable gate that is not in the template's `entry_gates` (stress, touch,
+EV) is ABSENT — never evaluated and not in the result's gate list (the
+remaining gates keep their order numbers, so event_risk is still gate 13).  A gate whose
 prerequisite did not pass records "not_evaluated".  Forecast inputs pass the
 forecast-quality checks first (calibrated, as_of on the decision session and
 not after the decision instant, value in range, I8); a failure there is
@@ -81,7 +90,7 @@ from typing import Any, Optional, Sequence
 
 from backend.quant.contracts import ceil_to_strike, listed_strike_step
 
-from .schema import DTERule, RuleVersion, SizingRule
+from .schema import IV_CLOCK_SESSION_MATCHED, DTERule, RuleVersion, SizingRule
 from .status import Status
 
 import pytz as _pytz
@@ -214,6 +223,25 @@ class StrikeIVInput:
     # overnight.  A role missing from measured_strikes has no IV (unavailable).
     strike_basis: str = "selected"
     measured_strikes: tuple[tuple[str, float, str], ...] = ()
+    # Version 5 (A17, session-matched clock).  Read ONLY by a template whose
+    # forecast_quality.iv_premium_clock is "session_matched"; v1-v4 ignore them.
+    #   t_used_years   the T (years, trading_weighted_252) the IVs were solved
+    #                  with: live chain_snapshot.dte_eff, daily ExpiryChain.T_years
+    #   clock_as_of    the instant the IVs were solved for (live data_ts_ist,
+    #                  daily the IV session's 15:30 close)
+    #   clock_n        N, close-to-close return units from clock_as_of to the
+    #                  expiry's settlement (None = unavailable, see clock_desc)
+    #   atm_iv         the same chain's ATM IV (informational matched ATM premium)
+    #   rv_forecast_v4_horizon  the RV forecast over v4's horizon D..E
+    #                  (informational raw premium); rv_forecast is the gate's
+    #   clock_info     ((name, value), ...) informational clock metrics
+    t_used_years: Optional[float] = None
+    clock_as_of: Optional[dt.datetime] = None
+    clock_n: Optional[float] = None
+    clock_desc: Optional[str] = None
+    atm_iv: Optional[float] = None
+    rv_forecast_v4_horizon: Optional[ForecastInput] = None
+    clock_info: tuple[tuple[str, Any], ...] = ()
 
     def iv(self, strike: float, opt_type: str) -> Optional[float]:
         for k, ot, v in self.ivs:
@@ -738,6 +766,8 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
         ctx["step"] = float(spec_step)
 
     iv_measure = fq.iv_premium_measure
+    matched_clock = fq.iv_premium_clock == IV_CLOCK_SESSION_MATCHED
+    has_gate = set(t.entry_gates).__contains__      # v5 (A17): absent gates are never created
     prerequisites = dict(PREREQUISITES)
     prerequisites["iv_premium"] = IV_PREMIUM_PREREQUISITES[iv_measure]
 
@@ -1028,6 +1058,8 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
     # ---- 9..14 profile entry gates
     def forecast_gate(gate: str, f: Optional[ForecastInput], lo: float, hi: float, op: str,
                       thr: float, unit: str, label: str) -> None:
+        if not has_gate(gate):
+            return
         if not p.gate_enabled(gate):
             o = new(gate)
             o.state = DISABLED
@@ -1060,14 +1092,21 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
             atm_why = forecast_quality(atm, decision_ts=dts, session_date=inp.session_date,
                                        require_calibrated=fq.require_calibrated,
                                        reject_look_ahead=fq.reject_look_ahead)
-            return [Metric("iv_premium_measure", iv_measure, None, None, None, None,
-                           "template.forecast_quality.iv_premium_measure (A16)", None),
-                    Metric("atm_iv_minus_forecast_rv", None if atm_why else float(atm.value), thr, op, None,
-                           "vol_points",
-                           (f"{atm.source}:{atm.model_id}" if atm else "unavailable")
-                           + " (informational, not gating" + (f"; unavailable: {atm_why}" if atm_why else "")
-                           + ")", atm.as_of if atm else None)]
+            out = [Metric("iv_premium_measure", iv_measure, None, None, None, None,
+                          "template.forecast_quality.iv_premium_measure (A16)", None),
+                   Metric("atm_iv_minus_forecast_rv", None if atm_why else float(atm.value), thr, op, None,
+                          "vol_points",
+                          (f"{atm.source}:{atm.model_id}" if atm else "unavailable")
+                          + " (informational, not gating" + (f"; unavailable: {atm_why}" if atm_why else "")
+                          + ")", atm.as_of if atm else None)]
+            if matched_clock:
+                out.append(Metric("iv_premium_clock", fq.iv_premium_clock, None, None, None, None,
+                                  "template.forecast_quality.iv_premium_clock (A17); RV horizon "
+                                  f"{fq.iv_premium_rv_horizon}", None))
+            return out
 
+        if not has_gate(gate):
+            return
         if not p.gate_enabled(gate):
             o = new(gate)
             o.state = DISABLED
@@ -1148,6 +1187,9 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
         mean_iv = (ivs["short_put"] + ivs["short_call"]) / 2.0
         o.metrics.append(Metric("short_strikes_mean_iv", mean_iv, None, None, None, "vol_ann",
                                 "mean(short_put_iv, short_call_iv)", s.as_of))
+        if matched_clock:
+            session_matched_premium(o, gating, s, ivs, mean_iv, rvf, thr, op)
+            return
         v = mean_iv * 100.0 - float(rvf.value)
         gating.value, gating.passed = v, compare(op, v, thr)
         gating.as_of = min(s.as_of, dts) if s.as_of is not None else dts
@@ -1157,6 +1199,70 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
             o.reasons.append(f"short-strike IV {ivs['short_put']:.4f} / {ivs['short_call']:.4f} (mean "
                              f"{mean_iv:.4f}) − RV forecast {float(rvf.value):.4f} vol pts = {v:.4f} vol pts")
 
+    def session_matched_premium(o: GateOutcome, gating: Metric, s: StrikeIVInput, ivs: dict, mean_iv: float,
+                                rvf: ForecastInput, thr: float, op: str) -> None:
+        """Version 5 (A17): premium = 100·mean(iv_k·sqrt(T_used·252/N)) − RV(D..X).
+        Unavailable (never the raw trading-clock premium) without T_used / N."""
+        tu, n = s.t_used_years, s.clock_n
+
+        def num(x) -> bool:
+            return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(float(x))
+
+        info = dict(s.clock_info)
+        o.metrics.append(Metric("t_used_x252", float(tu) * 252.0 if num(tu) else None, None, None, None,
+                                "trading_weighted_day_units",
+                                "T the IVs were solved with × 252 (" + str(info.get("t_used_source", "?")) + ")",
+                                s.clock_as_of))
+        o.metrics.append(Metric("n_session_units", float(n) if num(n) else None, None, None, None,
+                                "close_to_close_return_units", s.clock_desc or "unavailable", s.clock_as_of))
+        for k in ("h", "h_v4", "closed_days_to_expiry", "t_used_conformance"):
+            if k in info:
+                o.metrics.append(Metric(k, info[k], None, None, None, None, "informational (A17)", None))
+        why = []
+        if not num(tu) or float(tu) <= 0:
+            why.append(f"T_used {tu!r} (the T the IV was solved with) missing or ≤ 0: the session-matched clock "
+                       f"cannot be applied (no fallback, A17)")
+        if not num(n) or float(n) <= 0:
+            why.append(f"session units to settlement unavailable: {s.clock_desc or 'N missing'} (no fallback, A17)")
+        rv4 = s.rv_forecast_v4_horizon
+        raw = (mean_iv * 100.0 - float(rv4.value)) if (rv4 is not None and num(rv4.value)
+                                                       and not rv4.unavailable_reason) else None
+        o.metrics.append(Metric("iv_premium_raw_volpts", raw, None, None, None, "vol_points",
+                                "raw trading-clock short-strike premium at v4's horizon D..E (v4 definition; "
+                                "informational, not gating)", s.as_of))
+        if why:
+            o.metrics.append(Metric("iv_clock_factor", None, None, None, None, "ratio", "unavailable", None))
+            for w in why:
+                fail(o, w, unavailable=True, status=fq.unavailable_status)
+            return
+        factor = math.sqrt(float(tu) * 252.0 / float(n))
+        m_put, m_call = ivs["short_put"] * factor, ivs["short_call"] * factor
+        mean_m = (m_put + m_call) / 2.0
+        o.metrics.extend([
+            Metric("iv_clock_factor", factor, None, None, None, "ratio", "sqrt(T_used·252 / N) (A17)", s.clock_as_of),
+            Metric("short_put_iv_matched", m_put, None, None, None, "vol_ann", "short_put_iv × factor", s.as_of),
+            Metric("short_call_iv_matched", m_call, None, None, None, "vol_ann", "short_call_iv × factor", s.as_of),
+            Metric("short_strikes_mean_iv_matched", mean_m, None, None, None, "vol_ann",
+                   "mean of the matched short IVs", s.as_of),
+        ])
+        atm = s.atm_iv
+        atm_ok = num(atm) and 0.0 < float(atm) <= IV_MAX_VALID
+        o.metrics.append(Metric("atm_iv_minus_forecast_rv_matched",
+                                (float(atm) * factor * 100.0 - float(rvf.value)) if atm_ok else None, thr, op, None,
+                                "vol_points", "ATM IV × factor − gate RV forecast (informational, not gating)",
+                                s.as_of))
+        v = mean_m * 100.0 - float(rvf.value)
+        gating.source = (f"short_strikes_mean × sqrt(T_used·252/N) [session-matched clock; {s.source}] − "
+                         f"rv[{rvf.model_id}; {rvf.source}] (A17)")
+        gating.value, gating.passed = v, compare(op, v, thr)
+        gating.as_of = min(s.as_of, dts) if s.as_of is not None else dts
+        if not gating.passed:
+            fail(o, f"iv_minus_forecast_rv (short strikes, session-matched clock) {v:g} fails {op} {thr:g}")
+        else:
+            o.reasons.append(f"short-strike IV {ivs['short_put']:.4f} / {ivs['short_call']:.4f} × clock factor "
+                             f"{factor:.6f} (mean {mean_m:.4f}) − RV forecast {float(rvf.value):.4f} vol pts = "
+                             f"{v:.4f} vol pts")
+
     if iv_measure == "atm":
         forecast_gate("iv_premium", inp.iv_minus_forecast_rv_volpts, -math.inf, math.inf, cmp.iv_premium,
                       p.iv_premium_min_volpts, "vol_points", "iv_minus_forecast_rv")
@@ -1164,7 +1270,9 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
         short_strike_iv_premium_gate()
 
     # adx15 is a feature, not a forecast
-    if not p.gate_enabled("adx15"):
+    if not has_gate("adx15"):
+        pass
+    elif not p.gate_enabled("adx15"):
         o = new("adx15"); o.state = DISABLED
         o.reasons.append(f"disabled by profile {p.profile_id} ({rv.kind})")
     else:
@@ -1207,7 +1315,9 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
     forecast_gate("touch_probability", inp.touch_prob, 0.0, 1.0, cmp.touch_probability,
                   p.touch_prob_max, "probability", "short_strike_touch_prob")
 
-    if not p.gate_enabled("event_risk"):
+    if not has_gate("event_risk"):
+        pass
+    elif not p.gate_enabled("event_risk"):
         o = new("event_risk"); o.state = DISABLED
         o.reasons.append(f"disabled by profile {p.profile_id} ({rv.kind})")
     else:
@@ -1233,7 +1343,7 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
     forecast_gate("expected_value", inp.ev_net_inr, -math.inf, math.inf, cmp.expected_value, 0.0,
                   "INR_per_lot", "forecast_net_ev_after_costs")
 
-    gates = [outcomes[name] for name in GATE_ORDER]
+    gates = [outcomes[name] for name in GATE_ORDER if name in outcomes]   # v5: absent gates left out
     first = next((gt for gt in gates if gt.failed), None)
     status = Status(first.status) if first else Status.APPROVED
     return EvaluationResult(

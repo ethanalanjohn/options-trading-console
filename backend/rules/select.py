@@ -124,6 +124,9 @@ class ExpiryChain:
     data_ts_ist: Optional[dt.datetime] = None
     fetched_ts_ist: Optional[dt.datetime] = None
     notes: tuple[str, ...] = ()
+    # live: the snapshot's stored weekend weight (the T_years = dte_eff clock);
+    # informational (v5 T_used conformance check, A17)
+    weekend_weight: Optional[float] = None
 
     @property
     def strikes(self) -> tuple[float, ...]:
@@ -694,15 +697,26 @@ class LiveSnapshotAdapter:
     def _pick_snapshots(self, session_date: dt.date, decision_ts: dt.datetime) -> dict[dt.date, tuple]:
         lo = (decision_ts - self.window).astimezone(IST)
         hi = (decision_ts + self.window).astimezone(IST)
-        rows = _q(self.bind, "SELECT id, ts_ist, expiry, spot, forward, data_ts_ist, fetched_ts_ist "
-                             "FROM chain_snapshot WHERE symbol = :s AND status = 'ok' AND substr(ts_ist,1,10) = :d",
+        # dte_eff / weekend_weight (v5, A17): the T the snapshot's iv_own was
+        # solved with (quant/pipeline), carried as ExpiryChain.T_years.  A DB
+        # without the columns (old test fixtures) gives None (v5 gate unavailable).
+        if not hasattr(self, "_has_clock_cols"):
+            try:
+                from sqlalchemy import inspect as _insp
+                cols = {c["name"] for c in _insp(self.bind).get_columns("chain_snapshot")}
+            except Exception:
+                cols = set()
+            self._has_clock_cols = {"dte_eff", "weekend_weight"} <= cols
+        extra = ", dte_eff, weekend_weight" if self._has_clock_cols else ", NULL, NULL"
+        rows = _q(self.bind, "SELECT id, ts_ist, expiry, spot, forward, data_ts_ist, fetched_ts_ist" + extra +
+                             " FROM chain_snapshot WHERE symbol = :s AND status = 'ok' AND substr(ts_ist,1,10) = :d",
                   {"s": self.symbol, "d": session_date.isoformat()})
         by_exp: dict[dt.date, list] = {}
-        for sid, ts, exp, spot, fwd, dts, fts in rows:
+        for sid, ts, exp, spot, fwd, dts, fts, dte_eff, ww in rows:
             t = _parse_ts(ts)
             if t is None or not (lo <= t <= hi):
                 continue
-            by_exp.setdefault(dt.date.fromisoformat(exp), []).append((t, sid, spot, fwd, dts, fts))
+            by_exp.setdefault(dt.date.fromisoformat(exp), []).append((t, sid, spot, fwd, dts, fts, dte_eff, ww))
         pick = {}
         for e, lst in by_exp.items():
             after = sorted(x for x in lst if x[0] >= decision_ts)
@@ -717,7 +731,7 @@ class LiveSnapshotAdapter:
         picks = self._pick_snapshots(session_date, decision_ts)
         chains: dict[dt.date, ExpiryChain] = {}
         spots = []
-        for e, (t, sid, spot, fwd, dts, fts, pos) in picks.items():
+        for e, (t, sid, spot, fwd, dts, fts, dte_eff, ww, pos) in picks.items():
             rows = _q(self.bind, "SELECT strike, opt_type, bid, ask, bid_qty, ask_qty, ltp, volume, iv_own, "
                                  "delta, gamma, vega, theta FROM chain_row WHERE snapshot_id = :i", {"i": sid})
             q = tuple(ChainQuote(strike=float(k), opt_type=ot, bid=b, ask=a, bid_qty=bq, ask_qty=aq, ltp=l,
@@ -727,6 +741,8 @@ class LiveSnapshotAdapter:
             chains[e] = ExpiryChain(expiry=e, rows=q, forward=fwd, forward_source="chain_snapshot.forward",
                                     snapshot_id=sid, captured_ts_ist=t, data_ts_ist=_parse_ts(dts),
                                     fetched_ts_ist=_parse_ts(fts),
+                                    T_years=float(dte_eff) if dte_eff is not None else None,
+                                    weekend_weight=float(ww) if ww is not None else None,
                                     notes=(f"snapshot {sid} captured {t.isoformat()} ({pos})",))
             if spot:
                 spots.append((abs((t - decision_ts).total_seconds()), spot))

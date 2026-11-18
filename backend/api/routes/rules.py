@@ -161,6 +161,11 @@ def list_rules(db: Session = Depends(get_db)):
         "template_id_by_version": {str(v): rv.template.template_id for v, rv in by_version.items()},
         "iv_premium_measure_by_version": {str(v): rv.template.forecast_quality.iv_premium_measure
                                           for v, rv in by_version.items()},
+        # version 5 (A17): the IV clock of the iv_premium gate, and the toggleable
+        # gates the rule HAS (v5: no stress / touch / EV — absent, not disabled)
+        "iv_premium_clock_by_version": {str(v): rv.template.forecast_quality.iv_premium_clock
+                                        for v, rv in by_version.items()},
+        "entry_gates_by_version": {str(v): list(rv.template.entry_gates) for v, rv in by_version.items()},
         "versions": versions,
         # the LATEST version's assumptions (shared ones + its own, e.g. A14 for v2)
         # each with `approval_status` (APPROVED / STALE / NONE) from definitions/approvals.toml — not hashed
@@ -191,10 +196,16 @@ def compare_rules(version: Optional[int] = Query(None, ge=1), include_ablations:
         log.error("rules/compare: template hashes differ: %s", template_hashes)
     fields = list(EntryProfile.THRESHOLD_FIELDS) + ["enabled_gates"]
     table = []
+    # version 5 (A17): profile fields no gate of the template reads (the reused
+    # P1 stress / touch / EV values) are flagged inert, not hidden
+    t0 = (primaries[0] if primaries else rows[0]).template
+    inert_by = {"stress_prob_max": "stress_probability", "touch_prob_max": "touch_probability",
+                "require_positive_ev": "expected_value"}
     for f in fields:
         vals = {r.rule_id: to_plain(getattr(r.profile, f)) for r in rows}
         table.append({"field": f, "values": vals,
-                      "differs": len({repr(v) for v in vals.values()}) > 1})
+                      "differs": len({repr(v) for v in vals.values()}) > 1,
+                      **({"inert": True} if f in inert_by and inert_by[f] not in t0.entry_gates else {})})
     reg = _registered(db)
     t = primaries[0].template if primaries else rows[0].template
     prev = registry.primary_rules(version - 1) if version > 1 else []
@@ -209,6 +220,11 @@ def compare_rules(version: Optional[int] = Query(None, ge=1), include_ablations:
         "decision_time": t.entry.decision_time,
         # version 4 (A16): what the iv_premium gate measures ("atm" for 1-3)
         "iv_premium_measure": t.forecast_quality.iv_premium_measure,
+        # version 5 (A17): the IV clock and RV horizon of the iv_premium gate,
+        # and the gates the template has
+        "iv_premium_clock": t.forecast_quality.iv_premium_clock,
+        "iv_premium_rv_horizon": t.forecast_quality.iv_premium_rv_horizon,
+        "entry_gates": list(t.entry_gates),
         "previous_version": version - 1 if prev else None,
         "template_diff_vs_previous": template_diff,
         "comparators": to_plain(t.comparators),

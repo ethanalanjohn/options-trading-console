@@ -36,10 +36,14 @@ def main(argv=None, out=print) -> int:
     ap.add_argument("--end", default=None)
     ap.add_argument("--json", default=None)
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--rule-version", type=int, default=None, help="IRON_CONDOR_V1_BALANCED version (default latest)")
+    ap.add_argument("--rule-version", type=int, default=None,
+                    help="IRON_CONDOR_V1_BALANCED version (default: S7_RULE_VERSION, the version the S7 models are frozen on)")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args(argv)
     data = ResearchData(make_engine(a.db, read_only=True))
+    from backend.forecast.s7_contracts import S7_RULE_VERSION
+    if a.rule_version is None:
+        a.rule_version = S7_RULE_VERSION
     rv = registry.get_rule("IRON_CONDOR_V1_BALANCED", a.rule_version)
     if rv is None:
         out(f"no IRON_CONDOR_V1_BALANCED version {a.rule_version}")

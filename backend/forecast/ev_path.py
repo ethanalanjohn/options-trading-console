@@ -544,9 +544,12 @@ def path_touch_probability(S: np.ndarray, step_var: np.ndarray, grid: Grid, K_pu
 # ── the model ─────────────────────────────────────────────────────────────────
 
 def paper_template():
-    """The paper rule version's template (frozen toml; exits + stress_event)."""
+    """The S7 rule version's template (frozen toml; exits + stress_event):
+    s7_contracts.S7_RULE_VERSION = 4, the paper version when the EV model was
+    registered (pinned 2026-11-18; version 5's exits are byte-identical)."""
     from backend.rules import registry
-    v = int(registry.load_model_config()["experiment"]["paper_rule_version"])
+    from .s7_contracts import S7_RULE_VERSION
+    v = int(S7_RULE_VERSION)
     rv = registry.get_rule("IRON_CONDOR_V1_BALANCED", v)
     if rv is None:
         raise RuntimeError(f"IRON_CONDOR_V1_BALANCED v{v} not registered")

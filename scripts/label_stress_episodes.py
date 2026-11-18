@@ -8,7 +8,7 @@ Usage (from the irondesk/ directory):
 
 Reads (read-only) fo_bhavcopy_row trade dates, daily_ohlc NIFTY closes and
 india_vix_daily closes; takes the A6 parameters from the rule version's
-template [stress_event] block (default: the paper rule version) and checks the
+template [stress_event] block (default: S7_RULE_VERSION, 4) and checks the
 A6 approval record (definitions/approvals.toml).  Writes two NEW dated CSV
 files (never overwrites: a file that exists is refused):
 
@@ -47,8 +47,9 @@ def run(engine, *, through=None, rule_version=None):
     from backend.rules import approvals as AP
     from backend.rules import registry
     if rule_version is None:
-        from backend.rules.paper import paper_rule_version
-        rule_version = paper_rule_version()
+        # the S7 stress labels are frozen on S7_RULE_VERSION (4), not on the paper version
+        from backend.forecast.s7_contracts import S7_RULE_VERSION
+        rule_version = S7_RULE_VERSION
     rv = registry.primary_rules(rule_version)[0]
     se = rv.template.stress_event
     a6 = next(a for a in rv.assumptions if a.id == "A6")

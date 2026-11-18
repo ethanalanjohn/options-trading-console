@@ -154,7 +154,8 @@ class TestOnlyTheMeasureChanges:
 
     def test_a16_on_version_4_only(self):
         for r in registry.RULE_VERSIONS + registry.RESEARCH_VERSIONS:
-            assert ("A16" in {x.id for x in r.assumptions}) == (r.version == 4), (r.rule_id, r.version)
+            # version 5 (A17, 2026-11-18) restates A16 (it keeps the short-strike measure)
+            assert ("A16" in {x.id for x in r.assumptions}) == (r.version in (4, 5)), (r.rule_id, r.version)
         a16 = next(x for x in _rv("IRON_CONDOR_V1_STRICT").assumptions if x.id == "A16")
         assert a16.status == "ACCEPTED_DEFAULT"
         for s in ("2026-11-12", "go with option 1", "short_strikes_mean", "NOT tuned on any backtest",
@@ -547,6 +548,15 @@ class TestInputs:
 # ── 6. paper on version 4 ─────────────────────────────────────────────────────
 
 class TestPaperOnVersion4:
+    """Version 4 ran on paper 2026-11-12..18; since 2026-11-18 the toml names
+    version 5 (A17, tests/test_rules_v5.py).  These tests pin the config to
+    version 4 (monkeypatched [experiment].paper_rule_version) so they keep
+    checking that version 4 still runs on paper exactly as it did."""
+
+    @pytest.fixture(autouse=True)
+    def _paper_v4(self, monkeypatch):
+        from tests.test_s5_experiment import set_experiment_cfg
+        set_experiment_cfg(monkeypatch, paper_rule_version=4)
 
     def test_paper_version_and_equity(self):
         from backend.rules import paper as P
@@ -556,8 +566,10 @@ class TestPaperOnVersion4:
         assert P.paper_equity() == (200000.0, "rules toml [experiment].starting_equity_inr")
 
     def test_default_experiment_rules_are_v4_and_mixing_v3_refused(self):
-        from backend.rules.experiment import ExperimentError, check_single_template, default_rules
-        assert {r.version for r in default_rules()} == {4}
+        from backend.rules.experiment import ExperimentError, check_single_template, default_rules, resolve_rules
+        # the default is the LATEST version (5 since 2026-11-18); version 4 by name
+        assert {r.version for r in default_rules()} == {max(r.version for r in registry.RULE_VERSIONS)}
+        assert resolve_rules(["IRON_CONDOR_V1_RELAXED@4"])[0] == _rv(v=4)
         with pytest.raises(ExperimentError):
             check_single_template([_rv(v=3), _rv(v=4)])
 
@@ -609,7 +621,8 @@ class TestRegistration:
             before = {(r.rule_id, r.version): (r.content_hash, r.canonical_json, r.registered_at)
                       for r in s.query(RuleVersionRow)}
         with S() as s:
-            res = register_all(s)                                        # app startup
+            # app startup as of version 4 (version 5's registration: tests/test_rules_v5.py)
+            res = register_all(s, [r for r in registry.RULE_VERSIONS if r.version <= 4])
             s.commit()
             assert res == {"definitions": 48, "inserted": 12, "superseded_linked": 12}
             rows = {(r.rule_id, r.version): r for r in s.query(RuleVersionRow)}
@@ -626,7 +639,7 @@ class TestRegistration:
                 assert cj["template"]["template_id"] == "IC_V1_T4"
                 assert cj["template"]["forecast_quality"]["iv_premium_measure"] == "short_strikes_mean"
         with S() as s:
-            assert register_all(s)["inserted"] == 0
+            assert register_all(s, [r for r in registry.RULE_VERSIONS if r.version <= 4])["inserted"] == 0
             with pytest.raises((IntegrityError, OperationalError)):
                 s.execute(text("UPDATE rule_version SET canonical_json = '{}' WHERE version = 3"))
 
@@ -634,11 +647,11 @@ class TestRegistration:
         v4r = {r.rule_id: r.content_hash for r in registry.research_rules(4)}
         assert len(v4r) == 3
         with S() as s:
-            register_all(s)
+            register_all(s, [r for r in registry.RULE_VERSIONS if r.version <= 4])
             assert register_research(s, [r for r in registry.RESEARCH_VERSIONS if r.version <= 3])["inserted"] == 9
             s.commit()
         with S() as s:
-            res = register_research(s)                                   # default: every research version
+            res = register_research(s, [r for r in registry.RESEARCH_VERSIONS if r.version <= 4])
             s.commit()
             assert res["inserted"] == 3 and res["superseded_linked"] == 3
             rows = {(r.rule_id, r.version): r for r in s.query(RuleVersionRow) if r.rule_id in v4r}
@@ -666,7 +679,7 @@ class TestAPIVersion4:
         return TestClient(app)
 
     def test_compare_default_is_v4_with_only_the_measure_diff(self, c):
-        body = c.get("/api/rules/compare").json()
+        body = c.get("/api/rules/compare", params={"version": 4}).json()      # default: v5 since 2026-11-18
         assert body["version"] == 4 and body["previous_version"] == 3
         assert body["template_id"] == "IC_V1_T4" and body["template_hash"] == PINNED_V4_TEMPLATE_HASH
         assert body["iv_premium_measure"] == "short_strikes_mean"
@@ -676,8 +689,8 @@ class TestAPIVersion4:
 
     def test_rules_list(self, c):
         lst = c.get("/api/rules").json()
-        assert lst["latest_version"] == 4 and lst["paper_rule_version"] == 4
+        assert lst["latest_version"] == 5 and lst["paper_rule_version"] == 5     # v5 since 2026-11-18 (A17)
         assert lst["iv_premium_measure_by_version"] == {"1": "atm", "2": "atm", "3": "atm",
-                                                         "4": "short_strikes_mean"}
+                                                         "4": "short_strikes_mean", "5": "short_strikes_mean"}
         assert {"A14", "A15", "A16"} <= {a["id"] for a in lst["assumptions"]}
         assert "A16" not in {a["id"] for a in lst["assumptions_by_version"]["3"]}

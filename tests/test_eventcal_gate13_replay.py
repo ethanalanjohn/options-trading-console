@@ -66,7 +66,8 @@ def extract_db(tmp_path_factory):
 def replayed(extract_db):
     bh, live = _sources()
     before = _sha(extract_db)
-    out = RP.run(extract_db, THROUGH, 60, bh_sessions=bh, live_sessions=live)
+    # versions <= 4: the digests were pinned before version 5 (A17) existed
+    out = RP.run(extract_db, THROUGH, 60, bh_sessions=bh, live_sessions=live, max_version=4)
     assert _sha(extract_db) == before                     # read-only
     return out
 
@@ -83,7 +84,7 @@ def test_pinned_gate13_replay_on_the_live_extract(replayed):
 
 def test_every_primary_and_ablation_variant_is_replayed(replayed):
     from backend.rules.registry import ablation_rules, primary_rules
-    want = {(r.rule_id, r.version) for r in primary_rules() + ablation_rules()}
+    want = {(r.rule_id, r.version) for r in primary_rules() + ablation_rules() if r.version <= 4}
     got = {(o["rule_id"], o["version"]) for o in replayed["outcomes"]}
     assert got == want and len(want) == 48
     # the gate's own window per profile; NOEV ablations still carry the gate-13 outcome
@@ -99,8 +100,23 @@ def test_stage5_pit_migration_does_not_move_the_digests(tmp_path):
     EV.ensure_v1_pit_hardening(eng)
     eng.dispose()
     bh, live = _sources()
-    out = RP.run(p, THROUGH, 60, bh_sessions=bh, live_sessions=live)
+    out = RP.run(p, THROUGH, 60, bh_sessions=bh, live_sessions=live, max_version=4)
     assert out["windows_sha256"] == PIN_WINDOWS_SHA256 and out["outcomes_sha256"] == PIN_OUTCOMES_SHA256
+
+
+def test_version5_gate13_is_the_v4_gate_on_the_same_windows(extract_db, replayed):
+    """Version 5 (A17) keeps the event gate byte-identical: on the same 60
+    sessions every v5 primary's gate-13 outcome equals the v4 primary of the
+    same profile (same template decision time, same window), and the v5
+    NOADX15 ablation equals its primary.  No pinned digest is moved."""
+    bh, live = _sources()
+    out = RP.run(extract_db, THROUGH, 60, bh_sessions=bh, live_sessions=live)
+    v5 = [o for o in out["outcomes"] if o["version"] == 5]
+    assert out["n_variants"] == 54 and len(v5) == 60 * 6
+    v4 = {(o["session"], o["rule_id"]): o["gate"] for o in replayed["outcomes"] if o["version"] == 4}
+    for o in v5:
+        base = o["rule_id"].replace("_NOADX15", "")
+        assert o["gate"] == v4[(o["session"], base)], (o["session"], o["rule_id"])
 
 
 def test_decision_sessions_are_the_last_n_through_the_date():
@@ -147,12 +163,12 @@ def test_cli_reads_the_paper_rows_and_exits_on_a_mismatch(tmp_path, replayed, ca
     _cli_db(good, o["gate"], o["session"], o["decision_ts"])
     _cli_db(bad, {**o["gate"], "reasons": ["something else"]}, o["session"], o["decision_ts"])
     before = _sha(good)
-    assert RP.main(["--db", str(good), "--through", "2026-11-13"]) == 0
+    assert RP.main(["--db", str(good), "--through", "2026-11-13", "--max-version", "4"]) == 0
     s = json.loads(capsys.readouterr().out)
     assert s["stored_rows"] == 1 and s["stored_matched"] == 1 and s["stored_mismatched"] == []
     assert s["windows_sha256"] == PIN_WINDOWS_SHA256 and s["outcomes_sha256"] == PIN_OUTCOMES_SHA256
     assert _sha(good) == before                            # opened mode=ro: nothing written
-    assert RP.main(["--db", str(bad), "--through", "2026-11-13"]) == 1
+    assert RP.main(["--db", str(bad), "--through", "2026-11-13", "--max-version", "4"]) == 1
     s = json.loads(capsys.readouterr().out)
     assert [m["id"] for m in s["stored_mismatched"]] == [1]
     assert RP.main(["--db", str(tmp_path / "absent.db"), "--through", "2026-11-13"]) == 2

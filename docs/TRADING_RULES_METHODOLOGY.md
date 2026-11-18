@@ -104,6 +104,8 @@ The V1 entry gates (IV premium, ADX, stress, touch, event, EV) do not use the R1
 
 The planned S5 experiment record (rule hash + code sha + data-manifest hash) is what will close these gaps. Until then, a change to any of them must be handled as a version change by convention.
 
+**Version 5 (2026-11-18, A17): absent gates.** A template may now name the toggleable gates its rule has (`StrategyTemplate.entry_gates`, omitted from the canonical JSON at its legacy default "all six", so v1–v4 hash as before). Version 5 has iv_premium, adx15 and event_risk only: the stress / touch / EV gates are not "disabled" or "unavailable" but absent (not evaluated, not recorded). A primary must enable every gate of its template; an ablation may only switch off gates its primary has (`registry._derive_ablation`), so NOEV / NOFORECAST / NOFORECAST_NOADX15 are derived for versions 1–4 only (`[[ablations]].versions`, not hashed) and version 5 has NOADX15. Thresholds were not re-fit. The S7 models stay bound to version 4 (`s7_contracts.S7_RULE_VERSION`).
+
 ## 4. Decision log and shadow ledger
 
 - **`rule_evaluation`:** one row per `(rule_id, version, mode, COALESCE(experiment_id,''), session_date)`, enforced by a unique expression index. `mode` is one of `backtest`, `paper` or `live_shadow`. There is a foreign key to `rule_version.content_hash`.

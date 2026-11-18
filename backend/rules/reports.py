@@ -209,7 +209,16 @@ def funnel(bind, eid: str) -> dict:
         for e in ev:
             for g, s in states[e["id"]].items():
                 per_gate[g][s] += 1
+        # version 5 (A17): gates the rule version does not HAVE are absent from
+        # every row — they pass everything through, with a note
+        from . import registry as _reg
+        _rv = _reg.get_rule(v["rule_id"], v["version"])
+        absent = set(_rv.absent_gates) if _rv is not None else set()
         for i, g in enumerate(GATE_ORDER, 1):
+            if g in absent:
+                stages.append({"stage": f"{i:02d} {STAGE_LABEL[g]}", "gate": g, "count": len(alive),
+                               "note": "not part of this rule version (A17)"})
+                continue
             alive = [e for e in alive if states[e["id"]][g] in _SURVIVE]
             disabled = sum(1 for e in ev if states[e["id"]][g] == "disabled")
             stages.append({"stage": f"{i:02d} {STAGE_LABEL[g]}", "gate": g, "count": len(alive),
@@ -655,6 +664,14 @@ SIGNAL_METRICS = {
     # records as an informational (non-gating) metric; None on v1-v3 rows
     "iv_premium_measure": ("iv_premium", "iv_premium_measure"),
     "iv_premium_atm_volpts": ("iv_premium", "atm_iv_minus_forecast_rv"),
+    # version 5 (A17) only: the clock the gating value is on, the raw
+    # trading-clock premium (v4 definition) and the clock factor; None on v1-v4
+    "iv_premium_clock": ("iv_premium", "iv_premium_clock"),
+    "iv_premium_raw_volpts": ("iv_premium", "iv_premium_raw_volpts"),
+    "iv_clock_factor": ("iv_premium", "iv_clock_factor"),
+    # version 5: the ATM premium on the SAME matched clock / D..X RV as the gate
+    # (informational); iv_premium_atm_volpts stays the raw trading-clock ATM value
+    "iv_premium_atm_matched_volpts": ("iv_premium", "atm_iv_minus_forecast_rv_matched"),
     "adx15": ("adx15", "adx14_15min"),
     "stress_prob": ("stress_probability", "stress_transition_prob_*"),   # suffix = template horizon
     "touch_prob": ("touch_probability", "short_strike_touch_prob"),
@@ -668,7 +685,11 @@ SIGNAL_DEFINITIONS = {
                "recorded no value); the gate state says whether it was available. iv_premium_volpts is the value "
                "the iv_premium gate decided on: ATM IV - RV forecast for versions 1-3, mean short-strike IV - RV "
                "forecast for version 4 (A16; iv_premium_measure = short_strikes_mean, with the ATM premium as the "
-               "informational iv_premium_atm_volpts)",
+               "informational iv_premium_atm_volpts), and for version 5 (A17) the mean short-strike IV rescaled "
+               "to the RV forecast's per-return clock (× iv_clock_factor = sqrt(T_used·252/N)) - the RV forecast "
+               "over decision..expiry (iv_premium_clock = session_matched; iv_premium_raw_volpts is the raw "
+               "trading-clock value, informational; iv_premium_atm_matched_volpts is the ATM premium on the matched clock, iv_premium_atm_volpts the raw-clock ATM value). Version 5 has no stress / touch / EV gate: their state "
+               "is 'absent'",
     "event_status": "the event_risk gate state and its first stored reason",
     "reason": "'<gate>: <first reason>' of first_failed_gate, read from rule_evaluation.reasons_json",
 }

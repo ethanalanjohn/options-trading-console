@@ -4570,7 +4570,7 @@ async function trLoadToday(){
         <td class="tr-reason">${trDash(v.reason)}</td><td>${pos}</td></tr>`;
     }).join('');
     box.innerHTML = `<div class="muted" style="font-size:11px;margin-bottom:6px">${escHtml(d.decision_rule||'')} ${toggle}</div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>variant</th><th>v</th><th>session</th><th>decision ts</th><th title="the value the iv_premium gate decided on (vol points): ATM IV − RV forecast for v1–v3; mean short-strike IV − RV forecast for v4 (K), with the ATM premium beside it for information">IV premium</th><th>status</th><th>first failed gate</th><th>reason</th><th>shadow position</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>variant</th><th>v</th><th>session</th><th>decision ts</th><th title="the value the iv_premium gate decided on (vol points): ATM IV − RV forecast for v1–v3; mean short-strike IV − RV forecast for v4 (K), with the ATM premium beside it for information; v5: the short-strike IVs rescaled from the stored trading clock (IV as stored is on the trading clock, weekends/holidays weighted 0.45) to the RV forecast's per-return clock (matched ×factor), RV over decision..expiry">IV premium</th><th>status</th><th>first failed gate</th><th>reason</th><th>shadow position</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }catch(e){ box.innerHTML = `<div class="alert warn">Could not load /api/paper/latest: ${escHtml(e.message)}</div>`; }
 }
 
@@ -4686,13 +4686,13 @@ function trRenderConfig(){
     || '<tr><td colspan="4" class="empty">No assumptions listed</td></tr>';
   el('tr-a-approvals-note').textContent = r.approvals_note || '';
   if(c){
-    el('tr-a-tmpl-id').textContent = `v${c.version} · ${c.template_id||'—'} · decision ${String(c.decision_time||'—').slice(0,8)}${c.iv_premium_measure ? ' · IV premium measured '+(c.iv_premium_measure==='short_strikes_mean' ? 'at the short strikes' : 'at the money') : ''} · template ${c.template_identical ? 'identical' : 'DIFFERS'} · ${String(c.template_hash||'').slice(0,12)}…`;
+    el('tr-a-tmpl-id').textContent = `v${c.version} · ${c.template_id||'—'} · decision ${String(c.decision_time||'—').slice(0,8)}${c.iv_premium_measure ? ' · IV premium measured '+(c.iv_premium_measure==='short_strikes_mean' ? 'at the short strikes' : 'at the money') : ''}${c.iv_premium_clock==='session_matched' ? ', session-matched clock' : (c.iv_premium_clock ? ', stored trading clock' : '')}${c.entry_gates && c.entry_gates.length<6 ? ' · gates '+c.entry_gates.join(', ')+' (no stress / touch / EV)' : ''} · template ${c.template_identical ? 'identical' : 'DIFFERS'} · ${String(c.template_hash||'').slice(0,12)}…`;
     const diff = (c.template_diff_vs_previous||[]).map(x=>`${x.field}: ${JSON.stringify(x.previous)} → ${JSON.stringify(x.this)}`).join('; ');
     el('tr-a-note').textContent = (c.note || '') + (diff ? ` Version ${c.version} vs version ${c.previous_version}: ${diff}.` : '');
     const ids = trSortVariants(c.rule_ids||[], x=>x);
     el('tr-a-thr-head').innerHTML = `<tr><th>field</th>${ids.map(i=>`<th title="${escHtml(i)}">${escHtml(i.replace('IRON_CONDOR_V1_',''))}</th>`).join('')}</tr>`;
     el('tr-a-thr').innerHTML = (c.thresholds||[]).map(t=>
-      `<tr><td>${escHtml(t.field)}${t.differs ? ' <span class="tr-st draft">differs</span>' : ''}</td>${ids.map(i=>`<td>${trJson(t.values[i])}</td>`).join('')}</tr>`).join('');
+      `<tr${t.inert ? ' class="muted"' : ''}><td>${escHtml(t.field)}${t.differs ? ' <span class="tr-st draft">differs</span>' : ''}${t.inert ? ' <span class="tr-st na" title="v5 (A17): this rule version has no gate that reads this value">inert: not in v5</span>' : ''}</td>${ids.map(i=>`<td>${trJson(t.values[i])}</td>`).join('')}</tr>`).join('');
   }
   el('tr-a-template').innerHTML = TR.template
     ? trFlatten(TR.template, '', []).map(([k,v])=>`<tr><td>${escHtml(k)}</td><td class="tr-reason">${trJson(v)}</td></tr>`).join('')
@@ -4815,6 +4815,8 @@ function trPager(boxId, page, total, size, fnName){
 }
 function trSignal(s){
   if(!s) return '—';
+  // version 5 (A17): stress / touch / EV are not part of the rule at all
+  if(s.state==='absent') return `<span class="muted" title="${escHtml(s.gate+': not part of this rule version (v5, A17)')}">not in v5</span>`;
   const val = s.value==null ? (s.state==='disabled' ? 'off' : s.state==='passed' ? '' : 'n/a') : (typeof s.value==='number' ? fmt(s.value, 2) : JSON.stringify(s.value));
   const tip = [s.gate+': '+s.state, s.metric ? `${s.metric} ${s.comparator||''} ${JSON.stringify(s.threshold)}` : '', s.reason||''].filter(Boolean).join('\n');
   return `<span title="${escHtml(tip)}">${escHtml(val || s.state)}</span> <span class="tr-gp ${escHtml(s.state)}"></span>`;
@@ -4824,6 +4826,15 @@ function trIvNote(s){
   const m = s && s.iv_premium_measure, a = s && s.iv_premium_atm_volpts;
   if(!m || m.value==null) return '';
   const atm = a && a.value!=null ? `ATM ${fmt(a.value, 2)}` : 'ATM n/a';
+  // version 5 (A17): the gating value is on the session-matched clock; show the factor and the raw trading-clock value
+  const c = s.iv_premium_clock, f = s.iv_clock_factor, raw = s.iv_premium_raw_volpts;
+  if(c && c.value==='session_matched'){
+    const fx = f && f.value!=null ? `×${fmt(f.value, 3)}` : '×n/a';
+    const rw = raw && raw.value!=null ? `raw ${fmt(raw.value, 2)}` : 'raw n/a';
+    const am = s.iv_premium_atm_matched_volpts;
+    const atmM = `ATM matched ${am && am.value!=null ? fmt(am.value, 2) : 'n/a'} (raw ${a && a.value!=null ? fmt(a.value, 2) : 'n/a'})`;
+    return ` <span class="tr-hash" title="v5 (A17): short-strike IVs rescaled from the stored trading clock (weekends/holidays 0.45) to the RV forecast's per-return clock by sqrt(T_used·252/N); raw = the same IVs on the stored trading clock vs the v4 horizon; ATM informational (not gating): matched clock, raw clock in brackets">K · matched ${escHtml(fx)} · ${escHtml(rw)} · ${escHtml(atmM)}</span>`;
+  }
   return ` <span class="tr-hash" title="iv_premium measured at the short strikes (${escHtml(String(m.value))}, A16); ATM premium shown for information only (not gating)">K · ${escHtml(atm)}</span>`;
 }
 function trGatePills(gates, order){

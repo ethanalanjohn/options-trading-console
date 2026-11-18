@@ -296,6 +296,26 @@ template_id = "IC_V1_T4"
 [templates.IC_V1_T4.forecast_quality]
 iv_premium_measure = "short_strikes_mean"
 
+# Version 5 (2026-11-18): IC_V1_T4 with (a) the stress_probability,
+# touch_probability and expected_value gates REMOVED from the rule
+# (entry_gates: an absent gate is never evaluated — not 'unavailable', not
+# 'disabled') and (b) the iv_premium gate measured on the SESSION-MATCHED
+# clock with its RV term over the decision-to-expiry horizon.  See A17.  Both
+# are schema fields omitted from the canonical JSON at their legacy defaults
+# (v1-v4: all six gates, trading_weighted_raw, decision_to_time_exit), so the
+# v1-v4 hashes are unchanged; here they are set, so they are hashed.
+# Everything else (DTE, strikes, wings, quality, liquidity, credit, sizing,
+# exits incl. the emergency rule, 15:00 decision, comparators, stress_event)
+# is inherited from IC_V1_T4 byte for byte (tests pin this).
+[templates.IC_V1_T5]
+extends     = "IC_V1_T4"
+template_id = "IC_V1_T5"
+entry_gates = ["iv_premium", "adx15", "event_risk"]
+
+[templates.IC_V1_T5.forecast_quality]
+iv_premium_clock      = "session_matched"
+iv_premium_rv_horizon = "decision_to_expiry"
+
 # ── entry profiles ──────────────────────────────────────────────────────────
 # Primary profiles enable every entry gate.  Ablation profiles copy a primary's
 # thresholds exactly and only switch gates off.
@@ -484,15 +504,76 @@ title    = "IV premium measured at the short strikes (version 4)"
 decision = "Version 4 measures the iv_premium gate as mean(IV(short put), IV(short call)) - forecast RV, in vol points, instead of ATM IV - forecast RV (template IC_V1_T4: forecast_quality.iv_premium_measure = short_strikes_mean). The short strikes are the ones the strikes gate selected and validated (nearest OTM to |delta| 0.16); their IVs come from the same decision snapshot / session the legs were selected from, under the tier's existing point-in-time convention: live (TIER_B_SNAPSHOT) the selected expiry's decision snapshot (chain_row.iv_own, Black-76; stamped at/after 15:00:00 and within 60 s, I6); daily (TIER_B_DAILY, DERIVED-EOD) pricing.implied_vol on the PREVIOUS session's traded closes (the decision day's closes would be look-ahead), exactly as the daily ATM IV, measured at THAT session's own short wings: the template's short rule (traded OTM, |delta| nearest 0.16, within 0.03) applied to the previous session's chain of the selected expiry, just as the daily ATM IV is taken at the previous session's own forward; the strikes selected on the decision day's closes are not looked up there, because after a large overnight move their delta on the previous session can be far from 0.16; no such wing on the previous session makes the gate unavailable. The RV forecast is unchanged: the same forecaster (RV_HAR_V1), the same holding horizon (decision session to the time-exit session) and the same authorisation. Thresholds are unchanged (RELAXED >= 0, BALANCED >= 0.5, STRICT >= 1 vol point). The gate now needs the strikes gate to have passed: if strikes failed it is not_evaluated. If either short leg's IV is missing or invalid the gate is unavailable (REJECTED_FORECAST_UNAVAILABLE); it never falls back to ATM IV. The ATM premium is still computed and recorded on the gate as an informational metric (atm_iv_minus_forecast_rv), not gating. Everything else is version 3 unchanged. Source: the user's instruction of 2026-11-12 ('go with option 1': measure at the short strikes, because a condor sells the ~16-delta wings, which carry put skew). Reason: measurement correctness for the structure traded (the premium the condor actually sells is at its short strikes, not at the money). It is NOT tuned on any backtest: no backtest or paper result was used to choose the measure, and the thresholds are not changed."
 status   = "ACCEPTED_DEFAULT"
 
+# ── version 5 (2026-11-18): same rule_ids and profiles, template IC_V1_T5 ──
+# Versions 1-4 are untouched.  See A17.  The P1 profiles are reused unchanged;
+# their stress_prob_max / touch_prob_max / require_positive_ev are INERT in
+# version 5 (the template has no stress / touch / EV gate to apply them to).
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_RELAXED"
+version     = 5
+template    = "IC_V1_T5"
+profile     = "RELAXED_P1"
+description = "IRON_CONDOR_V1, RELAXED entry profile, decision at 15:00:00 IST, 25 % of equity max loss per trade, IV premium at the short strikes on the session-matched clock, no stress / touch / EV gates"
+created_at  = "2026-11-18"
+
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_BALANCED"
+version     = 5
+template    = "IC_V1_T5"
+profile     = "BALANCED_P1"
+description = "IRON_CONDOR_V1, BALANCED entry profile, decision at 15:00:00 IST, 25 % of equity max loss per trade, IV premium at the short strikes on the session-matched clock, no stress / touch / EV gates"
+created_at  = "2026-11-18"
+
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_STRICT"
+version     = 5
+template    = "IC_V1_T5"
+profile     = "STRICT_P1"
+description = "IRON_CONDOR_V1, STRICT entry profile, decision at 15:00:00 IST, 25 % of equity max loss per trade, IV premium at the short strikes on the session-matched clock, no stress / touch / EV gates"
+created_at  = "2026-11-18"
+
+[[version_assumptions]]
+version  = 5
+id       = "A14"
+title    = "Decision time 15:00:00 IST (versions 2-5)"
+decision = "Version 5 keeps version 2's decision time: 15:00:00 IST (template IC_V1_T5 extends IC_V1_T4 ... IC_V1_T2). Source: the user's instruction of 2026-11-12 ('move it from 10 to 3pm'), operational (the laptop is usually not open at 10:00 IST), not performance-driven. For version 5 this supersedes every '10:00' / '10:00:00' in the shared assumption texts (I6 reads: quotes stamped at or after the 15:00:00 IST decision instant, within 60 s)."
+status   = "ACCEPTED_DEFAULT"
+
+[[version_assumptions]]
+version  = 5
+id       = "A15"
+title    = "Risk sizing: 25 % of equity per trade and 25 % aggregate (versions 3-5)"
+decision = "Version 5 keeps version 3's sizing: each condor at most 25 % of equity at entry in contractual max loss (₹50,000 on the user's ₹2,00,000 paper equity), whole lots floored, min 1 lot, and the variant ledger's total open contractual risk capped at the same 25 % (I2 per-variant-ledger scope unchanged). Source: the user's instruction of 2026-11-12. Risk preference, not performance-driven: no backtest or paper result was consulted. Margin is NOT modelled."
+status   = "ACCEPTED_DEFAULT"
+
+[[version_assumptions]]
+version  = 5
+id       = "A16"
+title    = "IV premium measured at the short strikes (versions 4 and 5)"
+decision = "Version 5 keeps version 4's measure: the iv_premium gate uses mean(IV(short put), IV(short call)) of the two short strikes the strikes gate selected (live: the decision snapshot's chain_row.iv_own; daily, DERIVED-EOD: pricing.implied_vol on the PREVIOUS session's traded closes at that session's own target-|delta| wings), needs the strikes gate to have passed, and is unavailable (never an ATM fallback) when either short IV is missing or invalid. Source: the user's instruction of 2026-11-12 ('go with option 1'). Version 5 changes only the CLOCK on which that IV is compared and the horizon of the RV term (A17); the ATM premium stays informational."
+status   = "ACCEPTED_DEFAULT"
+
+[[version_assumptions]]
+version  = 5
+id       = "A17"
+title    = "No stress / touch / EV gates; IV premium on the session-matched clock (version 5)"
+decision = "Source: the user's decision of 2026-11-18, verbatim: 'drop the stress touch expected value and just give me an expected value for each strategy based on all the other rules and simulation'; and the user's earlier approval (2026-11-18) to fix the IV-premium clock mismatch. (1) GATES REMOVED. The stress_probability, touch_probability and expected_value gates are not part of version 5 (template IC_V1_T5 entry_gates = iv_premium, adx15, event_risk): they are never evaluated or recorded, are not 'unavailable' and are not 'disabled'. The profiles RELAXED_P1 / BALANCED_P1 / STRICT_P1 are reused unchanged (same profile hashes as version 4); their stress_prob_max, touch_prob_max and require_positive_ev values are inert in version 5 because the template has no gate that reads them. Everything else is version 4 unchanged: DTE 11-17 days, 16-delta shorts, 1 % wings, data quality, liquidity, positive credit after costs, 25 % sizing, ADX15 (30 / 25 / 20), the event gate, the 15:00 decision and every exit (50 % profit target, stops A and B, the 15:00 time exit) and the emergency rule as defined in the template. The emergency rule consults the S7 stress / touch models, whose registry rows are REJECTED, so it cannot fire (an unavailable reading is never an exit); this is disclosed, not changed. The S7 model identities stay bound to IRON_CONDOR_V1_BALANCED v4 (forecast.s7_contracts.S7_RULE_VERSION = 4). (2) SESSION-MATCHED IV CLOCK (forecast_quality.iv_premium_clock = session_matched). Every stored IV was solved on the trading_weighted_252 clock (closed days weight 0.45); the RV forecast (RV_HAR_V1) is a per-close-to-close-return rate x 252. Version 5 compares them on one clock: matched_iv = iv x sqrt(T_used x 252 / N), premium = 100 x mean(matched short put IV, matched short call IV) - RV forecast, in vol points. T_used is exactly the T the IV was solved with (live: chain_snapshot.dte_eff of the decision snapshot; daily: the previous session's ExpiryChain.T_years). N is the number of close-to-close return units from the IV's as_of to the expiry's settlement (15:30 IST): with R = the session list the gate uses (bhavcopy dates, live days and feed.calendar days) together with forecast.stress_labels.MUHURAT_SESSIONS, case A (as_of date before the expiry X): N = f(as_of) + #{r in R: as_of date < r < X} + g_X, where f is the share of the 09:15-15:30 session still to run at as_of (pricing._session_fraction_remaining; live as_of = the snapshot's data_ts_ist, daily as_of = the previous session's 15:30 close so f = 0) and g_X = (settlement - 09:15) / 375 min (1.0 at 15:30); X, the as_of date and (for f) is_trading_day(as_of date) must all hold in R, else unavailable. Case B (as_of on X): N = (settlement - as_of) / 375 min, unavailable when <= 0. Case C (as_of at or after settlement): unavailable. (3) RV HORIZON (iv_premium_rv_horizon = decision_to_expiry): the gate's RV term uses h = #{r in R: D <= r <= X} (the option's own span) with the same forecaster RV_HAR_V1 (config byte-identical, no new registry row, same authorisation); version 4's h (sessions D..E) is recorded informationally. The horizon applies to the iv_premium gate only. (4) UNAVAILABLE, NEVER A FALLBACK: missing or non-positive T_used; R not reaching X; X or the as_of date not in R; the R dates in (previous session, X] up to the last stored daily bar differing from the daily_ohlc dates the forecaster indexes; N <= 0; either short-strike IV missing or invalid -> REJECTED_FORECAST_UNAVAILABLE. There is no fallback to the raw trading-clock premium or to ATM. (5) NOT RE-FIT: the thresholds 0 / 0.5 / 1 vol point (RELAXED / BALANCED / STRICT) are NOT re-fit and no rule element was tuned on any backtest; no backtest or paper P&L was used to choose anything here. (6) DISCLOSED LIMITS: the forecaster's over-forecast bias (about +1.5 vol pts OOS) is not corrected; a composition residual remains (the forecast is fitted on the historical mix of closed days per return, about 0.476, so a window with more closed days, e.g. 0.62 per return on 2026-11-18, overstates the matched premium by about +0.37 vol pts there); live, the forecast includes the decision session's return of which 1 - f has elapsed (about 0.05 vol pts); the dependence on future sessions now also scales the gating IV through N (pre-2025 daily-tier holidays are known only from later bhavcopy dates). (7) ALREADY SEEN before this version was defined: matched short-strike premiums on the v4 paper days by the earlier draft computation 2026-11-12 +0.86, 11-16 +0.20, 11-17 +0.49, 11-18 +1.13 vol pts, and by this implementation (seen 2026-11-18, before registration) +0.99, +0.24, +0.47, +1.13 (11-18: raw -0.62; ATM -1.04 -> +0.66); the version-5 decisions of 2026-11-18 on snapshot 16090, simulated on a DB copy (primaries REJECTED_ADX at ADX15 35.35, the NOADX15 ablations APPROVED); the HAR OOS over-forecast bias (+1.54 / +1.49 / +1.77 vol pts by horizon, yearly +1.1 to +2.7); the NSE / India VIX cross-checks of 2026-11-18; on the ATM measure over 859 backtest days an approximate average matching bias of +1.15 vol pts, with the BALANCED (0.5) pass rate rising from about 13 % to about 25 %; the 9 completed version-1 DAILYRESEARCH trades of run 5845e4d3 (2026-11-12, ATM measure, 10:00 decision) and their P&L. No P&L, trade count or win rate under any version-5-like rule had been computed. (8) NO ATM IV OBSERVATION: on a session where version 4's short-strike gate has no RV input because the ATM IV observation (or the expiry) is missing, the version-5 gate is unavailable too; version 5 changes the clock, not when the gate can be evaluated, and uses the ATM IV only for the informational matched ATM premium. Status: accepted by the user's decision of 2026-11-18."
+status   = "ACCEPTED_DEFAULT"
+
+# `versions` (optional, NOT hashed; added 2026-11-18): which primaries an
+# ablation entry derives from.  NOEV / NOFORECAST / NOFORECAST_NOADX15 exist for
+# versions 1-4 only (version 5 has no stress / touch / EV gate to switch off).
 [[ablations]]
 suffix         = "NOEV"
 disabled_gates = ["expected_value"]
 description    = "ablation: expected-value gate off (all other gates and thresholds as the primary)"
+versions       = [1, 2, 3, 4]
 
 [[ablations]]
 suffix         = "NOFORECAST"
 disabled_gates = ["stress_probability", "touch_probability", "expected_value"]
 description    = "ablation: forecast-dependent stress, touch and expected-value gates off (IV-premium gate still needs the RV forecast)"
+versions       = [1, 2, 3, 4]
 
 # ── S4: research ablation family (NEW rule_ids; the 9 version-1 rules above are untouched) ──
 # Disables the stress / touch / EV forecast gates AND the 15-min ADX gate, so the
@@ -503,6 +584,16 @@ description    = "ablation: forecast-dependent stress, touch and expected-value 
 suffix         = "NOFORECAST_NOADX15"
 disabled_gates = ["stress_probability", "touch_probability", "expected_value", "adx15"]
 description    = "research ablation: intraday trend filter not testable on daily data (stress, touch, EV and 15-min ADX gates off; IV-premium and event gates on)"
+versions       = [1, 2, 3, 4]
+
+# Version 5 research ablation (2026-11-18, A17): the 15-min ADX gate off, so
+# the gates of v5 that can be computed without intraday bars can be studied.
+# Paper only; never a v5 result.
+[[ablations]]
+suffix         = "NOADX15"
+disabled_gates = ["adx15"]
+description    = "research ablation: 15-min ADX gate off (IV-premium and event gates on; version 5 has no stress / touch / EV gates)"
+versions       = [5]
 
 # ── DAILYRESEARCH: a separate research family for the daily tier (NEW rule_ids) ──
 # IRON_CONDOR_V1_<PROFILE>_DAILYRESEARCH (RELAXED / BALANCED / STRICT), version 1.
@@ -580,15 +671,38 @@ versions    = [2, 3, 4]   # not hashed; 4 added 2026-11-12 (same regime, templat
 created_at  = "2026-11-12"
 description = "DAILYRESEARCH research family (daily tier only, DERIVED-EOD, not execution-grade): R1 traded-leg data quality with traded closes and a per-leg spread haircut against us, R2 adx15/stress/touch/EV gates off, R3 year-complete event coverage for UNION_BUDGET and IN_ELECTION_RESULT; thresholds and template as the primary"
 
+# Version 5 DAILYRESEARCH (2026-11-18): version 5 has no stress / touch / EV
+# gate, so only the 15-min ADX gate is off (R2_V5 replaces R2 for this regime;
+# R1 and R3 unchanged).  R2 and the earlier regimes are untouched.
+[[research_assumptions]]
+id = "R2_V5"
+title = "15-min ADX gate off on daily data (DAILYRESEARCH, version 5 only)"
+decision = "The adx15 gate is disabled: 15-minute ADX cannot be computed from daily bhavcopy data (A10 forbids daily ADX). Version 5 has no stress_probability, touch_probability or expected_value gate (A17), so nothing else is switched off. iv_premium (session-matched clock, A17) and event_risk stay on with the primary's thresholds; gates 1-8 stay on."
+status = "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER"
+
+[research_regimes.DAILY_RESEARCH_V5]
+extends        = "DAILY_RESEARCH_V1_1500"
+regime_id      = "DAILY_RESEARCH_V5"
+disabled_gates = ["adx15"]
+assumption_ids = ["R1", "R2_V5", "R3"]
+
+[[research_families]]
+suffix      = "DAILYRESEARCH"
+regime      = "DAILY_RESEARCH_V5"
+versions    = [5]          # not hashed
+created_at  = "2026-11-18"
+description = "DAILYRESEARCH research family (daily tier only, DERIVED-EOD, not execution-grade): R1 traded-leg data quality with traded closes and a per-leg spread haircut against us, R2_V5 adx15 gate off (version 5 has no stress / touch / EV gates), R3 year-complete event coverage for UNION_BUDGET and IN_ELECTION_RESULT; thresholds and template as the primary"
+
 # ── paper / experiment settings (NOT part of any rule hash) ──────────────────
 # paper_rule_version: the ONE rule version the daily paper job evaluates (its
-# template's decision_time is when the job is scheduled).  2026-11-12: version 4
-# (15:00:00 decision, 25 % sizing, IV premium at the short strikes — A16), the
-# user's instructions; version 3 ran on paper before it.  Earlier versions'
-# paper ledgers and evaluations stay in the database untouched; open paper
-# positions of any version keep being marked with their own version's exits.
+# template's decision_time is when the job is scheduled).  2026-11-18: version 5
+# (no stress / touch / EV gates, IV premium on the session-matched clock — A17),
+# the user's decision; version 4 ran on paper 2026-11-12..18 and version 3
+# before it.  Earlier versions' paper ledgers and evaluations stay in the
+# database untouched; open paper positions of any version keep being marked
+# with their own version's exits.
 [experiment]
-paper_rule_version = 4
+paper_rule_version = 5
 # The user's paper equity (2026-11-12): ₹2,00,000 surplus capital.  Used for a
 # NEW paper ledger and as the experiment default (--equity overrides).
 starting_equity_inr = 200000

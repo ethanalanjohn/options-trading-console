@@ -409,6 +409,75 @@ class _GateInputsMixin:
             rvf = GI.rv_forecast_input(dts, fc, auth, horizon_desc=hdesc)
         return ivf, rvf, info
 
+    def _matched_clock(self) -> bool:
+        """Version 5 (A17): does this run's template gate on the session-matched clock?"""
+        from .schema import IV_CLOCK_SESSION_MATCHED
+        fq = getattr(getattr(self, "T", None), "forecast_quality", None)
+        return getattr(fq, "iv_premium_clock", None) == IV_CLOCK_SESSION_MATCHED
+
+    def _rv_input(self, d: dt.date, dts: dt.datetime, h: Optional[int], hdesc: str):
+        """The authorised RV forecast (vol points) over h sessions from bars < d —
+        the same forecaster / authorisation / look-ahead checks as _iv_inputs."""
+        from . import gate_inputs as GI
+        from .evaluate import ForecastInput
+        if not h:
+            return ForecastInput(None, False, dts, model_id=self.prim.model_id, source="rv",
+                                 unavailable_reason=f"horizon unavailable: {hdesc}")
+        auth = self.FR.authorise_point_forecast(self.auth_row, d, self.min_oos)
+        fc = self.prim.forecast(self.bars, d, h)
+        return GI.rv_forecast_input(dts, fc, auth, horizon_desc=hdesc)
+
+    def _session_matched(self, s, d: dt.date, dts: dt.datetime, expiry: Optional[dt.date], sessions, rvf_v4, *,
+                         atm_iv: Optional[float], t_used_source: str, conformance: Optional[str] = None):
+        """Version 5 (A17): the short-strike IV input with the session-matched
+        clock filled in — N (session_units_to_settlement on R = sessions ∪
+        Muhurat), the gate's RV forecast over D..X (a SECOND forecaster call;
+        `rvf_v4`, the D..E forecast, still feeds everything else and is kept as
+        the informational raw premium's RV), the ATM IV and the R / daily_ohlc
+        consistency check.  Unchanged input for any other template."""
+        import dataclasses as _dc
+        from . import gate_inputs as GI
+        from .schema import IV_RV_HORIZON_EXPIRY
+        if s is None or expiry is None or not self._matched_clock():
+            return s
+        R = GI.return_date_index(sessions)
+        h4, _h4desc = GI.holding_horizon_sessions(d, expiry, sessions)
+        info: list = [("t_used_source", t_used_source), ("h_v4", h4)]
+        if rvf_v4 is None:
+            # no ATM IV observation (or no expiry) for this session: version 4's
+            # short-strike gate is unavailable here (its RV input is None), so
+            # version 5's is too — v5 changes the clock, not when the gate can
+            # be evaluated (A17 item 8; no fallback)
+            from .evaluate import ForecastInput
+            rv_gate = ForecastInput(None, False, dts, model_id=self.prim.model_id, source="rv",
+                                    unavailable_reason="no ATM IV observation for this session: the RV input is "
+                                                       "unavailable, exactly as in version 4 (A17)")
+            info.append(("h", None))
+        elif self.T.forecast_quality.iv_premium_rv_horizon == IV_RV_HORIZON_EXPIRY:
+            h5, h5desc = GI.expiry_horizon_sessions(d, expiry, R)
+            rv_gate = self._rv_input(d, dts, h5, h5desc)
+            info.append(("h", h5))
+        else:
+            rv_gate = rvf_v4
+            info.append(("h", h4))
+        n, ndesc = GI.session_units_to_settlement(s.clock_as_of, expiry, R)
+        if n is not None:
+            prior = [r for r in R if r < d]
+            if not hasattr(self, "_bar_dates"):
+                self._bar_dates = [b.date for b in self.bars]
+            why = GI.return_index_consistency(R, self._bar_dates, max(prior) if prior else d, expiry)
+            if why:
+                n, ndesc = None, why
+        if s.clock_as_of is not None:
+            from backend.quant import pricing
+            d0 = pricing._as_ist_datetime(s.clock_as_of).date()
+            span = (expiry - d0).days
+            info.append(("closed_days_to_expiry", span - sum(1 for r in R if d0 < r <= expiry)))
+        if conformance is not None:
+            info.append(("t_used_conformance", conformance))
+        return _dc.replace(s, rv_forecast=rv_gate, rv_forecast_v4_horizon=rvf_v4, clock_n=n, clock_desc=ndesc,
+                           atm_iv=atm_iv, clock_info=tuple(info))
+
     def _short_strike_measure(self) -> bool:
         """Version 4 (A16): does this run's template gate on the short-strike IV?"""
         from .schema import IV_MEASURE_SHORT_STRIKES_MEAN
@@ -424,12 +493,38 @@ class _GateInputsMixin:
         at the decision instant, with the candidate's strikes / legs / credit
         and the authorised RV forecast (`rvf`, vol points) as σ_fc."""
         d = session_date or dts.astimezone(IST).date()
-        stress, stress_res = self.s7.stress_input(d, dts, decision_reading=decision_reading)
-        touch, _ = self.s7.touch_input(d, dts, candidate, rvf, sessions)
-        ev, _ = self.s7.ev_input(d, dts, candidate, rvf, sessions, stress_res, lot_size=lot_size,
-                                 multiplier=multiplier, daily=daily)
+        gates = set(getattr(getattr(self, "T", None), "entry_gates", ()) or
+                    ("stress_probability", "touch_probability", "expected_value"))
+        # Version 5 (A17): a gate the template does not have gets NO input (the
+        # S7 models are not even consulted); v1-v4 have all three.
+        stress = touch = ev = stress_res = None
+        if {"stress_probability", "expected_value"} & gates:
+            stress, stress_res = self.s7.stress_input(d, dts, decision_reading=decision_reading)
+            if "stress_probability" not in gates:
+                stress = None
+        if "touch_probability" in gates:
+            touch, _ = self.s7.touch_input(d, dts, candidate, rvf, sessions)
+        if "expected_value" in gates:
+            ev, _ = self.s7.ev_input(d, dts, candidate, rvf, sessions, stress_res, lot_size=lot_size,
+                                     multiplier=multiplier, daily=daily)
         return dict(events=self.cal.window_input(dts, sessions, max_n), stress_prob=stress, touch_prob=touch,
                     ev_net_inr=ev)
+
+
+def _t_used_conformance(ec) -> Optional[str]:
+    """Version 5 (A17), live, NON-GATING: does the stored dte_eff equal
+    pricing.time_to_expiry(data_ts_ist, X, weekend_weight=the snapshot's) within
+    1e-12 years?  A later edit of the holiday list can make them differ; the gate
+    always uses the stored dte_eff (the T the IV was solved with)."""
+    if ec is None or ec.T_years is None or ec.data_ts_ist is None:
+        return None
+    try:
+        from backend.quant import pricing
+        t = pricing.time_to_expiry(ec.data_ts_ist, ec.expiry, weekend_weight=ec.weekend_weight)
+    except Exception as exc:                       # informational only
+        return f"recompute failed: {type(exc).__name__}"
+    diff = abs(float(t) - float(ec.T_years))
+    return "ok" if diff <= 1e-12 else f"MISMATCH: recompute {t!r} vs stored dte_eff {ec.T_years!r} ({diff:.3e} yr)"
 
 
 def _resolved_lot(sel, spec) -> Optional[int]:
@@ -519,6 +614,11 @@ class DailyProvider(_GateInputsMixin):
                                          target_abs_delta=self.T.strikes.short_abs_delta_target,
                                          max_abs_delta_deviation=self.T.strikes.short_abs_delta_max_deviation)
                      if self._short_strike_measure() and ch.expiry else None)
+        # version 5 (A17): the IV session's T (ExpiryChain.T_years at its 15:30
+        # close, f = 0) and N from that close to the settlement
+        strike_iv = self._session_matched(strike_iv, d, dts, ch.expiry, self.all_sessions, rvf,
+                                          atm_iv=iv_obs.iv if iv_obs is not None else None,
+                                          t_used_source="IV session's ExpiryChain.T_years (15:30 close)")
         spec = spec_for(self.symbol, d)
         sel = select_condor(chain, dts, None, self.T, spec)
         est, est_why = (None, "no selected structure")
@@ -780,6 +880,11 @@ class LiveProvider(_GateInputsMixin):
         # of the selected expiry that the evaluator selects the legs from
         strike_iv = (GI.live_strike_ivs(chain, ch.expiry, dts, rvf, max_quote_age_s=self.T.data_quality.max_quote_age_s)
                      if self._short_strike_measure() and ch.expiry else None)
+        if strike_iv is not None and self._matched_clock():
+            strike_iv = self._session_matched(strike_iv, d, dts, ch.expiry, sessions, rvf,
+                                              atm_iv=iv_obs.iv if iv_obs is not None else None,
+                                              t_used_source="chain_snapshot.dte_eff of the decision snapshot",
+                                              conformance=_t_used_conformance(ec))
         adx = GI.adx15_input(BARS.adx_at_decision(self.samples, self.live_sessions, dts, self.adx_cfg))
         spec = spec_for(self.symbol, d)
         sel = select_condor(chain, dts, None, self.T, spec)

@@ -229,9 +229,16 @@ class TestAPI:
         for v in ("1", "2", "3"):
             assert next(a for a in body["assumptions_by_version"][v] if a["id"] == "A6")["approval_status"] == "APPROVED"
         rs = {a["id"]: a for a in body["research_assumptions"]}
-        assert set(rs) == {"R1", "R2", "R3"} and all(a["approval_status"] == "APPROVED" for a in rs.values())
+        # the LATEST research family is version 5's (A17): R1, R2_V5, R3.  R2_V5
+        # (adx15 off only; v5 has no stress / touch / EV gates) was approved by
+        # the user on 2026-11-18 (chat: "yes"); its hashed status text is unchanged
+        assert set(rs) == {"R1", "R2_V5", "R3"}
+        assert rs["R1"]["approval_status"] == "APPROVED" and rs["R3"]["approval_status"] == "APPROVED"
+        assert rs["R2_V5"]["approval_status"] == "APPROVED"
+        assert rs["R2_V5"]["approval"]["date"] == "2026-11-18"
+        assert rs["R2_V5"]["status"] == "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER"
         rep = {r["assumption_id"]: r for r in body["approvals"]}
-        assert set(rep) == {"A6", "R1", "R2", "R3"}
+        assert set(rep) == {"A6", "R1", "R2", "R2_V5", "R3"}
         assert rep["R1"]["scope"] == "DAILYRESEARCH family only" and rep["A6"]["scope"] == "primary assumption"
         assert "not hashed" in body["approvals_note"]
 

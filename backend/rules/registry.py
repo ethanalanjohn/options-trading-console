@@ -31,6 +31,18 @@ omitted from the canonical JSON at its legacy default "atm", so versions 1-3
 hash as before).  RULE_VERSIONS holds every version; the
 paper job runs only rules toml [experiment].paper_rule_version (paper.py) and
 an experiment's default set is the latest version (experiment.default_rules).
+
+Version 5 (2026-11-18, A17; IC_V1_T5): the stress / touch / expected-value
+gates are REMOVED from the rule (template `entry_gates`, a schema field
+omitted at its legacy default "all six gates", so versions 1-4 hash as before)
+and the iv_premium gate is measured on the session-matched clock.  Its
+profiles are RELAXED_P1 / BALANCED_P1 / STRICT_P1 reused unchanged (their
+stress / touch / EV values are inert: the template has no such gates).  An
+`[[ablations]]` entry may carry an optional, unhashed `versions`
+list (like `[[research_families]]`): the v1-v4 ablations (NOEV, NOFORECAST,
+NOFORECAST_NOADX15) are derived for versions 1-4 only, and v5 has the one
+research ablation NOADX15.  An ablation may only switch off gates its primary
+has enabled.
 """
 from __future__ import annotations
 
@@ -98,6 +110,10 @@ def _derive_ablation(primary: RuleVersion, suffix: str, disabled: tuple[str, ...
     if bad or not disabled:
         raise RuleDefinitionError(f"ablation {suffix}: bad disabled_gates {list(disabled)}")
     p = primary.profile
+    absent = [g for g in disabled if g not in primary.gates]
+    if absent:
+        raise RuleDefinitionError(f"ablation {suffix} of {primary.rule_id} v{primary.version}: disables gate(s) "
+                                  f"{absent} the primary does not have (gates {list(primary.gates)})")
     prof = dataclasses.replace(
         p,
         profile_id=f"{p.profile_id}_{suffix}",
@@ -225,11 +241,18 @@ def load_definitions(data: dict) -> list[RuleVersion]:
     if orphan:
         raise RuleDefinitionError(f"version_assumptions: no primary rule has version(s) {orphan}")
     for j, a in enumerate(data.get("ablations") or []):
-        extra = sorted(set(a) - {"suffix", "disabled_gates", "description"})
+        # `versions` (optional; not hashed — it only selects which primaries an
+        # ablation entry derives from, as for research_families): default every version.
+        extra = sorted(set(a) - {"suffix", "disabled_gates", "description", "versions"})
         if extra:
             raise RuleDefinitionError(f"ablations[{j}]: unknown key(s) {extra}")
+        vers = a.get("versions")
+        if vers is not None and (not isinstance(vers, list) or not vers
+                                 or any(isinstance(v, bool) or not isinstance(v, int) for v in vers)):
+            raise RuleDefinitionError(f"ablations[{j}]: versions must be a non-empty list of integers")
         for p in primaries:
-            out.append(_derive_ablation(p, a["suffix"], tuple(a["disabled_gates"]), a["description"]))
+            if vers is None or p.version in set(vers):
+                out.append(_derive_ablation(p, a["suffix"], tuple(a["disabled_gates"]), a["description"]))
 
     regimes: dict[str, DailyResearchRegime] = {}
     for rid, r in _resolve_extends(dict(data.get("research_regimes") or {}), "research_regimes").items():

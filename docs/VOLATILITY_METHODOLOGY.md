@@ -60,6 +60,18 @@ Consequences: `iv_atm − india_vix/100` (`ts_slope`) mixes bases; `em` and
 `em_model` will disagree by the ratio of the two clocks even when ATM IV
 equals VIX. Neither is wrong; they answer different questions.
 
+**Rule version 5 (A17, 2026-11-18): the iv_premium gate on one clock.** Stored
+`iv_own` / daily IVs are on the weighted trading clock (closed days 0.45); the
+RV forecast (`RV_HAR_V1`) is a per-close-to-close-return rate × 252. Version
+5's gate rescales each short-strike IV by `sqrt(T_used·252 / N)` — T_used the
+T it was solved with, N the close-to-close return units from its as_of to the
+15:30 settlement — so the option's total implied variance is compared per
+return with the forecast over the option's own span (D..X). The weekend weight
+and the holiday list cancel on the IV side; a composition residual remains on
+the RV side (a window with more closed days than the forecaster's training
+average overstates the matched premium, ≈ +0.37 vol pts on 2026-11-18). The
+stored IV values are unchanged.
+
 ---
 
 ## Metrics

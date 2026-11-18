@@ -74,10 +74,12 @@ def decision_sessions(sessions: Sequence[dt.date], through: dt.date, n: int = 60
     return past[-n:]
 
 
-def variants() -> list:
-    """Every V1 primary and ablation variant, every version (what the paper job runs)."""
+def variants(max_version: Optional[int] = None) -> list:
+    """Every V1 primary and ablation variant of every version (what the paper
+    job runs), or of versions <= `max_version` (the pinned pre-v5 replay uses 4)."""
     from backend.rules.registry import ablation_rules, primary_rules
-    return sorted(primary_rules() + ablation_rules(), key=lambda r: (r.version, r.rule_id))
+    return sorted((r for r in primary_rules() + ablation_rules() if max_version is None or r.version <= max_version),
+                  key=lambda r: (r.version, r.rule_id))
 
 
 def gate_dict(g) -> dict:
@@ -141,7 +143,8 @@ def compare_stored(stored: Iterable[dict], outcomes: Sequence[dict]) -> dict:
 
 
 def run(db_path: Path, through: dt.date, n: int = 60, mode: str = "paper", *,
-        bh_sessions: Optional[Sequence[dt.date]] = None, live_sessions: Optional[Sequence[dt.date]] = None) -> dict:
+        bh_sessions: Optional[Sequence[dt.date]] = None, live_sessions: Optional[Sequence[dt.date]] = None,
+        max_version: Optional[int] = None) -> dict:
     """The replay on one DB (opened read-only).  The session sources are the
     paper job's adapters (fo_bhavcopy_row, ok chain_snapshot days) unless
     given (an extract without those tables)."""
@@ -162,7 +165,7 @@ def run(db_path: Path, through: dt.date, n: int = 60, mode: str = "paper", *,
         through_map = {d: session_list(bh_s, live_s, d + dt.timedelta(days=60)) for d in days}
         with Session(eng) as s:
             cal = EV.calendar_from_db(s)
-            out = replay(cal, through_map, days)
+            out = replay(cal, through_map, days, variants(max_version))
             stored = [] if not inspect(eng).has_table("rule_evaluation") else [dict(r) for r in s.execute(text(
                 "SELECT id, rule_id, version, session_date, decision_ts_ist, metrics_json FROM rule_evaluation "
                 "WHERE mode = :m AND session_date >= :a AND session_date <= :b ORDER BY id"),
@@ -183,12 +186,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--mode", default="paper", help="stored rule_evaluation mode to compare (default paper)")
     ap.add_argument("--code-root", type=Path, default=None,
                     help="import backend/ from this checkout instead of this repo (e.g. a git archive)")
+    ap.add_argument("--max-version", type=int, default=None,
+                    help="replay only rule versions <= N (the digests pinned before version 5 use 4)")
     ap.add_argument("--json", action="store_true", help="print the full report (windows and outcomes)")
     a = ap.parse_args(argv)
     root = (a.code_root or REPO_ROOT).resolve()
     sys.path.insert(0, str(root))
     try:
-        out = run(a.db.resolve(), a.through, a.n, a.mode)
+        out = run(a.db.resolve(), a.through, a.n, a.mode, max_version=a.max_version)
     except Exception as exc:                               # noqa: BLE001
         print(f"error: {exc}", file=sys.stderr)
         return 2

@@ -58,3 +58,12 @@ by            = "user"
 date          = "2026-11-12"
 source        = "chat: multiple-choice answer"
 note          = "DAILYRESEARCH family only (EOD backtest research): year-complete event coverage for UNION_BUDGET and IN_ELECTION_RESULT. The text's 'with the current seed' sentence describes the seed as of its drafting; the cited NO-EVENT-DUE schedule documents added on 2026-11-12 (decision (b)) are document spans, which R3 already defers to."
+
+[[approvals]]
+assumption_id = "R2_V5"
+text_sha256   = "4512eb15baa99addd3020e887b5bb69e88814635cc2d05e8007543ca639bbf08"
+decision      = "APPROVED"
+by            = "user"
+date          = "2026-11-18"
+source        = "chat: 'yes' to the question whether the v5 historical EV simulation may run with the 15-min ADX gate off"
+note          = "DAILYRESEARCH family, version 5 only (EOD backtest research): adx15 gate off because 15-minute ADX cannot be computed from daily bhavcopy data. Every other v5 gate stays on."

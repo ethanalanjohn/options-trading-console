@@ -98,13 +98,16 @@ def rules_fingerprint(template) -> str:
 
 
 def default_rule():
-    """The primary BALANCED rule at its latest version (the paper decision
-    template: 15:00 IST from version 2 on).  DTE / strikes / wings are identical
-    in every version, so the sample is the same for all of them."""
+    """The primary BALANCED rule at the S7 rule version
+    (s7_contracts.S7_RULE_VERSION = 4: the version the S7 models were built and
+    registered on; pinned 2026-11-18 so version 5 does not move their identity).
+    DTE / strikes / wings are identical in every version, so the sample is the
+    same for all of them."""
     from backend.rules import registry
-    rv = registry.get_rule("IRON_CONDOR_V1_BALANCED")
+    from .s7_contracts import S7_RULE_VERSION
+    rv = registry.get_rule("IRON_CONDOR_V1_BALANCED", S7_RULE_VERSION)
     if rv is None:
-        raise RuntimeError("IRON_CONDOR_V1_BALANCED is not registered")
+        raise RuntimeError(f"IRON_CONDOR_V1_BALANCED v{S7_RULE_VERSION} is not registered")
     return rv
 
 
