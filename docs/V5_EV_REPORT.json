@@ -1,0 +1,349 @@
+{
+ "accepted_pending_assumptions": [],
+ "date_from": "2021-01-01",
+ "date_to": "2026-11-18",
+ "descriptive_only": true,
+ "earlier_incomplete_runs": [],
+ "experiments": {
+  "v4": "v5ev-98f5db6792795fbb-v4",
+  "v5": "v5ev-98f5db6792795fbb-v5"
+ },
+ "note": "DERIVED-EOD research family, not execution-grade; ADX15 not tested (daily data); no rule may be changed because of this report",
+ "prereg": "docs/IRON_CONDOR_V5_EV_PREREGISTRATION.md",
+ "provenance": {
+  "accepted_pending_assumptions": [],
+  "code_sha256": {
+   "backend/forecast/rv.py": "6494912a8837a5662d797a1cf56900d367652df89cfa2a7069b0bc347e57f60e",
+   "backend/quant/pricing.py": "b3a14253696fe1bbebbd2795c5aeb88bf54895b250b7ab1ba0cde4faca5d5899",
+   "backend/quant/validation.py": "44fd0355b8676be7920ca14650b1718b68cebfdf377909d8103018a0e72a5797",
+   "backend/rules/costs_dated.py": "35908a50543ea0f5b47b34a6ab6248beeb4b99db22ff340fbbd3f8864a1e3629",
+   "backend/rules/definitions/costs_in_fo.toml": "56e132e46e622df3741985963834348ffc645eb953bf4ef2465af2c74e019bb4",
+   "backend/rules/definitions/iron_condor_v1.toml": "87a44a99f3eb4faebab69b9d594cc7ab9737ab5024c526b32205608d0be27c93",
+   "backend/rules/evaluate.py": "28f23025f38b1d0b9e6c6ec40b90dfc1a7fb5cd8991f39fd41344fb59ab49fd1",
+   "backend/rules/events.py": "c6b78c2111cededc4eec74fb14b57099b80389c8b844ea8f5dbee2ab7b97f4d2",
+   "backend/rules/exits.py": "fc26427de2d97a2ae13941f1c444e4359461b21d58a586809b2b5d59791fbe94",
+   "backend/rules/experiment.py": "9fbe7dc497146cc8be5780e91f5c72447a6e7d157555a92de61843571464f863",
+   "backend/rules/gate_inputs.py": "3e35f92c300fabdf68db8e286d74012a02534a3c4f252213a2fa9bdd11e89a3c",
+   "backend/rules/ledger.py": "5db60352e577e91b9373034a5f1b64608a24217ab98cb63b373aaeb8c03c5351",
+   "backend/rules/marks.py": "886a1210210b290b71ed4fbe2926461c054a7930a8864b8a291d682741da5606",
+   "backend/rules/registry.py": "7e6916c7235f597f4aecdbb54f11c02e4e131ec983be0f214772529f8f75e849",
+   "backend/rules/reports.py": "6c53ae377018f9297532afbb18aabd2dedf56dc201a314d5662b74107bb3aaa3",
+   "backend/rules/schema.py": "7feecaee29fe6ac2bec8c0dff686bbcf2be642fafe1dbd5c923fcf6d1e4fb779",
+   "backend/rules/select.py": "9290dd538c8c0ce3d29d63ca8f2cc246408357d7e11a756497e26451f7ca8530",
+   "scripts/v5_ev_report.py": "6e885d2f74e8c041a4a4a3553595168532f53e54638d3f0f94c97c117093ceda"
+  },
+  "db_facts": {
+   "cost_schedule_version": "NSE_FO_INDEX_OPTIONS_DATED_V1 (costs_in_fo.toml sha256:56e132e46e622df3; first fully covered date 2023-04-01)",
+   "daily_ohlc_max_date": "2026-11-18",
+   "daily_ohlc_rows": 1422,
+   "event_calendar_sha256": "24bd944a3162020e",
+   "fo_bhavcopy_max_trade_date": "2026-11-18",
+   "fo_bhavcopy_rows": 2586628
+  },
+  "db_path": "/private/tmp/claude-501/-Users-rakhy-Downloads-files-vrp-app/92fd5b6e-f8a5-4e8d-9d4a-017e8d8fb858/scratchpad/evrun/ev.db",
+  "earlier_incomplete_runs": [],
+  "git_head": "5b4b4015887310b870391e311f5fb6ec42166e08",
+  "prereg_sha256": "f04c75c3060b735bb7717ca906e440bafa83cfa84eff58e831282b6abd09134c",
+  "rerun_of": null,
+  "rerun_reason": null,
+  "research_assumptions": {
+   "R1": {
+    "approval_status": "APPROVED",
+    "hashed_status": "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER",
+    "rules": [
+     "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@5",
+     "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@5",
+     "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@5",
+     "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@4",
+     "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@4",
+     "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@4"
+    ]
+   },
+   "R2": {
+    "approval_status": "APPROVED",
+    "hashed_status": "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER",
+    "rules": [
+     "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@4",
+     "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@4",
+     "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@4"
+    ]
+   },
+   "R2_V5": {
+    "approval_status": "APPROVED",
+    "hashed_status": "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER",
+    "rules": [
+     "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@5",
+     "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@5",
+     "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@5"
+    ]
+   },
+   "R3": {
+    "approval_status": "APPROVED",
+    "hashed_status": "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER",
+    "rules": [
+     "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@5",
+     "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@5",
+     "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@5",
+     "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@4",
+     "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@4",
+     "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@4"
+    ]
+   }
+  },
+  "rules": {
+   "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@4": "4592813fbaab4e5c7eb342c005461887676e7d0395a9cd90d99092a17c00b0ac",
+   "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@5": "2c1a610a569efe3f8ee63fd4aa5bfddc9f67725904972223b6f50f9b953114ac",
+   "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@4": "824eea9d7df4c503826d03f9f91778de458fcbaf81e2fed070e59ac1b1446867",
+   "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@5": "9b36a863b844b830f61bb659134b0aac492e4d0533061dc20d2a0a0679fdc2ef",
+   "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@4": "1f61d2084dddeb7c8cd2c17852f4a318d99186df7a822582805bb5fd02859f96",
+   "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@5": "f0636d05bb531ecb0357429e18d2bda3faa6b19c6b5898ec53764a775a5d8446"
+  },
+  "started_at": "2026-11-18T18:06:03"
+ },
+ "rerun_of": null,
+ "rerun_reason": null,
+ "research_assumptions": {
+  "R1": {
+   "approval_status": "APPROVED",
+   "hashed_status": "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER",
+   "rules": [
+    "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@5",
+    "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@5",
+    "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@5",
+    "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@4",
+    "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@4",
+    "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@4"
+   ]
+  },
+  "R2": {
+   "approval_status": "APPROVED",
+   "hashed_status": "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER",
+   "rules": [
+    "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@4",
+    "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@4",
+    "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@4"
+   ]
+  },
+  "R2_V5": {
+   "approval_status": "APPROVED",
+   "hashed_status": "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER",
+   "rules": [
+    "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@5",
+    "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@5",
+    "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@5"
+   ]
+  },
+  "R3": {
+   "approval_status": "APPROVED",
+   "hashed_status": "PROPOSED_RESEARCH_ASSUMPTION_PENDING_USER",
+   "rules": [
+    "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@5",
+    "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@5",
+    "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@5",
+    "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@4",
+    "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@4",
+    "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@4"
+   ]
+  }
+ },
+ "run_key": "98f5db6792795fbb",
+ "runtime_s": {
+  "v4": 464.583713,
+  "v5": 441.403675
+ },
+ "starting_equity_inr": 200000.0,
+ "variants": {
+  "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@v4": {
+   "avg_loss_inr": -12067.148880713308,
+   "avg_win_inr": 3886.7994162822934,
+   "completed_trades": 16,
+   "content_hash": "4592813fbaab4e5c7eb342c005461887676e7d0395a9cd90d99092a17c00b0ac",
+   "entries": 16,
+   "ev_ci95": {
+    "high": -1033.9720813397464,
+    "low": -9585.818039053678,
+    "method": "stationary block bootstrap (Politis & Romano 1994), geometric block lengths (mean L = max(1, n^(1/3))), wrap-around, 95 % percentile interval \u2014 distinct from the circular fixed-block bootstrap in rules/reports.py; mean block 2.52, B=10000, seed=12345",
+    "verdict": "insufficient evidence (n = 16 < 30 completed trades)"
+   },
+   "ev_inr_per_lot": -1687.4339257228605,
+   "ev_inr_per_trade": -5087.296500777733,
+   "excluded": {
+    "closed_unknown_net": 0,
+    "open_at_end": 0,
+    "unresolved": 0
+   },
+   "label": "INSUFFICIENT EVIDENCE",
+   "max_drawdown_frac": 0.4069837200622184,
+   "max_drawdown_inr": 81396.74401244368,
+   "median_inr": -3970.9833317286234,
+   "months_full_range": 71,
+   "months_tradeable": 44,
+   "total_net_inr": -81396.74401244373,
+   "tradeable_from": "2023-04-01",
+   "trades_per_month": 0.36363636363636365,
+   "trades_per_month_full_range": 0.22535211267605634,
+   "win_rate": 0.4375,
+   "worst_trade_inr": -30188.763368829994
+  },
+  "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@v5": {
+   "avg_loss_inr": -13635.162523483494,
+   "avg_win_inr": 5259.1000886063275,
+   "completed_trades": 32,
+   "content_hash": "2c1a610a569efe3f8ee63fd4aa5bfddc9f67725904972223b6f50f9b953114ac",
+   "entries": 32,
+   "ev_ci95": {
+    "high": 713.5537915743919,
+    "low": -4591.8006920492735,
+    "method": "stationary block bootstrap (Politis & Romano 1994), geometric block lengths (mean L = max(1, n^(1/3))), wrap-around, 95 % percentile interval \u2014 distinct from the circular fixed-block bootstrap in rules/reports.py; mean block 3.17, B=10000, seed=12345",
+    "verdict": "ok"
+   },
+   "ev_inr_per_lot": -411.05263041845535,
+   "ev_inr_per_trade": -1826.2483909273556,
+   "excluded": {
+    "closed_unknown_net": 0,
+    "open_at_end": 0,
+    "unresolved": 0
+   },
+   "label": "n >= 30",
+   "max_drawdown_frac": 0.3841181179996913,
+   "max_drawdown_inr": 85004.27183545064,
+   "median_inr": 3725.329797590375,
+   "months_full_range": 71,
+   "months_tradeable": 44,
+   "total_net_inr": -58439.94850967538,
+   "tradeable_from": "2023-04-01",
+   "trades_per_month": 0.7272727272727273,
+   "trades_per_month_full_range": 0.4507042253521127,
+   "win_rate": 0.625,
+   "worst_trade_inr": -35188.757263634994
+  },
+  "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@v4": {
+   "avg_loss_inr": -10033.031647947108,
+   "avg_win_inr": 4796.383328179222,
+   "completed_trades": 24,
+   "content_hash": "824eea9d7df4c503826d03f9f91778de458fcbaf81e2fed070e59ac1b1446867",
+   "entries": 24,
+   "ev_ci95": {
+    "high": 75.46625171681302,
+    "low": -5523.761077860103,
+    "method": "stationary block bootstrap (Politis & Romano 1994), geometric block lengths (mean L = max(1, n^(1/3))), wrap-around, 95 % percentile interval \u2014 distinct from the circular fixed-block bootstrap in rules/reports.py; mean block 2.88, B=10000, seed=12345",
+    "verdict": "insufficient evidence (n = 24 < 30 completed trades)"
+   },
+   "ev_inr_per_lot": -854.7139965905543,
+   "ev_inr_per_trade": -2618.3241598839427,
+   "excluded": {
+    "closed_unknown_net": 0,
+    "open_at_end": 0,
+    "unresolved": 0
+   },
+   "label": "INSUFFICIENT EVIDENCE",
+   "max_drawdown_frac": 0.35074916762796826,
+   "max_drawdown_inr": 71888.81775908021,
+   "median_inr": 450.23521251875184,
+   "months_full_range": 71,
+   "months_tradeable": 44,
+   "total_net_inr": -62839.77983721463,
+   "tradeable_from": "2023-04-01",
+   "trades_per_month": 0.5454545454545454,
+   "trades_per_month_full_range": 0.3380281690140845,
+   "win_rate": 0.5,
+   "worst_trade_inr": -30188.763368829994
+  },
+  "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@v5": {
+   "avg_loss_inr": -10772.755988580308,
+   "avg_win_inr": 5115.618353322495,
+   "completed_trades": 54,
+   "content_hash": "9b36a863b844b830f61bb659134b0aac492e4d0533061dc20d2a0a0679fdc2ef",
+   "entries": 54,
+   "ev_ci95": {
+    "high": -328.2494701735798,
+    "low": -3551.203161471656,
+    "method": "stationary block bootstrap (Politis & Romano 1994), geometric block lengths (mean L = max(1, n^(1/3))), wrap-around, 95 % percentile interval \u2014 distinct from the circular fixed-block bootstrap in rules/reports.py; mean block 3.78, B=10000, seed=12345",
+    "verdict": "ok"
+   },
+   "ev_inr_per_lot": -852.4279527936055,
+   "ev_inr_per_trade": -1945.8813541898614,
+   "excluded": {
+    "closed_unknown_net": 0,
+    "open_at_end": 0,
+    "unresolved": 0
+   },
+   "label": "n >= 30",
+   "max_drawdown_frac": 0.5566355177145248,
+   "max_drawdown_inr": 119173.24279227258,
+   "median_inr": 3081.256999336423,
+   "months_full_range": 71,
+   "months_tradeable": 44,
+   "total_net_inr": -105077.59312625251,
+   "tradeable_from": "2023-04-01",
+   "trades_per_month": 1.2272727272727273,
+   "trades_per_month_full_range": 0.7605633802816901,
+   "win_rate": 0.5555555555555556,
+   "worst_trade_inr": -21321.81638168875
+  },
+  "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@v4": {
+   "avg_loss_inr": -16171.402940613178,
+   "avg_win_inr": 4963.5664314078,
+   "completed_trades": 8,
+   "content_hash": "1f61d2084dddeb7c8cd2c17852f4a318d99186df7a822582805bb5fd02859f96",
+   "entries": 8,
+   "ev_ci95": {
+    "high": 5189.523439079376,
+    "low": -6718.245644988608,
+    "method": "stationary block bootstrap (Politis & Romano 1994), geometric block lengths (mean L = max(1, n^(1/3))), wrap-around, 95 % percentile interval \u2014 distinct from the circular fixed-block bootstrap in rules/reports.py; mean block 2, B=10000, seed=12345",
+    "verdict": "insufficient evidence (n = 8 < 30 completed trades)"
+   },
+   "ev_inr_per_lot": -410.9750718054796,
+   "ev_inr_per_trade": -320.1759115974441,
+   "excluded": {
+    "closed_unknown_net": 0,
+    "open_at_end": 0,
+    "unresolved": 0
+   },
+   "label": "INSUFFICIENT EVIDENCE",
+   "max_drawdown_frac": 0.13591702783214019,
+   "max_drawdown_inr": 29274.168456611107,
+   "median_inr": 4634.786259196251,
+   "months_full_range": 71,
+   "months_tradeable": 44,
+   "total_net_inr": -2561.407292779553,
+   "tradeable_from": "2023-04-01",
+   "trades_per_month": 0.18181818181818182,
+   "trades_per_month_full_range": 0.11267605633802817,
+   "win_rate": 0.75,
+   "worst_trade_inr": -21036.69337789263
+  },
+  "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@v5": {
+   "avg_loss_inr": -14073.332281403214,
+   "avg_win_inr": 4769.555909556946,
+   "completed_trades": 22,
+   "content_hash": "f0636d05bb531ecb0357429e18d2bda3faa6b19c6b5898ec53764a775a5d8446",
+   "entries": 22,
+   "ev_ci95": {
+    "high": 523.3746841830911,
+    "low": -6647.54922572323,
+    "method": "stationary block bootstrap (Politis & Romano 1994), geometric block lengths (mean L = max(1, n^(1/3))), wrap-around, 95 % percentile interval \u2014 distinct from the circular fixed-block bootstrap in rules/reports.py; mean block 2.8, B=10000, seed=12345",
+    "verdict": "insufficient evidence (n = 22 < 30 completed trades)"
+   },
+   "ev_inr_per_lot": -581.7487930007204,
+   "ev_inr_per_trade": -2938.8983503813015,
+   "excluded": {
+    "closed_unknown_net": 0,
+    "open_at_end": 0,
+    "unresolved": 0
+   },
+   "label": "INSUFFICIENT EVIDENCE",
+   "max_drawdown_frac": 0.3879633874302106,
+   "max_drawdown_inr": 82454.48763749392,
+   "median_inr": 2991.7353560055,
+   "months_full_range": 71,
+   "months_tradeable": 44,
+   "total_net_inr": -64655.76370838864,
+   "tradeable_from": "2023-04-01",
+   "trades_per_month": 0.5,
+   "trades_per_month_full_range": 0.30985915492957744,
+   "win_rate": 0.5909090909090909,
+   "worst_trade_inr": -35188.757263634994
+  }
+ }
+}

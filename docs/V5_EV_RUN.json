@@ -1,0 +1,31 @@
+{
+ "about": "v5 EV run ledger (docs/IRON_CONDOR_V5_EV_PREREGISTRATION.md). Append-only: the FIRST completed run is binding; any later run is reported next to it, never instead of it. Commit this file after every run.",
+ "runs": [
+  {
+   "accepted_pending_assumptions": [],
+   "binding": true,
+   "date_from": "2021-01-01",
+   "date_to": "2026-11-18",
+   "db_facts": {
+    "cost_schedule_version": "NSE_FO_INDEX_OPTIONS_DATED_V1 (costs_in_fo.toml sha256:56e132e46e622df3; first fully covered date 2023-04-01)",
+    "daily_ohlc_max_date": "2026-11-18",
+    "daily_ohlc_rows": 1422,
+    "event_calendar_sha256": "24bd944a3162020e",
+    "fo_bhavcopy_max_trade_date": "2026-11-18",
+    "fo_bhavcopy_rows": 2586628
+   },
+   "finished_at": "2026-11-18T18:21:10",
+   "git_head": "5b4b4015887310b870391e311f5fb6ec42166e08",
+   "outputs": {
+    "json": "docs/V5_EV_REPORT.json",
+    "json_sha256": "4859a152e4ee60bfa6c33ab5bf60335212560882ca1bc7ac333f37c7d67d064d",
+    "md": "docs/V5_EV_REPORT.md",
+    "md_sha256": "6bb544b100b3a4aeaeb97a1cb4e4dd255f9cfca682f43dc8da1a4bbfc8b4fadd"
+   },
+   "rerun_reason": null,
+   "run_key": "98f5db6792795fbb",
+   "started_at": "2026-11-18T18:06:03",
+   "status": "completed"
+  }
+ ]
+}
