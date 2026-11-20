@@ -264,10 +264,11 @@ class TestPrimariesUnaffected:
         assert len(got) == 12 and not set(R_IDS) & {r.rule_id for r in registry.RULE_VERSIONS}
         versions = sorted({r.version for r in registry.RULE_VERSIONS})
         assert versions[:3] == [1, 2, 3]
-        # 12 variants per version 1-4; version 5 (A17): 3 primaries + 3 NOADX15
+        # 12 variants per version 1-4; versions 5 (A17) and 6 (A18): 3 primaries + 3 NOADX15
         assert len(registry.RULE_VERSIONS) == sum(12 if v <= 4 else 6 for v in versions)
-        for v in versions:                                                # the family exists for each
-            assert [r.rule_id for r in registry.research_rules(v)] == list(R_IDS)
+        for v in versions:                       # the family exists for versions 1-5; not for 6 (A18: the
+            # daily tier has no quote stamps, so DAILYRESEARCH@6 would be @5 under a new hash)
+            assert [r.rule_id for r in registry.research_rules(v)] == (list(R_IDS) if v <= 5 else [])
         for rid in PINNED_HASHES:
             rv = _rule(rid)
             assert rv.research is None and "research" not in rv.payload()
@@ -278,10 +279,11 @@ class TestPrimariesUnaffected:
     def test_primary_evaluation_identical_with_and_without_the_family_in_the_run(self, tmp_path):
         a, b = _engine(tmp_path, "a.db"), _engine(tmp_path, "b.db")
         _bhav(a), _bhav(b)
-        prim = ["IRON_CONDOR_V1_RELAXED", "IRON_CONDOR_V1_BALANCED", "IRON_CONDOR_V1_STRICT"]
+        # pinned to version 5, the latest version with a DAILYRESEARCH family (version 6, A18, has none)
+        prim = ["IRON_CONDOR_V1_RELAXED@5", "IRON_CONDOR_V1_BALANCED@5", "IRON_CONDOR_V1_STRICT@5"]
         ea = X.run_experiment(a, tier="daily", date_from=FROM, date_to=TO, rules=prim, equity=EQUITY,
                               equity_source="t")
-        eb = X.run_experiment(b, tier="daily", date_from=FROM, date_to=TO, rules=prim + list(R_IDS),
+        eb = X.run_experiment(b, tier="daily", date_from=FROM, date_to=TO, rules=prim + [f"{r}@5" for r in R_IDS],
                               equity=EQUITY, equity_source="t")
         sql = ("SELECT rule_id, session_date, status, first_failed_gate, reasons_json, metrics_json, content_hash "
                "FROM rule_evaluation WHERE experiment_id = :e AND rule_id IN ('IRON_CONDOR_V1_RELAXED', "

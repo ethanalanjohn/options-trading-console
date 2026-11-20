@@ -301,9 +301,16 @@ class ExitRules:
               "adverse-first: stop must outrank profit_target")
 
 
+# Field metadata for a field ADDED after versions were registered: the
+# canonical JSON (and so every hash) omits the field while it holds this
+# legacy default, so the versions defined before it existed keep their
+# byte-identical canonical JSON and pinned hashes.  Any other value is hashed.
+OMIT_IF_LEGACY_DEFAULT = "omit_from_canonical_json_if_legacy_default"
+
+
 @dataclass(frozen=True)
 class DataQualityRule:
-    max_quote_age_s: int
+    max_quote_age_s: int                  # A2 STALENESS: fetched_ts - data_ts (and, legacy, the decision lag)
     quote_age_source: str                 # A2
     require_exchange_stamp: bool
     require_quotes_at_or_after_decision: bool   # I6 (next executable quotes)
@@ -315,10 +322,25 @@ class DataQualityRule:
     depth_check: str                      # I3 "positive_at_trade_side_if_available"
     liquidity_status: str                 # "REJECTED_LIQUIDITY"
     stale_snapshot_handling: str          # A13
+    # Version 6 (A18, 2026-11-20): the I6 DECISION-LAG bound — how long after
+    # the decision the first quotes may be exchange-stamped (data_ts - decision,
+    # snapshot captured/data lag, strike / ATM IV as_of lag).  None (legacy
+    # default, v1-v5) = the same bound as max_quote_age_s, omitted from the
+    # canonical JSON so every earlier hash is unchanged.
+    max_decision_lag_s: Optional[int] = field(default=None, metadata={OMIT_IF_LEGACY_DEFAULT: True})
 
     def __post_init__(self):
         _need(self.max_quote_age_s > 0, "max_quote_age_s must be > 0")
+        _need(self.max_decision_lag_s is None or self.max_decision_lag_s > 0,
+              "max_decision_lag_s must be > 0 when set")
         _frac(self.max_spread_frac_of_mid, "max_spread_frac_of_mid")
+
+    @property
+    def decision_lag_bound_s(self) -> int:
+        """I6 upper bound (seconds after the decision) for the quotes a
+        decision may use: max_decision_lag_s when set (v6+), otherwise
+        max_quote_age_s (v1-v5, where one 60 s bound served both)."""
+        return self.max_quote_age_s if self.max_decision_lag_s is None else self.max_decision_lag_s
 
 
 IV_MEASURE_ATM = "atm"
@@ -333,13 +355,6 @@ IV_PREMIUM_CLOCKS: tuple[str, ...] = (IV_CLOCK_TRADING_WEIGHTED_RAW, IV_CLOCK_SE
 IV_RV_HORIZON_TIME_EXIT = "decision_to_time_exit"        # v1-v4: sessions D..E (legacy default)
 IV_RV_HORIZON_EXPIRY = "decision_to_expiry"              # v5: sessions D..X (A17)
 IV_PREMIUM_RV_HORIZONS: tuple[str, ...] = (IV_RV_HORIZON_TIME_EXIT, IV_RV_HORIZON_EXPIRY)
-
-# Field metadata for a field ADDED after versions were registered: the
-# canonical JSON (and so every hash) omits the field while it holds this
-# legacy default, so the versions defined before it existed keep their
-# byte-identical canonical JSON and pinned hashes.  Any other value is hashed.
-OMIT_IF_LEGACY_DEFAULT = "omit_from_canonical_json_if_legacy_default"
-
 
 @dataclass(frozen=True)
 class ForecastQualityRule:

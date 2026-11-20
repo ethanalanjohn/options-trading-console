@@ -122,7 +122,7 @@ strikes).
 | DTE | target 14 calendar days, window **11–17**, closest to target, tie → later | `dte.*` |
 | Short strikes | nearest listed OTM by \|delta\| to **0.16**, max deviation 0.03; Black-76 forward delta, trading-weighted 252 | `strikes.*` |
 | Wings | **1 % of spot** at decision, rounded up to the strike interval; nearest listed ≥ width beyond the short; no substitution | `wings.*` |
-| Execution | next executable quotes after the decision; sell bid / buy ask; quotes stamped ≥ 15:00:00 and ≤ 60 s later (I6, A14) | `entry.*`, `data_quality.*` |
+| Execution | next executable quotes after the decision; sell bid / buy ask; quotes stamped ≥ 15:00:00 and ≤ 60 s later (I6, A14; ≤ 240 s for version 6, A18) | `entry.*`, `data_quality.*` |
 | Sizing | max contractual loss per trade **25 % of equity**; aggregate open risk 25 %; equity at entry; whole lots, min 1 | `sizing.*` (T3) |
 | Starting equity | **₹2,00,000** (not hashed) | `[experiment].starting_equity_inr` |
 | IV premium | mean IV(short put, short call) − RV forecast (A16) | `forecast_quality.iv_premium_measure` (T4) |

@@ -1259,6 +1259,7 @@ def _build_scheduler(settings) -> BackgroundScheduler:
     # store its position's expiry).  Paper only: shadow tables, never an
     # order.  Ids avoid the snap_/mark_ prefixes of the capture jobs.
     log.info("V1 paper evaluation scheduled at %s IST (rule version %d)", rule_hm, _paper.paper_rule_version())
+    _check_capture_window(settings)
     scheduler.add_job(
         v1_paper_eval_job,
         CronTrigger(hour=ph, minute=pm, timezone=tz, day_of_week="mon-fri"),
@@ -1667,6 +1668,17 @@ def history_startup_catchup() -> dict:
 # is then stamped within ~one poll of the decision.  The rules (I6, its 60 s
 # bound, the snapshot-selection rule) are unchanged: only WHEN data is
 # captured changes.
+#
+# Version 6 (A18, 2026-11-20): NSE's first post-15:00 stamp trailed by +25 /
+# +32 / +52 s (11-16..18) and by more than the whole 90 s window on 11-20, so
+# rule version 6 bounds the I6 DECISION LAG by data_quality.max_decision_lag_s
+# = 240 s (staleness, fetched - data_ts, stays 60 s) and the capture window is
+# 240 s (15:00:00 -> 15:04:00).  The window must not exceed the paper rule's
+# decision-lag bound (_check_capture_window warns at scheduler build) and must
+# end before the next capture tick (15:05); the decision-time full pass that
+# follows may run past 15:05 — the 15:05 tick then waits for the pass lock
+# (_PASS_LOCK_TIMEOUT_S).  The capture still stops at the first stamp
+# >= the decision instant.
 
 def decision_capture_entries(symbol: str, today: dt.date) -> tuple[list[tuple[str, dt.date | None]], tuple[int, int]]:
     """Tracked expiries whose calendar DTE lies in the PAPER rule version's
@@ -1700,6 +1712,28 @@ DECISION_CAPTURE_MAX_EARLY_S = 60.0
 # A paper mark job whose grid instant is more than this in the future is a
 # misfire catch-up of a missed earlier tick (v1_paper_mark_job).
 MARK_GRID_FUTURE_TOLERANCE_S = 60.0
+
+
+def _check_capture_window(settings=None) -> str | None:
+    """The decision capture window ([schedule].v1_decision_capture_window_s,
+    operational, not hashed) must not exceed the paper rule version's I6
+    decision-lag bound (data_quality.decision_lag_bound_s: 60 s for v1-v5,
+    240 s for v6, A18): a quote first stamped later than the bound would be
+    rejected anyway.  Returns the problem (logged as an error) or None."""
+    try:
+        from backend.rules.paper import paper_rules
+        cfg = (settings or get_settings()).schedule
+        win = float(cfg.v1_decision_capture_window_s)
+        bound = float(paper_rules()[0].template.data_quality.decision_lag_bound_s)
+    except Exception as exc:                       # never block scheduler start
+        log.error("V1 decision capture window check failed: %s", exc)
+        return f"check failed: {exc}"
+    if win > bound:
+        msg = (f"[schedule].v1_decision_capture_window_s = {win:.0f} s exceeds the paper rule version's "
+               f"I6 decision-lag bound {bound:.0f} s: quotes first stamped after the bound are rejected")
+        log.error("V1 decision capture: %s", msg)
+        return msg
+    return None
 
 
 def capture_decision_quotes(symbol: str | None = None, *, decision_ts: dt.datetime | None = None) -> dict:
@@ -1758,7 +1792,7 @@ def capture_decision_quotes(symbol: str | None = None, *, decision_ts: dt.dateti
         # The feed lock is held for the WHOLE polling window (sleeps included,
         # bounded by the deadline), so no other pass — a regular tick, a mark
         # tick, catch-up — can take the feed between two polls and push the
-        # first post-decision stamp past I6's 60 s bound.  Review finding
+        # first post-decision stamp past I6's decision-lag bound.  Review finding
         # 2026-11-12: releasing it during the poll sleep let a competing
         # full pass (15 s typical, 80–90 s with NSE retries) run first.
         if pending:

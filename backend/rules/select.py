@@ -669,8 +669,8 @@ class LiveSnapshotAdapter:
     +window_min; failing that, the LAST one before it within −window_min
     (labelled `before_decision`: evaluate_session's data_quality gate checks
     the selected snapshot's own captured/data stamps against I6 — at/after
-    the decision, same session, within max_quote_age_s — and rejects such
-    quotes; select_condor alone does not).
+    the decision, same session, within data_quality.decision_lag_bound_s —
+    and rejects such quotes; select_condor alone does not).
     Holidays (feed.calendar) and failed snapshots are excluded (A13: filtered,
     never deleted).  Listed expiries: the exchange listing for the day from
     `exchange_listing` (a BhavcopyAdapter) when it has the day, else the

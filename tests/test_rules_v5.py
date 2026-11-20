@@ -62,7 +62,8 @@ def _rv(rid="IRON_CONDOR_V1_BALANCED", v=5):
 class TestRegistration:
 
     def test_counts(self):
-        assert len(registry.RULE_VERSIONS) == 54 and len(registry.ALL_RULE_VERSIONS) == 69
+        # + version 6 (A18, 2026-11-20): 3 primaries + 3 NOADX15, no DAILYRESEARCH (tests/test_rules_v6.py)
+        assert len(registry.RULE_VERSIONS) == 60 and len(registry.ALL_RULE_VERSIONS) == 75
         v5 = [r for r in registry.ALL_RULE_VERSIONS if r.version == 5]
         assert sorted(r.rule_id for r in v5 if r.kind == "primary") == sorted(
             f"IRON_CONDOR_V1_{p}" for p in PROFILES)
@@ -74,7 +75,7 @@ class TestRegistration:
         for suf in ("NOEV", "NOFORECAST", "NOFORECAST_NOADX15"):
             assert sorted({r.version for r in registry.ALL_RULE_VERSIONS if r.rule_id.endswith("_" + suf)}) == [1, 2, 3, 4]
         assert {r.version for r in registry.ALL_RULE_VERSIONS if r.rule_id.endswith("_NOADX15")
-                and "NOFORECAST" not in r.rule_id} == {5}
+                and "NOFORECAST" not in r.rule_id} == {5, 6}
 
     def test_v1_v4_hashes_unchanged(self):
         pinned = json.loads((FIX / "rules_v1_v4_hashes.json").read_text())
@@ -113,7 +114,7 @@ class TestRegistration:
             s.commit()
             before = {(r.rule_id, r.version): (r.content_hash, r.canonical_json) for r in s.query(RuleVersionRow)}
         with S() as s:
-            res = register_all(s)
+            res = register_all(s, [r for r in registry.RULE_VERSIONS if r.version <= 5])
             s.commit()
             # only the 3 primaries link v4 → v5 (NOEV / NOFORECAST / NOFORECAST_NOADX15 have no v5)
             assert res == {"definitions": 54, "inserted": 6, "superseded_linked": 3}
@@ -127,7 +128,7 @@ class TestRegistration:
             res = register_research(s, registry.research_rules(5))
             s.commit()
             assert res["inserted"] == 3
-            assert register_all(s)["inserted"] == 0
+            assert register_all(s, [r for r in registry.RULE_VERSIONS if r.version <= 5])["inserted"] == 0
 
 
 # ── 2. template and profiles ─────────────────────────────────────────────────
@@ -159,7 +160,7 @@ class TestTemplateAndProfiles:
 
     def test_gates_absent_not_disabled(self):
         for r in registry.ALL_RULE_VERSIONS:
-            if r.version == 5:
+            if r.version >= 5:                          # version 6 (A18) keeps v5's gates
                 assert set(r.absent_gates) == set(ABSENT)
                 assert not set(r.gates) & set(ABSENT) and not set(r.disabled_gates) & set(ABSENT)
             else:
@@ -167,6 +168,7 @@ class TestTemplateAndProfiles:
         assert _rv("IRON_CONDOR_V1_BALANCED_NOADX15").disabled_gates == ("adx15",)
         assert _rv("IRON_CONDOR_V1_BALANCED_DAILYRESEARCH").disabled_gates == ("adx15",)
         assert _rv("IRON_CONDOR_V1_BALANCED_DAILYRESEARCH").research.regime_id == "DAILY_RESEARCH_V5"
+        assert _rv("IRON_CONDOR_V1_BALANCED_DAILYRESEARCH").version == 5
 
     def test_ablation_may_not_disable_an_absent_gate(self):
         import copy
@@ -180,7 +182,8 @@ class TestTemplateAndProfiles:
 
     def test_a17_on_version_5_only_with_the_required_statements(self):
         for r in registry.ALL_RULE_VERSIONS:
-            assert ("A17" in {a.id for a in r.assumptions}) == (r.version == 5), (r.rule_id, r.version)
+            # version 6 (A18, 2026-11-20) restates A17 (tests/test_rules_v6.py)
+            assert ("A17" in {a.id for a in r.assumptions}) == (r.version in (5, 6)), (r.rule_id, r.version)
         a17 = next(a for a in _rv().assumptions if a.id == "A17")
         assert a17.status == "ACCEPTED_DEFAULT"
         for s in (USER_WORDS, "fix the IV-premium clock mismatch", "NOT re-fit", "tuned on any backtest",
@@ -425,17 +428,20 @@ class TestKnownAnswer16090:
 
 class TestPaperAndS7:
 
-    def test_paper_runs_v5_only(self):
+    def test_paper_runs_v5_only(self, monkeypatch):
         from backend.rules import paper as P
+        from tests.test_s5_experiment import set_experiment_cfg
+        set_experiment_cfg(monkeypatch, paper_rule_version=5)     # shipped: 6 since 2026-11-20 (test_rules_v6)
         assert P.paper_rule_version() == 5
         rs = P.paper_rules()
         assert len(rs) == 6 and {r.version for r in rs} == {5} and {r.template.template_id for r in rs} == {"IC_V1_T5"}
         assert P.decision_hm() == (15, 0)
 
-    def test_paper_job_end_to_end(self, tmp_path):
+    def test_paper_job_end_to_end(self, tmp_path, monkeypatch):
         from backend.rules import reports as R
         from backend.rules.paper import run_paper_evaluation
-        from tests.test_s5_experiment import TestPaperJob, _engine, _q
+        from tests.test_s5_experiment import TestPaperJob, _engine, _q, set_experiment_cfg
+        set_experiment_cfg(monkeypatch, paper_rule_version=5)     # shipped: 6 since 2026-11-20 (test_rules_v6)
         eng = _engine(tmp_path, "paper_v5.db")
         TestPaperJob()._live_day(eng, dt.date(2026, 11, 11), at=dt.time(15, 0))
         out = run_paper_evaluation(eng, now=IST.localize(dt.datetime(2026, 11, 11, 15, 2)), wait_s=0)

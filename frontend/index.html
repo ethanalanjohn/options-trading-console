@@ -4692,7 +4692,7 @@ function trRenderConfig(){
     const ids = trSortVariants(c.rule_ids||[], x=>x);
     el('tr-a-thr-head').innerHTML = `<tr><th>field</th>${ids.map(i=>`<th title="${escHtml(i)}">${escHtml(i.replace('IRON_CONDOR_V1_',''))}</th>`).join('')}</tr>`;
     el('tr-a-thr').innerHTML = (c.thresholds||[]).map(t=>
-      `<tr${t.inert ? ' class="muted"' : ''}><td>${escHtml(t.field)}${t.differs ? ' <span class="tr-st draft">differs</span>' : ''}${t.inert ? ' <span class="tr-st na" title="v5 (A17): this rule version has no gate that reads this value">inert: not in v5</span>' : ''}</td>${ids.map(i=>`<td>${trJson(t.values[i])}</td>`).join('')}</tr>`).join('');
+      `<tr${t.inert ? ' class="muted"' : ''}><td>${escHtml(t.field)}${t.differs ? ' <span class="tr-st draft">differs</span>' : ''}${t.inert ? ' <span class="tr-st na" title="v5+ (A17): this rule version has no gate that reads this value">inert: not in v5+</span>' : ''}</td>${ids.map(i=>`<td>${trJson(t.values[i])}</td>`).join('')}</tr>`).join('');
   }
   el('tr-a-template').innerHTML = TR.template
     ? trFlatten(TR.template, '', []).map(([k,v])=>`<tr><td>${escHtml(k)}</td><td class="tr-reason">${trJson(v)}</td></tr>`).join('')
@@ -4816,7 +4816,7 @@ function trPager(boxId, page, total, size, fnName){
 function trSignal(s){
   if(!s) return '—';
   // version 5 (A17): stress / touch / EV are not part of the rule at all
-  if(s.state==='absent') return `<span class="muted" title="${escHtml(s.gate+': not part of this rule version (v5, A17)')}">not in v5</span>`;
+  if(s.state==='absent') return `<span class="muted" title="${escHtml(s.gate+': not part of this rule version (v5+, A17)')}">not in v5+</span>`;
   const val = s.value==null ? (s.state==='disabled' ? 'off' : s.state==='passed' ? '' : 'n/a') : (typeof s.value==='number' ? fmt(s.value, 2) : JSON.stringify(s.value));
   const tip = [s.gate+': '+s.state, s.metric ? `${s.metric} ${s.comparator||''} ${JSON.stringify(s.threshold)}` : '', s.reason||''].filter(Boolean).join('\n');
   return `<span title="${escHtml(tip)}">${escHtml(val || s.state)}</span> <span class="tr-gp ${escHtml(s.state)}"></span>`;

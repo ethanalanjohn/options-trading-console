@@ -92,10 +92,14 @@ class ScheduleSettings(BaseModel):
     # v1_decision_poll_s until each has a chain stamped at/after the
     # decision, for at most v1_decision_capture_window_s.  NSE stamps its
     # chain ~20–40 s before we fetch it, so a single fetch at 10:00:00 is
-    # always pre-decision and the gate's 60 s next-quote bound (I6) is missed.
+    # always pre-decision and the gate's next-quote bound (I6) is missed.
+    # 240 s since rule version 6 (A18, 2026-11-20): it equals v6's I6
+    # decision-lag bound (data_quality.max_decision_lag_s; was 90 s with the
+    # 60 s bound of v1-v5), must not exceed it, and must end before the next
+    # capture tick (15:05): 15:00:00 + 240 s = 15:04:00.
     v1_decision_capture: bool = True
     v1_decision_poll_s: float = 5.0
-    v1_decision_capture_window_s: float = 90.0
+    v1_decision_capture_window_s: float = 240.0
     # 15-minute marking grid, mark_start → mark_end inclusive.  A grid time
     # that is already a full tick is not registered twice.
     mark_start: str = "09:30"

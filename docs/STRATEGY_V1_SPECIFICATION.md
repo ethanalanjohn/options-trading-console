@@ -64,6 +64,16 @@
 
 **Paper.** `[experiment].paper_rule_version = 5`: the 6 version-5 variants get fresh ₹2,00,000 ledgers; version-4 rows and ledgers stay stored (UI: "earlier versions" toggle) and its open positions keep their own exits. The S7 model identities stay bound to `IRON_CONDOR_V1_BALANCED@v4` (`s7_contracts.S7_RULE_VERSION = 4`). The expected value the user asked for is produced by the ONE pre-registered simulation in `docs/IRON_CONDOR_V5_EV_PREREGISTRATION.md` (`scripts/v5_ev_report.py`), descriptive only.
 
+## 0d. Version 6 — I6 decision-lag bound 240 s (2026-11-20)
+
+**What changed.** Template `IC_V1_T6` = `extends = "IC_V1_T5"` with **one** override: `data_quality.max_decision_lag_s = 240`. Up to version 5 the single field `max_quote_age_s = 60` bounded both the **staleness** of a quote (`fetched_ts − data_ts`, A2) and the **decision lag** of I6 (the first quotes at/after the decision must be stamped no later than decision + 60 s). Version 6 splits them: `DataQualityRule.decision_lag_bound_s` = `max_decision_lag_s` when set, else `max_quote_age_s`. It bounds every decision-lag / look-ahead check — the inputs' `data_ts − decision`, the selected snapshot's captured and data stamps − decision, the short-strike IV `as_of`, the live ATM IV and per-strike IV snapshot lag (`gate_inputs.iv_premium_input` / `live_strike_ivs`, passed by `experiment.LiveProvider`). The staleness checks (`quote_age_s`, `chain_quote_age_s`) keep 60 s; quotes stamped before 15:00:00 or on another date still fail. `max_decision_lag_s` is omitted from the canonical JSON at its legacy default `None`, so every v1–v5 hash is unchanged. Profiles P1 reused unchanged; 3 primaries + 3 `*_NOADX15` ablations; no `DAILYRESEARCH@6` (the daily tier has no quote stamps, R1, so it would be `DAILYRESEARCH@5` under a new hash). A14–A17 are restated for version 6 and **A18** documents the change. `IC_V1_T6` hashes to `7d10de3baa7ab1842720d5a642e7f04031528d0b572c018ea005c4f68ad513d5` (primaries pinned in `tests/test_rules_v6.py`; v5 hashes in `tests/fixtures/rules_v5_hashes.json`, v5 evaluations in `tests/fixtures/rules_v5_eval_golden.json`, stored before the change).
+
+**Why.** NSE's first stamp at/after 15:00 for the selected expiry trailed by +25 s (2026-11-16), +32 s (11-17), +52 s (11-18); on 11-20 the 2026-12-01 chain stayed stamped 14:59:31 / 14:59:55 through the whole 90 s capture, so every v5 variant was `REJECTED_DATA_QUALITY`. The user's decisions of 2026-11-20: "yea go for it" to a v6 changing only that limit, to 180 s; then, to the follow-up question "how late after 15:00 may NSE's quotes be stamped and still count? You approved 180 s; I then suggested 240 s", the answer "240 s (Recommended)" (NSE's stamp was stuck for at least 95 s on 11-20 and the next stored stamp is 15:04:31, so 180 s might not have been enough). Whether 240 s would have accepted 11-20 is unknown: capture stopped at 15:01:30, and 15:04:31 (+271 s, from the regular 15:05 tick) is not necessarily that day's first post-15:00 stamp. Operational data timing, not performance-driven; no backtest consulted; the daily-tier backtest is unaffected. **Cost:** quotes up to 4 minutes after 15:00 may be used, so fills may differ slightly from a 15:00 price.
+
+**Capture.** `[schedule].v1_decision_capture_window_s = 240` (was 90; not hashed; 15:00:00 → 15:04:00). It must not exceed the paper rule's decision-lag bound (`main._check_capture_window` logs an error at scheduler build) and ends before the 15:05 tick (the full pass that follows may overrun 15:05; that tick then waits for the pass lock); it still stops at the first stamp ≥ 15:00:00.
+
+**Paper.** `[experiment].paper_rule_version = 6`: the 6 version-6 variants get fresh ₹2,00,000 ledgers; version-5 rows are linked by `superseded_by` and stay stored.
+
 ## 1. Rule versions
 
 | rule_id (version 1) | kind | profile |
@@ -149,6 +159,7 @@ Max loss per lot is `(wider wing − gross credit) × lot_size × multiplier` (`
 | Parameter | Value | TOML key |
 |---|---|---|
 | Max quote age | 60 s, measured as snapshot `fetched_ts − data_ts` (A2) | `data_quality.max_quote_age_s`, `data_quality.quote_age_source` |
+| Max decision lag (I6 upper bound) | v1–v5: = max quote age (60 s); v6: 240 s (A18) | `data_quality.max_decision_lag_s` (omitted at its legacy default `None`) |
 | Exchange stamp required; quotes at or after the decision (I6) | true / true | `data_quality.require_exchange_stamp`, `data_quality.require_quotes_at_or_after_decision` |
 | bid > 0, ask ≥ bid, valid mid | all required → `REJECTED_DATA_QUALITY` | `data_quality.require_*`, `data_quality.data_quality_status` |
 | Spread | ≤ 10% of mid → else `REJECTED_LIQUIDITY` | `data_quality.max_spread_frac_of_mid = 0.10`, `data_quality.liquidity_status` |
@@ -190,7 +201,7 @@ Gaps that the spec leaves open were filled and flagged as **PROPOSED_IMPLEMENTAT
 - **I3:** the depth check means quantity > 0 on the traded side, with no size threshold.
 - **I4:** the credit check uses estimated round-trip costs.
 - **I5:** the event window covers session offsets 0..N.
-- **I6:** execution quotes must be stamped at or after 10:00:00. The evaluator also bounds them from above: they must be on the session date and stamped no more than `max_quote_age_s` (60 s) after the decision instant, so later quotes (look-ahead) fail `REJECTED_DATA_QUALITY`. This is how the evaluator reads the existing flag; the hashed version-1 config is unchanged. A different window needs a new version with its own field.
+- **I6:** execution quotes must be stamped at or after 10:00:00. The evaluator also bounds them from above: they must be on the session date and stamped no more than `max_quote_age_s` (60 s) after the decision instant, so later quotes (look-ahead) fail `REJECTED_DATA_QUALITY`. This is how the evaluator reads the existing flag; the hashed version-1 config is unchanged. A different window needs a new version with its own field — version 6 is that version (`max_decision_lag_s = 240`, A18, §0d).
 - **I2 (input contract):** `open_risk_inr` has no default. If it is missing, non-finite or negative, the `risk_budget` gate is unavailable and the session is `REJECTED_RISK_BUDGET`. It is never clamped to zero.
 - **I7:** the extreme emergency threshold is unset.
 - **I8:** a forecast must be dated on the decision session and not after the decision instant.
@@ -321,7 +332,7 @@ Gate inputs are built by `backend/rules/gate_inputs.py`. Each one is either a us
 ### 8.1 IV premium (gate 9)
 
 - **Value:** (ATM IV of the selected expiry − forecast RV over the holding horizon) × 100, in vol points (versions 1–3). **Version 4 (2026-11-12, A16, §0b):** (mean IV of the selected short put and short call − the same forecast RV) × 100, from the same snapshot / previous-session closes as below; the ATM value is kept as an informational metric.
-- **ATM IV, live:** the snapshot `iv_own` of the selected expiry, linear in strike between the nearest OTM put below and the nearest OTM call above the forward. Both strikes must be within 1 % of the forward (`ATM_MAX_DIST_FRAC`). An IV observed more than `max_quote_age_s` (60 s) after the decision is look-ahead and unavailable.
+- **ATM IV, live:** the snapshot `iv_own` of the selected expiry, linear in strike between the nearest OTM put below and the nearest OTM call above the forward. Both strikes must be within 1 % of the forward (`ATM_MAX_DIST_FRAC`). An IV observed more than the decision-lag bound (`data_quality.decision_lag_bound_s`: `max_quote_age_s` = 60 s for v1–v5, `max_decision_lag_s` = 240 s for v6) after the decision is look-ahead and unavailable.
 - **ATM IV, daily (bhavcopy):** `pricing.implied_vol` on the **previous session's** traded closes for the same expiry, with the same bracketing rule. The decision day's own closes would be look-ahead at 10:00. The input is labelled TIER_B_DAILY / DERIVED-EOD, one overnight stale.
 - **Holding horizon:** h = sessions in [D, E], where E is the time-exit session (last session before expiry). The realised target Σ r² over D..E spans C(D−1)→C(E), which approximates 10:00 D → 15:00 E on daily bars.
 - **Forecasters (`backend/forecast/rv.py`):**

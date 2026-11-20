@@ -268,7 +268,12 @@ def return_index_consistency(R: Sequence[dt.date], bar_dates: Sequence[dt.date],
 
 def iv_premium_input(decision_ts: dt.datetime, iv: IVObservation, rv_fc, auth, *, horizon_desc: str,
                      max_quote_age_s: int = 60) -> ForecastInput:
-    """ForecastInput(value = (IV − RV_forecast) × 100 vol points)."""
+    """ForecastInput(value = (IV − RV_forecast) × 100 vol points).
+
+    `max_quote_age_s` is the I6 DECISION-LAG bound for a live ATM IV (seconds
+    after the decision): callers pass the template's
+    data_quality.decision_lag_bound_s (60 for v1-v5, 240 for v6, A18).  The
+    parameter keeps its historical name."""
     model_ref = rv_fc.model_ref if rv_fc is not None else "none"
     src = f"iv_premium[{iv.source}] − rv[{model_ref}; {horizon_desc}]"
 
@@ -327,7 +332,9 @@ def live_strike_ivs(chain, expiry: Optional[dt.date], decision_ts: dt.datetime, 
     """Version 4: per-strike IVs of the selected expiry's DECISION snapshot —
     the same ExpiryChain the evaluator selects the legs from (and the same
     snapshot live_atm_iv reads).  No look-ahead: a snapshot captured more than
-    max_quote_age_s after the decision is unavailable."""
+    max_quote_age_s after the decision is unavailable (`max_quote_age_s` is
+    the I6 DECISION-LAG bound: callers pass the template's
+    data_quality.decision_lag_bound_s — 60 for v1-v5, 240 for v6, A18)."""
     from .evaluate import StrikeIVInput
     ec = chain.chains.get(expiry) if (chain is not None and expiry is not None) else None
     if ec is None:

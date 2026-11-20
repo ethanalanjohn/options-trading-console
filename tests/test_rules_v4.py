@@ -154,8 +154,8 @@ class TestOnlyTheMeasureChanges:
 
     def test_a16_on_version_4_only(self):
         for r in registry.RULE_VERSIONS + registry.RESEARCH_VERSIONS:
-            # version 5 (A17, 2026-11-18) restates A16 (it keeps the short-strike measure)
-            assert ("A16" in {x.id for x in r.assumptions}) == (r.version in (4, 5)), (r.rule_id, r.version)
+            # versions 5 (A17, 2026-11-18) and 6 (A18, 2026-11-20) restate A16 (they keep the short-strike measure)
+            assert ("A16" in {x.id for x in r.assumptions}) == (r.version in (4, 5, 6)), (r.rule_id, r.version)
         a16 = next(x for x in _rv("IRON_CONDOR_V1_STRICT").assumptions if x.id == "A16")
         assert a16.status == "ACCEPTED_DEFAULT"
         for s in ("2026-11-12", "go with option 1", "short_strikes_mean", "NOT tuned on any backtest",
@@ -689,8 +689,9 @@ class TestAPIVersion4:
 
     def test_rules_list(self, c):
         lst = c.get("/api/rules").json()
-        assert lst["latest_version"] == 5 and lst["paper_rule_version"] == 5     # v5 since 2026-11-18 (A17)
+        assert lst["latest_version"] == 6 and lst["paper_rule_version"] == 6     # v6 since 2026-11-20 (A18)
         assert lst["iv_premium_measure_by_version"] == {"1": "atm", "2": "atm", "3": "atm",
-                                                         "4": "short_strikes_mean", "5": "short_strikes_mean"}
+                                                         "4": "short_strikes_mean", "5": "short_strikes_mean",
+                                                         "6": "short_strikes_mean"}
         assert {"A14", "A15", "A16"} <= {a["id"] for a in lst["assumptions"]}
         assert "A16" not in {a["id"] for a in lst["assumptions_by_version"]["3"]}

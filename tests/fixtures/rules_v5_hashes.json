@@ -1,0 +1,47 @@
+{
+ "IRON_CONDOR_V1_BALANCED@5": {
+  "content_hash": "3f4cde253662575a1eb98e6a26d636df7212aec84e0f149da3ee0bf7a18aefeb",
+  "profile_hash": "ec33654af9128f2e26be887afd12d0d2d45ba23e817de7066af184a0c64f6324",
+  "template_hash": "501954d4ff0540d68620303f3ec3bebeab439c6abf40074b7d6045bbe5c7d648"
+ },
+ "IRON_CONDOR_V1_BALANCED_DAILYRESEARCH@5": {
+  "content_hash": "2c1a610a569efe3f8ee63fd4aa5bfddc9f67725904972223b6f50f9b953114ac",
+  "profile_hash": "03154ea574cbc6796ffa249fcf3b754c99a12ffded13fb08093c20fbfe4c59d6",
+  "template_hash": "501954d4ff0540d68620303f3ec3bebeab439c6abf40074b7d6045bbe5c7d648"
+ },
+ "IRON_CONDOR_V1_BALANCED_NOADX15@5": {
+  "content_hash": "0a413cac3d97c357ccc22191ecbcdd55fbfc927dd757fc69db68a1c9060ec872",
+  "profile_hash": "34f10ab269f438df5c2ecc59d7ba6d858a70934711e3b3cd51d6bb71d21aad59",
+  "template_hash": "501954d4ff0540d68620303f3ec3bebeab439c6abf40074b7d6045bbe5c7d648"
+ },
+ "IRON_CONDOR_V1_RELAXED@5": {
+  "content_hash": "2f0c4e9f9339de9525e2c276645863cbb685ff996113d8bfa5385cd737956e95",
+  "profile_hash": "b4d32793f3b8c865fa5762788c4ff88ae11bb9a34ada4ca9c07fce62ffaedaf3",
+  "template_hash": "501954d4ff0540d68620303f3ec3bebeab439c6abf40074b7d6045bbe5c7d648"
+ },
+ "IRON_CONDOR_V1_RELAXED_DAILYRESEARCH@5": {
+  "content_hash": "9b36a863b844b830f61bb659134b0aac492e4d0533061dc20d2a0a0679fdc2ef",
+  "profile_hash": "c836645dc9010d70f2fffb920dc128f331b99073191e0c3fd193b35d4ca2ebfc",
+  "template_hash": "501954d4ff0540d68620303f3ec3bebeab439c6abf40074b7d6045bbe5c7d648"
+ },
+ "IRON_CONDOR_V1_RELAXED_NOADX15@5": {
+  "content_hash": "ae9804b2b68256d9efe225bd6c214428202e4442fda720d7219ac097142f0a6d",
+  "profile_hash": "71a105a53af363618dcbbbfc8c4ba5d26418d4e798ddef5e9a2138df3ddb3e53",
+  "template_hash": "501954d4ff0540d68620303f3ec3bebeab439c6abf40074b7d6045bbe5c7d648"
+ },
+ "IRON_CONDOR_V1_STRICT@5": {
+  "content_hash": "9b24ae50659f0cc1b709706b4fa803aab94fba3d11fd6713838c199f94a3335a",
+  "profile_hash": "996dbc51420fea9b84e5c3d57a94fde2ad8d846a6cd027ccd397b24a02bae890",
+  "template_hash": "501954d4ff0540d68620303f3ec3bebeab439c6abf40074b7d6045bbe5c7d648"
+ },
+ "IRON_CONDOR_V1_STRICT_DAILYRESEARCH@5": {
+  "content_hash": "f0636d05bb531ecb0357429e18d2bda3faa6b19c6b5898ec53764a775a5d8446",
+  "profile_hash": "175ce34a55d0843d9ae9203c08a59b6ad75db47b1ba34ccd9da4a78a93662ad0",
+  "template_hash": "501954d4ff0540d68620303f3ec3bebeab439c6abf40074b7d6045bbe5c7d648"
+ },
+ "IRON_CONDOR_V1_STRICT_NOADX15@5": {
+  "content_hash": "6441a80119252f0e83e4231a0a4f0e400a8c985c8ce2db2eec14cdab3de43f32",
+  "profile_hash": "f884528ee981bc070145ea93e9203d3b1cbddd324f22a75a1ceabdef6d91924b",
+  "template_hash": "501954d4ff0540d68620303f3ec3bebeab439c6abf40074b7d6045bbe5c7d648"
+ }
+}

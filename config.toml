@@ -30,17 +30,22 @@ v1_decision_time = "15:00"
 # 15:00:00 the expiries in the V1 DTE window are re-polled every
 # v1_decision_poll_s (only chains stamped >= 15:00:00 are stored) until each
 # has one, for at most v1_decision_capture_window_s, holding the feed lock for
-# that whole window.  It must end before the next capture (15:05).  Capture
-# timing only; the rules are unchanged.
+# that whole window.  It must end before the next capture (15:05) and must not
+# exceed the paper rule version's I6 decision-lag bound.  240 s since rule
+# version 6 (A18, 2026-11-20: NSE's first post-15:00 stamp trailed by up to
+# +52 s, and by more than 90 s on 11-20); v6 bounds the decision lag at 240 s
+# (staleness, fetched - data_ts, stays 60 s); 15:00:00 + 240 s = 15:04:00.
+# The decision-time full pass that follows may run past 15:05: the 15:05
+# tick then waits for the pass lock (nothing is lost).  Capture timing only.
 v1_decision_capture = true
 v1_decision_poll_s = 5
-v1_decision_capture_window_s = 90
+v1_decision_capture_window_s = 240
 # 15-min marking grid (H2): a chain capture every mark_interval_min from
 # mark_start to mark_end, so every horizon expiry is sampled at <= 15-min
 # spacing PER CRON TICK.  Actual fetch times trail the tick by the pass time;
 # at the decision minute (capture on) the expiries outside the DTE window and
 # open-position expiries are fetched only after the capture returns, i.e. up
-# to v1_decision_capture_window_s (90 s) plus the pass time after 15:00:00.
+# to v1_decision_capture_window_s (240 s) plus the pass time after 15:00:00.
 # The 15:00 paper mark waits for them (WAIT_FOR_CAPTURE_S), nothing is lost.  Grid times that are already regular ticks (10:00, 15:15), or the
 # decision time (15:00, captured by the paper eval job), are not registered twice.  mark_scope: "full" = same expiries as a regular tick;
 # "band" = only calendar DTE in [mark_band_dte_min, mark_band_dte_max] (plus

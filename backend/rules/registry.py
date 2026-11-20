@@ -43,6 +43,13 @@ list (like `[[research_families]]`): the v1-v4 ablations (NOEV, NOFORECAST,
 NOFORECAST_NOADX15) are derived for versions 1-4 only, and v5 has the one
 research ablation NOADX15.  An ablation may only switch off gates its primary
 has enabled.
+
+Version 6 (2026-11-20, A18; IC_V1_T6): IC_V1_T5 with ONE change,
+data_quality.max_decision_lag_s = 240 (the I6 decision-lag bound; staleness
+max_quote_age_s stays 60).  The field is omitted from the canonical JSON at
+its legacy default None, so versions 1-5 hash as before.  Same profiles; the
+NOADX15 ablation extends to version 6; no DAILYRESEARCH@6 (the daily tier has
+no quote stamps, R1).
 """
 from __future__ import annotations
 

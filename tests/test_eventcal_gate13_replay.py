@@ -112,9 +112,11 @@ def test_version5_gate13_is_the_v4_gate_on_the_same_windows(extract_db, replayed
     bh, live = _sources()
     out = RP.run(extract_db, THROUGH, 60, bh_sessions=bh, live_sessions=live)
     v5 = [o for o in out["outcomes"] if o["version"] == 5]
-    assert out["n_variants"] == 54 and len(v5) == 60 * 6
+    # + version 6 (A18, 2026-11-20): 6 more variants with the same event gate as v5
+    v6 = [o for o in out["outcomes"] if o["version"] == 6]
+    assert out["n_variants"] == 60 and len(v5) == 60 * 6 and len(v6) == 60 * 6
     v4 = {(o["session"], o["rule_id"]): o["gate"] for o in replayed["outcomes"] if o["version"] == 4}
-    for o in v5:
+    for o in v5 + v6:
         base = o["rule_id"].replace("_NOADX15", "")
         assert o["gate"] == v4[(o["session"], base)], (o["session"], o["rule_id"])
 

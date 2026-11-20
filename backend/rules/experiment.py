@@ -39,7 +39,9 @@ Tiers
          LiveSnapshotAdapter (the template's entry.decision_time: 10:00 for
          version 1, 15:00 for version 2; "10:00" below reads as that time);
          an APPROVED entry fills at that snapshot's quotes (sell bid, buy ask;
-         I6 requires them stamped at/after the decision and within 60 s).
+         I6 requires them stamped at/after the decision and within the
+         template's data_quality.decision_lag_bound_s: 60 s for v1-v5,
+         240 s for v6, A18).
          One run = one template: default_rules() is the LATEST version only.
          Marks: every later ok snapshot of the position's expiry.
 
@@ -405,9 +407,18 @@ class _GateInputsMixin:
             rvf = ForecastInput(None, False, dts, model_id=self.prim.model_id, source="rv",
                                 unavailable_reason=f"holding horizon unavailable: {hdesc}")
         else:
-            ivf = GI.iv_premium_input(dts, iv_obs, fc, auth, horizon_desc=hdesc)
+            ivf = GI.iv_premium_input(dts, iv_obs, fc, auth, horizon_desc=hdesc,
+                                      max_quote_age_s=self._decision_lag_bound_s())
             rvf = GI.rv_forecast_input(dts, fc, auth, horizon_desc=hdesc)
         return ivf, rvf, info
+
+    def _decision_lag_bound_s(self) -> int:
+        """The I6 decision-lag bound of this run's template (seconds after the
+        decision a live IV may be observed): data_quality.decision_lag_bound_s
+        — 60 for v1-v5 (= max_quote_age_s), 240 for v6 (A18).  60 when the
+        provider carries no template (the helper's historical default)."""
+        dq = getattr(getattr(self, "T", None), "data_quality", None)
+        return int(dq.decision_lag_bound_s) if dq is not None else 60
 
     def _matched_clock(self) -> bool:
         """Version 5 (A17): does this run's template gate on the session-matched clock?"""
@@ -878,7 +889,8 @@ class LiveProvider(_GateInputsMixin):
         ivf, rvf, ivinfo = self._iv_inputs(d, dts, ch.expiry, iv_obs, sessions)
         # version 4 (A16): the short strikes' IVs from the SAME decision snapshot
         # of the selected expiry that the evaluator selects the legs from
-        strike_iv = (GI.live_strike_ivs(chain, ch.expiry, dts, rvf, max_quote_age_s=self.T.data_quality.max_quote_age_s)
+        strike_iv = (GI.live_strike_ivs(chain, ch.expiry, dts, rvf,
+                                         max_quote_age_s=self.T.data_quality.decision_lag_bound_s)
                      if self._short_strike_measure() and ch.expiry else None)
         if strike_iv is not None and self._matched_clock():
             strike_iv = self._session_matched(strike_iv, d, dts, ch.expiry, sessions, rvf,
@@ -910,7 +922,8 @@ class LiveProvider(_GateInputsMixin):
     def execute(self, candidate, decision_date, exec_plan=None, chain=None) -> Execution:
         """Live: the fill IS the decision snapshot's quotes (sell bid / buy ask),
         stamped with that snapshot's exchange data time (I6 already bounds it to
-        [decision, decision + 60 s])."""
+        [decision, decision + data_quality.decision_lag_bound_s]: 60 s for
+        v1-v5, 240 s for v6, A18)."""
         ec = chain.chains.get(candidate.expiry) if chain is not None else None
         ts = (ec.data_ts_ist or ec.captured_ts_ist) if ec is not None else (candidate.data_ts_ist or candidate.as_of)
         if ts is None:
@@ -1106,7 +1119,7 @@ def run_experiment(engine, *, tier: str, date_from: dt.date, date_to: dt.date,
                                  "'next executable quote'; no same-bar fill)" if tier == TIER_DAILY else
                                  f"the {T.entry.decision_time[:5]} snapshot's quotes: sell at bid, buy at ask "
                                  f"(I6: stamped >= {T.entry.decision_time}, <= "
-                                 f"{T.data_quality.max_quote_age_s} s)"),
+                                 f"{T.data_quality.decision_lag_bound_s} s)"),
                    "marks": ("each later session's closes (DERIVED-EOD)" if tier == TIER_DAILY else
                              "every later ok snapshot of the position's expiry"),
                    "aggregate_scope": "per_variant_ledger (I2 decision, S3)",

@@ -316,6 +316,21 @@ entry_gates = ["iv_premium", "adx15", "event_risk"]
 iv_premium_clock      = "session_matched"
 iv_premium_rv_horizon = "decision_to_expiry"
 
+# Version 6 (2026-11-20): IC_V1_T5 with ONE change, the I6 decision-lag bound
+# (data_quality.max_decision_lag_s = 240): the first quotes stamped at/after
+# the 15:00:00 decision may be stamped up to 240 s after it (v1-v5: 60 s, the
+# same number as the staleness bound).  The STALENESS bound max_quote_age_s
+# (fetched - data_ts, A2) stays 60 s.  max_decision_lag_s is a schema field
+# omitted from the canonical JSON at its legacy default (None = "same as
+# max_quote_age_s"), so the v1-v5 hashes are unchanged; here it is set, so it
+# is hashed.  Everything else is inherited from IC_V1_T5 byte for byte.  A18.
+[templates.IC_V1_T6]
+extends     = "IC_V1_T5"
+template_id = "IC_V1_T6"
+
+[templates.IC_V1_T6.data_quality]
+max_decision_lag_s = 240
+
 # ── entry profiles ──────────────────────────────────────────────────────────
 # Primary profiles enable every entry gate.  Ablation profiles copy a primary's
 # thresholds exactly and only switch gates off.
@@ -560,6 +575,69 @@ title    = "No stress / touch / EV gates; IV premium on the session-matched cloc
 decision = "Source: the user's decision of 2026-11-18, verbatim: 'drop the stress touch expected value and just give me an expected value for each strategy based on all the other rules and simulation'; and the user's earlier approval (2026-11-18) to fix the IV-premium clock mismatch. (1) GATES REMOVED. The stress_probability, touch_probability and expected_value gates are not part of version 5 (template IC_V1_T5 entry_gates = iv_premium, adx15, event_risk): they are never evaluated or recorded, are not 'unavailable' and are not 'disabled'. The profiles RELAXED_P1 / BALANCED_P1 / STRICT_P1 are reused unchanged (same profile hashes as version 4); their stress_prob_max, touch_prob_max and require_positive_ev values are inert in version 5 because the template has no gate that reads them. Everything else is version 4 unchanged: DTE 11-17 days, 16-delta shorts, 1 % wings, data quality, liquidity, positive credit after costs, 25 % sizing, ADX15 (30 / 25 / 20), the event gate, the 15:00 decision and every exit (50 % profit target, stops A and B, the 15:00 time exit) and the emergency rule as defined in the template. The emergency rule consults the S7 stress / touch models, whose registry rows are REJECTED, so it cannot fire (an unavailable reading is never an exit); this is disclosed, not changed. The S7 model identities stay bound to IRON_CONDOR_V1_BALANCED v4 (forecast.s7_contracts.S7_RULE_VERSION = 4). (2) SESSION-MATCHED IV CLOCK (forecast_quality.iv_premium_clock = session_matched). Every stored IV was solved on the trading_weighted_252 clock (closed days weight 0.45); the RV forecast (RV_HAR_V1) is a per-close-to-close-return rate x 252. Version 5 compares them on one clock: matched_iv = iv x sqrt(T_used x 252 / N), premium = 100 x mean(matched short put IV, matched short call IV) - RV forecast, in vol points. T_used is exactly the T the IV was solved with (live: chain_snapshot.dte_eff of the decision snapshot; daily: the previous session's ExpiryChain.T_years). N is the number of close-to-close return units from the IV's as_of to the expiry's settlement (15:30 IST): with R = the session list the gate uses (bhavcopy dates, live days and feed.calendar days) together with forecast.stress_labels.MUHURAT_SESSIONS, case A (as_of date before the expiry X): N = f(as_of) + #{r in R: as_of date < r < X} + g_X, where f is the share of the 09:15-15:30 session still to run at as_of (pricing._session_fraction_remaining; live as_of = the snapshot's data_ts_ist, daily as_of = the previous session's 15:30 close so f = 0) and g_X = (settlement - 09:15) / 375 min (1.0 at 15:30); X, the as_of date and (for f) is_trading_day(as_of date) must all hold in R, else unavailable. Case B (as_of on X): N = (settlement - as_of) / 375 min, unavailable when <= 0. Case C (as_of at or after settlement): unavailable. (3) RV HORIZON (iv_premium_rv_horizon = decision_to_expiry): the gate's RV term uses h = #{r in R: D <= r <= X} (the option's own span) with the same forecaster RV_HAR_V1 (config byte-identical, no new registry row, same authorisation); version 4's h (sessions D..E) is recorded informationally. The horizon applies to the iv_premium gate only. (4) UNAVAILABLE, NEVER A FALLBACK: missing or non-positive T_used; R not reaching X; X or the as_of date not in R; the R dates in (previous session, X] up to the last stored daily bar differing from the daily_ohlc dates the forecaster indexes; N <= 0; either short-strike IV missing or invalid -> REJECTED_FORECAST_UNAVAILABLE. There is no fallback to the raw trading-clock premium or to ATM. (5) NOT RE-FIT: the thresholds 0 / 0.5 / 1 vol point (RELAXED / BALANCED / STRICT) are NOT re-fit and no rule element was tuned on any backtest; no backtest or paper P&L was used to choose anything here. (6) DISCLOSED LIMITS: the forecaster's over-forecast bias (about +1.5 vol pts OOS) is not corrected; a composition residual remains (the forecast is fitted on the historical mix of closed days per return, about 0.476, so a window with more closed days, e.g. 0.62 per return on 2026-11-18, overstates the matched premium by about +0.37 vol pts there); live, the forecast includes the decision session's return of which 1 - f has elapsed (about 0.05 vol pts); the dependence on future sessions now also scales the gating IV through N (pre-2025 daily-tier holidays are known only from later bhavcopy dates). (7) ALREADY SEEN before this version was defined: matched short-strike premiums on the v4 paper days by the earlier draft computation 2026-11-12 +0.86, 11-16 +0.20, 11-17 +0.49, 11-18 +1.13 vol pts, and by this implementation (seen 2026-11-18, before registration) +0.99, +0.24, +0.47, +1.13 (11-18: raw -0.62; ATM -1.04 -> +0.66); the version-5 decisions of 2026-11-18 on snapshot 16090, simulated on a DB copy (primaries REJECTED_ADX at ADX15 35.35, the NOADX15 ablations APPROVED); the HAR OOS over-forecast bias (+1.54 / +1.49 / +1.77 vol pts by horizon, yearly +1.1 to +2.7); the NSE / India VIX cross-checks of 2026-11-18; on the ATM measure over 859 backtest days an approximate average matching bias of +1.15 vol pts, with the BALANCED (0.5) pass rate rising from about 13 % to about 25 %; the 9 completed version-1 DAILYRESEARCH trades of run 5845e4d3 (2026-11-12, ATM measure, 10:00 decision) and their P&L. No P&L, trade count or win rate under any version-5-like rule had been computed. (8) NO ATM IV OBSERVATION: on a session where version 4's short-strike gate has no RV input because the ATM IV observation (or the expiry) is missing, the version-5 gate is unavailable too; version 5 changes the clock, not when the gate can be evaluated, and uses the ATM IV only for the informational matched ATM premium. Status: accepted by the user's decision of 2026-11-18."
 status   = "ACCEPTED_DEFAULT"
 
+# ── version 6 (2026-11-20): same rule_ids and profiles, template IC_V1_T6 ──
+# Versions 1-5 are untouched.  See A18: only the I6 decision-lag bound changes
+# (60 s -> 240 s); staleness stays 60 s.  Operational data timing, not
+# performance-driven.
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_RELAXED"
+version     = 6
+template    = "IC_V1_T6"
+profile     = "RELAXED_P1"
+description = "IRON_CONDOR_V1, RELAXED entry profile, decision at 15:00:00 IST, 25 % of equity max loss per trade, IV premium at the short strikes on the session-matched clock, no stress / touch / EV gates, first quotes stamped within 240 s of the decision"
+created_at  = "2026-11-20"
+
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_BALANCED"
+version     = 6
+template    = "IC_V1_T6"
+profile     = "BALANCED_P1"
+description = "IRON_CONDOR_V1, BALANCED entry profile, decision at 15:00:00 IST, 25 % of equity max loss per trade, IV premium at the short strikes on the session-matched clock, no stress / touch / EV gates, first quotes stamped within 240 s of the decision"
+created_at  = "2026-11-20"
+
+[[rules]]
+rule_id     = "IRON_CONDOR_V1_STRICT"
+version     = 6
+template    = "IC_V1_T6"
+profile     = "STRICT_P1"
+description = "IRON_CONDOR_V1, STRICT entry profile, decision at 15:00:00 IST, 25 % of equity max loss per trade, IV premium at the short strikes on the session-matched clock, no stress / touch / EV gates, first quotes stamped within 240 s of the decision"
+created_at  = "2026-11-20"
+
+[[version_assumptions]]
+version  = 6
+id       = "A14"
+title    = "Decision time 15:00:00 IST (versions 2-6)"
+decision = "Version 6 keeps version 2's decision time: 15:00:00 IST (template IC_V1_T6 extends IC_V1_T5 ... IC_V1_T2). Source: the user's instruction of 2026-11-12 ('move it from 10 to 3pm'), operational (the laptop is usually not open at 10:00 IST), not performance-driven. For version 6 this supersedes every '10:00' / '10:00:00' in the shared assumption texts (I6 reads: quotes stamped at or after the 15:00:00 IST decision instant, within 240 s: A18)."
+status   = "ACCEPTED_DEFAULT"
+
+[[version_assumptions]]
+version  = 6
+id       = "A15"
+title    = "Risk sizing: 25 % of equity per trade and 25 % aggregate (versions 3-6)"
+decision = "Version 6 keeps version 3's sizing: each condor at most 25 % of equity at entry in contractual max loss (₹50,000 on the user's ₹2,00,000 paper equity), whole lots floored, min 1 lot, and the variant ledger's total open contractual risk capped at the same 25 % (I2 per-variant-ledger scope unchanged). Source: the user's instruction of 2026-11-12. Risk preference, not performance-driven: no backtest or paper result was consulted. Margin is NOT modelled."
+status   = "ACCEPTED_DEFAULT"
+
+[[version_assumptions]]
+version  = 6
+id       = "A16"
+title    = "IV premium measured at the short strikes (versions 4-6)"
+decision = "Version 6 keeps version 4's measure: the iv_premium gate uses mean(IV(short put), IV(short call)) of the two short strikes the strikes gate selected (live: the decision snapshot's chain_row.iv_own; daily, DERIVED-EOD: pricing.implied_vol on the PREVIOUS session's traded closes at that session's own target-|delta| wings), needs the strikes gate to have passed, and is unavailable (never an ATM fallback) when either short IV is missing or invalid. Source: the user's instruction of 2026-11-12 ('go with option 1'). As in version 5, the IV is compared on the session-matched clock with the RV term over the decision-to-expiry horizon (A17); the ATM premium stays informational."
+status   = "ACCEPTED_DEFAULT"
+
+[[version_assumptions]]
+version  = 6
+id       = "A17"
+title    = "No stress / touch / EV gates; IV premium on the session-matched clock (versions 5-6)"
+decision = "Version 6 keeps version 5's A17 unchanged (source: the user's decision of 2026-11-18, verbatim: 'drop the stress touch expected value and just give me an expected value for each strategy based on all the other rules and simulation', and the user's approval of 2026-11-18 to fix the IV-premium clock mismatch). (1) The stress_probability, touch_probability and expected_value gates are not part of version 6 (template IC_V1_T6 entry_gates = iv_premium, adx15, event_risk): never evaluated or recorded, not 'unavailable', not 'disabled'; the reused P1 profiles' stress_prob_max, touch_prob_max and require_positive_ev values are inert. (2) The iv_premium gate compares matched_iv = iv x sqrt(T_used x 252 / N) of the two short strikes with the RV_HAR_V1 forecast (forecast_quality.iv_premium_clock = session_matched), T_used and N exactly as defined in version 5's A17. (3) The RV term's horizon is the decision session to the expiry (iv_premium_rv_horizon = decision_to_expiry). (4) Unavailable, never a fallback, in every case version 5's A17 lists. (5) Not re-fit: thresholds 0 / 0.5 / 1 vol point unchanged. (6) The disclosed limits of version 5's A17 apply unchanged. The S7 model identities stay bound to IRON_CONDOR_V1_BALANCED v4 (forecast.s7_contracts.S7_RULE_VERSION = 4); the emergency rule cannot fire while the S7 registry rows are REJECTED (disclosed, not changed). Everything except A18's decision-lag bound is version 5 unchanged."
+status   = "ACCEPTED_DEFAULT"
+
+[[version_assumptions]]
+version  = 6
+id       = "A18"
+title    = "I6 decision-lag bound 240 s, staleness bound 60 s (version 6)"
+decision = "Source: two decisions of the user on 2026-11-20. (1) Verbatim 'yea go for it', in reply to the proposal 'a rule v6 that changes only that limit, to 180 s, and lets the capture wait up to 180 s. Everything else stays exactly as v5. The reason is purely about data timing, not performance'. (2) Then, to the follow-up question 'how late after 15:00 may NSE's quotes be stamped and still count? You approved 180 s; I then suggested 240 s', the user chose the answer '240 s (Recommended)', whose description was: 'On Friday NSE's stamp was stuck for at least 95 s, and the next stamp I can see is 15:04:31, so 180 s might not have been enough. The cost is that quotes up to 4 minutes after 15:00 can be used, instead of 3.' The bound is therefore 240 s; decision (2) replaces only the number of decision (1) (180 s -> 240 s for both the bound and the capture wait), everything else in decision (1) stands. OBSERVED: up to version 5 one number, data_quality.max_quote_age_s = 60, bounded two different things: (a) STALENESS (A2): fetched_ts - data_ts <= 60 s; (b) the I6 DECISION LAG: the first quotes at/after the 15:00:00 decision must be exchange-stamped no later than decision + 60 s. NSE's option-chain stamp for the selected expiry trailed the decision by +25 s (2026-11-16), +32 s (11-17) and +52 s (11-18); on 2026-11-20 the 2026-12-01 chain stayed stamped 14:59:31 / 14:59:55 through the whole 90 s capture window (18 fetches to 15:01:30, all pre-decision, so the first post-decision stamp was at least +90 s late and was not observed; the next stored stamp was 15:04:31 at the regular 15:05 tick), and every version-5 variant was REJECTED_DATA_QUALITY from stale 14:46 quotes. CHANGE: template IC_V1_T6 sets data_quality.max_decision_lag_s = 240: every decision-lag / look-ahead check (inputs data_ts - decision, the selected snapshot's captured and data stamps - decision, the short-strike IV as_of - decision, the live ATM IV and per-strike IV snapshot lag) uses 240 s; the STALENESS checks (quote_age_s and chain_quote_age_s, fetched - data_ts, A2) keep max_quote_age_s = 60 s; quotes stamped before 15:00:00, or on another date, still fail (I6). The operational decision capture ([schedule].v1_decision_capture_window_s, not hashed) is raised from 90 s to 240 s so that it can wait for such quotes; it still stops at the first stored stamp >= 15:00:00, so the quotes used are still the FIRST ones stamped at/after the decision. REASON: operational data-timing change, not performance-driven; no backtest or paper P&L was consulted to choose it; the daily-tier backtest is unaffected (daily data carries no quote stamps, R1). DISCLOSED COST: quotes stamped up to 4 minutes after 15:00:00 may be used, so the fills may differ slightly from a 15:00:00 price (the market can move in those minutes); quotes stamped after 15:04:00 still fail (e.g. the 15:04:31 stamp stored by the regular 15:05 tick on 2026-11-20). A day like 2026-11-20 is accepted only if a post-decision stamp arrives within 240 s (by 15:04:00); whether one would have on 2026-11-20 is unknown: capture stopped at 15:01:30, so that day's first stamp at/after 15:00:00 was not observed, and the next stored stamp, 15:04:31 (+271 s), came from the regular 15:05 tick and is not necessarily the first post-15:00 stamp. Everything else is version 5 unchanged (A14-A17). Status: accepted by the user's decisions of 2026-11-20 (1) and (2)."
+status   = "ACCEPTED_DEFAULT"
+
 # `versions` (optional, NOT hashed; added 2026-11-18): which primaries an
 # ablation entry derives from.  NOEV / NOFORECAST / NOFORECAST_NOADX15 exist for
 # versions 1-4 only (version 5 has no stress / touch / EV gate to switch off).
@@ -593,7 +671,7 @@ versions       = [1, 2, 3, 4]
 suffix         = "NOADX15"
 disabled_gates = ["adx15"]
 description    = "research ablation: 15-min ADX gate off (IV-premium and event gates on; version 5 has no stress / touch / EV gates)"
-versions       = [5]
+versions       = [5, 6]   # not hashed; 6 added 2026-11-20 (same gates, template IC_V1_T6)
 
 # ── DAILYRESEARCH: a separate research family for the daily tier (NEW rule_ids) ──
 # IRON_CONDOR_V1_<PROFILE>_DAILYRESEARCH (RELAXED / BALANCED / STRICT), version 1.
@@ -698,11 +776,12 @@ description = "DAILYRESEARCH research family (daily tier only, DERIVED-EOD, not 
 # template's decision_time is when the job is scheduled).  2026-11-18: version 5
 # (no stress / touch / EV gates, IV premium on the session-matched clock — A17),
 # the user's decision; version 4 ran on paper 2026-11-12..18 and version 3
-# before it.  Earlier versions' paper ledgers and evaluations stay in the
+# before it.  2026-11-20: version 6 (A18: I6 decision-lag bound 240 s, the
+# user's decision); version 5 ran on paper 2026-11-18..20.  Earlier versions' paper ledgers and evaluations stay in the
 # database untouched; open paper positions of any version keep being marked
 # with their own version's exits.
 [experiment]
-paper_rule_version = 5
+paper_rule_version = 6
 # The user's paper equity (2026-11-12): ₹2,00,000 surplus capital.  Used for a
 # NEW paper ledger and as the experiment default (--equity overrides).
 starting_equity_inr = 200000

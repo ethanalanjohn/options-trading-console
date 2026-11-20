@@ -14,7 +14,8 @@ unavailable (APPROVED only when no gate failed).
   3  data_quality        REJECTED_DATA_QUALITY                       —
        exchange stamp present; quote age = fetched − data ≤ 60 s (A2);
        quotes stamped at/after the decision, on the session date and no more
-       than max_quote_age_s after it (I6: next quotes, no look-ahead); lot size known; strike
+       than decision_lag_bound_s after it (I6: next quotes, no look-ahead; = max_quote_age_s
+       60 s for v1-v5, max_decision_lag_s for v6+); lot size known; strike
        interval = dated spec AND equal to that day's listed step (A3)
   4  strikes             REJECTED_NO_VALID_STRIKES                   2, 3
        with no supplied candidate but a stored chain (`inputs.chain`), the
@@ -203,7 +204,8 @@ class StrikeIVInput:
                    makes the gate unavailable (never an ATM fallback).
     `as_of`        when those IVs were observed (live: the snapshot capture;
                    daily: the previous session's close) — must not be later
-                   than the decision + max_quote_age_s (no look-ahead).
+                   than the decision + data_quality.decision_lag_bound_s
+                   (no look-ahead).
     `snapshot_id`  live: the chain_snapshot the IVs come from; it must be the
                    snapshot the evaluator selected the legs from."""
     rv_forecast: Optional[ForecastInput]
@@ -688,8 +690,9 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
             # I6 also bounds the quotes from above: "next executable quotes"
             # means the first quotes after the decision, not ones taken hours
             # or days later (look-ahead).  They must be on the session date and
-            # stamped no later than decision + max_quote_age_s (the same 60 s
-            # staleness bound, measured from the decision instant).  Evaluator
+            # stamped no later than decision + dq.decision_lag_bound_s (v1-v5:
+            # the same 60 s max_quote_age_s staleness bound, measured from the
+            # decision instant; v6+: max_decision_lag_s, A18).  Evaluator
             # interpretation of the existing flag; the hashed version-1 config
             # is unchanged.
             data_local = inp.data_ts_ist.astimezone(dts.tzinfo)
@@ -699,10 +702,11 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
                   f"quotes stamped {inp.data_ts_ist.isoformat()} are not on session date "
                   f"{inp.session_date} (I6)")
             lag = (inp.data_ts_ist - dts).total_seconds()
-            check(g, Metric("data_ts_lag_after_decision_s", lag, dq.max_quote_age_s, "le",
-                            lag <= dq.max_quote_age_s, "seconds", "inputs.data_ts_ist - decision_ts_ist",
+            lag_bound = dq.decision_lag_bound_s
+            check(g, Metric("data_ts_lag_after_decision_s", lag, lag_bound, "le",
+                            lag <= lag_bound, "seconds", "inputs.data_ts_ist - decision_ts_ist",
                             inp.data_ts_ist),
-                  f"quotes stamped {lag:.0f}s after the decision exceed {dq.max_quote_age_s}s: not the "
+                  f"quotes stamped {lag:.0f}s after the decision exceed {lag_bound}s: not the "
                   f"next executable quotes (I6, look-ahead)")
     # When the evaluator itself SELECTS from a stored live chain (no supplied
     # candidate), the fills come from that chain's snapshot for the selected
@@ -731,9 +735,10 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
                                 None, src, stamp),
                       f"chain snapshot {what} {stamp.isoformat()} is not on session date {inp.session_date} (I6)")
                 lag_s = (stamp - dts).total_seconds()
-                check(g, Metric(f"{name}_lag_after_decision_s", lag_s, dq.max_quote_age_s, "le",
-                                lag_s <= dq.max_quote_age_s, "seconds", f"{src} - decision_ts_ist", stamp),
-                      f"chain snapshot {what} {lag_s:.0f}s after the decision exceeds {dq.max_quote_age_s}s: "
+                lag_bound_s = dq.decision_lag_bound_s
+                check(g, Metric(f"{name}_lag_after_decision_s", lag_s, lag_bound_s, "le",
+                                lag_s <= lag_bound_s, "seconds", f"{src} - decision_ts_ist", stamp),
+                      f"chain snapshot {what} {lag_s:.0f}s after the decision exceeds {lag_bound_s}s: "
                       f"not the next executable quotes (I6, look-ahead)")
 
         if sel_ec.captured_ts_ist is not None:
@@ -1136,10 +1141,10 @@ def evaluate_session(rv: RuleVersion, inp: EvaluationInputs) -> EvaluationResult
                                    f"{ctx.get('expiry')}")
             if s.as_of is None or s.as_of.tzinfo is None:
                 unavailable.append("short-strike IVs have no tz-aware as_of: look-ahead cannot be excluded")
-            elif (s.as_of - dts).total_seconds() > dq.max_quote_age_s:
+            elif (s.as_of - dts).total_seconds() > dq.decision_lag_bound_s:
                 unavailable.append(f"short-strike IVs observed {s.as_of.isoformat()}, "
                                    f"{(s.as_of - dts).total_seconds():.0f}s after the decision "
-                                   f"(> {dq.max_quote_age_s}s): look-ahead")
+                                   f"(> {dq.decision_lag_bound_s}s): look-ahead")
             ec_ = inp.chain.chains.get(ctx.get("expiry")) if inp.chain is not None else None
             if (ec_ is not None and getattr(inp.chain, "source", None) == SOURCE_LIVE
                     and s.snapshot_id != ec_.snapshot_id):

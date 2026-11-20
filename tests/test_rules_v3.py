@@ -309,7 +309,7 @@ class TestAPIVersion3:
 
     def test_rules_list_latest_assumptions_include_a14_a15(self, c):
         lst = c.get("/api/rules").json()
-        assert lst["paper_rule_version"] == 5                     # v4 on 2026-11-12, v5 on 2026-11-18 (A17)
+        assert lst["paper_rule_version"] == 6                     # v4 2026-11-12, v5 2026-11-18 (A17), v6 2026-11-20 (A18)
         top = {a["id"] for a in lst["assumptions"]}
         assert {"A14", "A15"} <= top
         assert {a["id"] for a in lst["assumptions_by_version"]["3"]} >= {"A14", "A15"}
